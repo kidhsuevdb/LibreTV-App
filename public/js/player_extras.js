@@ -13,19 +13,6 @@
   var CUR_URL = qs.get('url') || '';
   var CUR_SRC = qs.get('source') || '';
 
-  function dbg(t) {
-    try {
-      var d = document.getElementById('lvdbg');
-      if (!d) {
-        d = document.createElement('div');
-        d.id = 'lvdbg';
-        d.style.cssText = 'position:fixed;left:6px;bottom:120px;z-index:100001;background:rgba(0,0,0,.78);color:#38f;font:11px/1.4 monospace;padding:5px 7px;border-radius:6px;max-width:72%;white-space:pre-wrap;word-break:break-all;border:1px solid #38f';
-        document.body.appendChild(d);
-      }
-      d.textContent = t;
-    } catch (e) {}
-  }
-
   function invokeFn() {
     try { if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) return window.__TAURI__.core.invoke; } catch (e) {}
     try { if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) return window.__TAURI_INTERNALS__.invoke; } catch (e) {}
@@ -105,15 +92,6 @@
   }
 
   var STYLE = [
-    '.lv-fs-exit{position:fixed;right:12px;top:12px;z-index:99999;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
-    'body.lv-fs .lv-src-btn{display:none}',
-    '.lv-fs-btn{position:fixed;right:12px;bottom:132px;z-index:99999;pointer-events:auto;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
-    'body.lv-fs .lv-fs-btn{display:none}',
-    'body.lv-fs .dplayer{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99990!important;border-radius:0!important;background:#000!important}',
-    'body.lv-fs .dplayer-video-wrap{width:100%!important;height:100%!important}',
-    'body.lv-fs .dplayer-video-wrap video{width:100%!important;height:100%!important;object-fit:contain!important}',
-    'body.lv-fs .dplayer-web-fullscreen-fix{background:#000!important}',
-    'body.lv-fs .dplayer-video-wrap video{width:100%!important;height:100%!important;object-fit:contain!important}',
     '.lv-src-btn{position:fixed;right:14px;bottom:86px;z-index:99998;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
     '.lv-src-mask{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end}',
     '.lv-src-panel{width:100%;max-height:70vh;overflow:auto;background:#141414;border-radius:16px 16px 0 0;padding:10px 10px 18px;color:#eee;font-size:14px}',
@@ -188,78 +166,40 @@
     });
   }
 
-  /* ---------------- 全屏：自带按钮，直接驱动原生 ---------------- */
+  /* ---------------- 全屏：只做“通知原生”，画面布局仍归 DPlayer ---------------- */
   var fsOn = false;
   function setNativeMode(mode) {
     var inv = invokeFn();
     if (!inv) return;
-    try {
-      var r = inv('set_ui_mode', { mode: mode });
-      if (r && r.then) r.then(function (v) { dbg('native ' + mode + ' ok ' + v); }).catch(function (e) { dbg('native ' + mode + ' ERR ' + e); });
-    } catch (e) { dbg('native ' + mode + ' THROW ' + e); }
+    try { inv('set_ui_mode', { mode: mode }).catch(function () {}); } catch (e) {}
   }
-  function showExit() {
-    if (document.getElementById('lv-fs-exit')) return;
-    var b = document.createElement('button');
-    b.id = 'lv-fs-exit';
-    b.className = 'lv-fs-exit';
-    b.textContent = '退出全屏';
-    b.addEventListener('click', function (e) { e.stopPropagation(); exitFs(); });
-    document.body.appendChild(b);
+  function exitDPlayerFullscreen() {
+    var el = document.querySelector('.dplayer-full-in-icon');
+    if (el) { el.click(); return true; }
+    return false;
   }
-  function hideExit() {
-    var b = document.getElementById('lv-fs-exit');
-    if (b) b.remove();
-  }
-  function enterFs() {
-    if (fsOn) return;
-    fsOn = true;
-    document.body.classList.add('lv-fs');
-    showExit();
-    setNativeMode('fullscreen');
-    try { if (!(history.state && history.state.lvfs)) history.pushState({ lvfs: 1 }, ''); } catch (e) {}
-  }
-  function exitFs() {
-    if (!fsOn) return;
-    fsOn = false;
-    document.body.classList.remove('lv-fs');
-    hideExit();
-    setNativeMode('normal');
-    try { if (history.state && history.state.lvfs) history.back(); } catch (e) {}
-  }
-  function toggleFs() { if (fsOn) exitFs(); else enterFs(); }
-
-  function addFsButton() {
-    if (document.getElementById('lv-fs-btn')) return;
-    var b = document.createElement('button');
-    b.id = 'lv-fs-btn';
-    b.className = 'lv-fs-btn';
-    b.textContent = '全屏';
-    b.addEventListener('click', function (e) { e.stopPropagation(); toggleFs(); });
-    document.body.appendChild(b);
-  }
-
-  // 兜底：DPlayer 自己进全屏时（给 body 加 dplayer-web-fullscreen-fix）也跟着同步
-  function watchDPlayer() {
+  function watchDPlayerFullscreen() {
     try {
       new MutationObserver(function () {
         var on = document.body.classList.contains('dplayer-web-fullscreen-fix') || !!document.fullscreenElement;
-        if (on && !fsOn) enterFs();
-        else if (!on && fsOn) exitFs();
+        if (on === fsOn) return;
+        fsOn = on;
+        setNativeMode(on ? 'fullscreen' : 'normal');
       }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     } catch (e) {}
   }
-
-  // 返回键 / 侧滑：全屏时先退出全屏
+  // 返回键/侧滑：全屏时先退出全屏，不离开播放页
   window.addEventListener('popstate', function () {
-    if (fsOn) { exitFs(); }
+    if (fsOn) {
+      exitDPlayerFullscreen();
+      try { history.pushState({ lvfs: 1 }, ''); } catch (e) {}
+    }
   });
 
   function boot() {
     injectStyle();
-    try { setNativeMode('probe-boot'); } catch (e) {}
-    if (TITLE && CUR_URL) { addSourceButton(); addFsButton(); }
-    watchDPlayer();
+    if (TITLE && CUR_URL) addSourceButton();
+    watchDPlayerFullscreen();
     log('已加载，标题=', TITLE);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
