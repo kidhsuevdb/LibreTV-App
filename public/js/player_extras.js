@@ -107,6 +107,11 @@
   var STYLE = [
     '.lv-fs-exit{position:fixed;right:12px;top:12px;z-index:99999;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
     'body.lv-fs .lv-src-btn{display:none}',
+    '.lv-fs-btn{position:fixed;right:12px;top:120px;z-index:99998;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
+    'body.lv-fs .lv-fs-btn{display:none}',
+    'body.lv-fs .dplayer{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99990!important;border-radius:0!important;background:#000!important}',
+    'body.lv-fs .dplayer-video-wrap{width:100%!important;height:100%!important}',
+    'body.lv-fs .dplayer-video-wrap video{width:100%!important;height:100%!important;object-fit:contain!important}',
     'body.lv-fs .dplayer-web-fullscreen-fix{background:#000!important}',
     'body.lv-fs .dplayer-video-wrap video{width:100%!important;height:100%!important;object-fit:contain!important}',
     '.lv-src-btn{position:fixed;right:14px;bottom:86px;z-index:99998;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
@@ -183,111 +188,78 @@
     });
   }
 
-  /* ---------------- 全屏：交给原生做横屏 + 隐系统栏 ---------------- */
-  function dpEl() { return document.querySelector('.dplayer'); }
-  function isFs() {
-    // DPlayer 的「网页全屏」：容器加 dplayer-fulled，body 加 dplayer-web-fullscreen-fix
-    if (document.fullscreenElement) return true;
-    var el = dpEl();
-    if (!el) return false;
-    if (el.classList.contains('dplayer-fulled')) return true;
-    if (document.body && document.body.classList.contains('dplayer-web-fullscreen-fix')) return true;
-    // 兜底：容器几乎占满屏幕高度
-    try {
-      var r = el.getBoundingClientRect();
-      if (r.height >= window.innerHeight * 0.95) return true;
-    } catch (e) {}
-    return false;
-  }
-  // 通知原生层：fullscreen = 横屏 + 隐藏状态栏；normal = 还原
+  /* ---------------- 全屏：自带按钮，直接驱动原生 ---------------- */
+  var fsOn = false;
   function setNativeMode(mode) {
     var inv = invokeFn();
     if (!inv) return;
     try {
       var r = inv('set_ui_mode', { mode: mode });
-      if (r && r.then) r.then(function (v) { dbg('mode=' + mode + ' ok ' + v); }).catch(function (e) { dbg('mode=' + mode + ' ERR ' + e); });
-    } catch (e) { dbg('mode=' + mode + ' THROW ' + e); }
+      if (r && r.then) r.then(function (v) { dbg('native ' + mode + ' ok ' + v); }).catch(function (e) { dbg('native ' + mode + ' ERR ' + e); });
+    } catch (e) { dbg('native ' + mode + ' THROW ' + e); }
   }
-  function exitFs() {
-    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
-    var el = document.querySelector('.dplayer-full-in-icon');
-    if (el) { el.click(); return; }
-    var all = document.querySelectorAll('.dplayer-full .dplayer-icon');
-    if (all.length) all[all.length - 1].click();
+  function showExit() {
+    if (document.getElementById('lv-fs-exit')) return;
+    var b = document.createElement('button');
+    b.id = 'lv-fs-exit';
+    b.className = 'lv-fs-exit';
+    b.textContent = '退出全屏';
+    b.addEventListener('click', function (e) { e.stopPropagation(); exitFs(); });
+    document.body.appendChild(b);
   }
-
-  var fsOn = false;
-  function enterFsUI() {
-    if (fsOn) return;
-    fsOn = true;
-    document.body.classList.add('lv-fs');
-    setNativeMode('fullscreen');
-    try { if (!(history.state && history.state.lvfs)) history.pushState({ lvfs: 1 }, ''); } catch (e) {}
-    if (!document.getElementById('lv-fs-exit')) {
-      var b = document.createElement('button');
-      b.id = 'lv-fs-exit';
-      b.className = 'lv-fs-exit';
-      b.textContent = '退出全屏';
-      b.onclick = function (ev) { ev.stopPropagation(); exitFs(); };
-      document.body.appendChild(b);
-    }
-  }
-  function leaveFsUI() {
-    if (!fsOn) return;
-    fsOn = false;
-    document.body.classList.remove('lv-fs');
-    setNativeMode('normal');
+  function hideExit() {
     var b = document.getElementById('lv-fs-exit');
     if (b) b.remove();
   }
+  function enterFs() {
+    if (fsOn) return;
+    fsOn = true;
+    document.body.classList.add('lv-fs');
+    showExit();
+    setNativeMode('fullscreen');
+    try { if (!(history.state && history.state.lvfs)) history.pushState({ lvfs: 1 }, ''); } catch (e) {}
+  }
+  function exitFs() {
+    if (!fsOn) return;
+    fsOn = false;
+    document.body.classList.remove('lv-fs');
+    hideExit();
+    setNativeMode('normal');
+    try { if (history.state && history.state.lvfs) history.back(); } catch (e) {}
+  }
+  function toggleFs() { if (fsOn) exitFs(); else enterFs(); }
 
-  // DPlayer 自己加 class 时我们跟着切；点全屏按钮后再复核一次
-  document.addEventListener('click', function (e) {
-    var t = e.target, hit = false;
-    while (t && t !== document.body) {
-      if (t.classList && t.classList.contains('dplayer-full')) { hit = true; break; }
-      t = t.parentNode;
-    }
-    if (hit) setTimeout(syncFs, 350);
-  }, true);
-
-  var lastProbe = 0;
-  function syncFs() {
-    var on = isFs();
-    try {
-      var now = Date.now();
-      if (now - lastProbe > 1200) {
-        lastProbe = now;
-        var elp = dpEl();
-        setNativeMode('dbg|fs=' + on + '|cls=' + (elp ? elp.className : 'none') + '|body=' + (document.body.className || '') + '|doc=' + !!document.fullscreenElement);
-      }
-    } catch (e) {}
-    try {
-      var el2 = dpEl();
-      dbg('fs=' + on + '\ncls=' + (el2 ? el2.className : 'none') + '\nbody=' + (document.body.className || '') + '\ndocFs=' + !!document.fullscreenElement);
-    } catch (e) {}
-    if (on) enterFsUI(); else leaveFsUI();
+  function addFsButton() {
+    if (document.getElementById('lv-fs-btn')) return;
+    var b = document.createElement('button');
+    b.id = 'lv-fs-btn';
+    b.className = 'lv-fs-btn';
+    b.textContent = '全屏';
+    b.addEventListener('click', function (e) { e.stopPropagation(); toggleFs(); });
+    document.body.appendChild(b);
   }
 
-  function watchFs() {
-    setInterval(syncFs, 500);
-    document.addEventListener('fullscreenchange', syncFs);
-    syncFs();
+  // 兜底：DPlayer 自己进全屏时（给 body 加 dplayer-web-fullscreen-fix）也跟着同步
+  function watchDPlayer() {
+    try {
+      new MutationObserver(function () {
+        var on = document.body.classList.contains('dplayer-web-fullscreen-fix') || !!document.fullscreenElement;
+        if (on && !fsOn) enterFs();
+        else if (!on && fsOn) exitFs();
+      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    } catch (e) {}
   }
 
-  // 返回键 / 侧滑：全屏时先退全屏，不直接离开播放页
+  // 返回键 / 侧滑：全屏时先退出全屏
   window.addEventListener('popstate', function () {
-    if (fsOn) {
-      exitFs();
-      try { history.pushState({ lvfs: 1 }, ''); } catch (e) {}
-    }
+    if (fsOn) { exitFs(); }
   });
 
   function boot() {
     injectStyle();
     try { setNativeMode('probe-boot'); } catch (e) {}
-    if (TITLE && CUR_URL) addSourceButton();
-    watchFs();
+    if (TITLE && CUR_URL) { addSourceButton(); addFsButton(); }
+    watchDPlayer();
     log('已加载，标题=', TITLE);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
