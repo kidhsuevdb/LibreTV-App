@@ -1,0 +1,10 @@
+{
+  "version": "2026-12-04.1",
+  "note": "改这个文件即可换源；version 一变，App 下次打开就更新",
+  "sources": [
+    { "name": "360资源", "url": "https://360zy.com/api.php/provide/vod" },
+    { "name": "淘片采集", "url": "https://taopianapi.com/cjapi/mc/vod/json.html" },
+    { "name": "百度资源", "url": "https://api.apibdzy.com/api.php/provide/vod" },
+    { "name": "魔都资源", "url": "https://www.mdzyapi.com/api.php/provide/vod" }
+  ]
+}
