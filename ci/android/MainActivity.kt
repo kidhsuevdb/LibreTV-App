@@ -13,14 +13,14 @@ import android.view.WindowManager
 import java.io.File
 
 /**
- * LibreTV 定制版：
- * 页面进/出全屏时，Rust 命令 set_ui_mode 会把 "fullscreen"/"normal" 写进应用私有目录，
- * 这里每 250ms 看一次，切换方向并隐藏/恢复系统栏。
- * 用 setRequestedOrientation 的好处：不受系统"自动旋转"开关限制。
+ * LibreTV 定制版：页面进/出全屏时，Rust 的 set_ui_mode 会写一个标记文件，
+ * 这里定时读取并切换方向 / 系统栏。所有系统调用都做了防护：
+ * onCreate 阶段 decorView 还没挂上，调用 insetsController 会 NPE 闪退——必须延后。
  */
 class MainActivity : TauriActivity() {
     private val handler = Handler(Looper.getMainLooper())
-    private var lastMode: String = ""
+    private var lastMode: String = "normal"
+    private var started = false
 
     private val poll = object : Runnable {
         override fun run() {
@@ -28,15 +28,21 @@ class MainActivity : TauriActivity() {
                 checkMode()
             } catch (_: Throwable) {
             }
-            handler.postDelayed(this, 250)
+            handler.postDelayed(this, 300)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lastMode = readMode()
-        applyMode(lastMode)
-        handler.postDelayed(poll, 250)
+        // 等 decorView 真正挂上再动窗口
+        window.decorView.post {
+            started = true
+            if (lastMode == "fullscreen") {
+                safeApply("fullscreen")
+            }
+            handler.postDelayed(poll, 500)
+        }
     }
 
     override fun onDestroy() {
@@ -44,19 +50,24 @@ class MainActivity : TauriActivity() {
         super.onDestroy()
     }
 
-    private fun candidates(): List<File> {
-        val base = applicationInfo.dataDir
-        return listOf(
-            File(filesDir, "ui_mode"),
-            File(filesDir, "app/ui_mode"),
-            File("$base/files/ui_mode"),
-            File("$base/files/app/ui_mode"),
-            File(cacheDir, "ui_mode")
-        )
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 有些机型拿回焦点会把系统栏放出来，全屏态下重新收一次
+        if (hasFocus && started && lastMode == "fullscreen") {
+            safeApply("fullscreen")
+        }
     }
 
     private fun readMode(): String {
-        for (f in candidates()) {
+        val base = try { applicationInfo.dataDir } catch (_: Throwable) { "" }
+        val list = ArrayList<File>()
+        try { list.add(File(filesDir, "ui_mode")) } catch (_: Throwable) {}
+        try { list.add(File(filesDir, "app/ui_mode")) } catch (_: Throwable) {}
+        if (base.isNotEmpty()) {
+            list.add(File("$base/files/ui_mode"))
+            list.add(File("$base/files/app/ui_mode"))
+        }
+        for (f in list) {
             try {
                 if (f.exists()) {
                     val t = f.readText().trim()
@@ -72,28 +83,35 @@ class MainActivity : TauriActivity() {
         val mode = readMode()
         if (mode == lastMode) return
         lastMode = mode
-        applyMode(mode)
+        safeApply(mode)
     }
 
-    private fun applyMode(mode: String) {
-        if (mode == "fullscreen") {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            hideSystemBars()
-        } else {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            showSystemBars()
+    private fun safeApply(mode: String) {
+        try {
+            applyMode(mode)
+        } catch (_: Throwable) {
         }
     }
 
-    private fun hideSystemBars() {
+    private fun applyMode(mode: String) {
         val w: Window = window
+        if (!w.decorView.isAttachedToWindow) return
+        if (mode == "fullscreen") {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            hideSystemBars(w)
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            showSystemBars(w)
+        }
+    }
+
+    private fun hideSystemBars(w: Window) {
         w.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             w.setDecorFitsSystemWindows(false)
-            w.insetsController?.let {
-                it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
+            val c = w.insetsController ?: return
+            c.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         } else {
             @Suppress("DEPRECATION")
             w.decorView.systemUiVisibility = (
@@ -107,12 +125,12 @@ class MainActivity : TauriActivity() {
         }
     }
 
-    private fun showSystemBars() {
-        val w: Window = window
+    private fun showSystemBars(w: Window) {
         w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             w.setDecorFitsSystemWindows(true)
-            w.insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+            val c = w.insetsController ?: return
+            c.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
         } else {
             @Suppress("DEPRECATION")
             w.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
