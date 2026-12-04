@@ -1,0 +1,219 @@
+/* ============================================================
+ * LibreTV 定制补丁 remote_bundle.js
+ * 1) 远程源配置：打开 App 时拉 sources.json，版本变了才覆盖并重载
+ * 2) 封面修复：豆瓣图床防盗链 → 经 Rust fetch_image（带 Referer）转 dataURL
+ * 3) 今日新片：拉 daily.json 渲染在首页顶部，点一下直接播
+ * 全部失败路径都有兜底，任何一段挂了都不影响 App 原有功能
+ * ============================================================ */
+(function () {
+  'use strict';
+
+  var OWNER = 'kidhsuevdb', REPO = 'LibreTV-App', BRANCH = 'main';
+  var RAW = 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/remote/';
+  var MIRRORS = [
+    'https://cdn.jsdelivr.net/gh/' + OWNER + '/' + REPO + '@' + BRANCH + '/remote/',
+    'https://gh-proxy.com/' + RAW,
+    RAW
+  ];
+  var K_VER = 'remoteSourcesVersion';
+  var K_DAILY = 'remoteDailyCache';
+  var K_DAILY_DAY = 'remoteDailyDay';
+  var log = function () { try { console.log.apply(console, ['[remote]'].concat([].slice.call(arguments))); } catch (e) {} };
+
+  function invokeFn() {
+    try { if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) return window.__TAURI__.core.invoke; } catch (e) {}
+    try { if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) return window.__TAURI_INTERNALS__.invoke; } catch (e) {}
+    return null;
+  }
+
+  function httpText(url, ms) {
+    ms = ms || 6000;
+    var inv = invokeFn();
+    if (inv) {
+      return inv('make_http_request', {
+        options: { url: url, method: 'GET', timeout_secs: Math.max(3, Math.round(ms / 1000)) }
+      }).then(function (res) {
+        if (res && typeof res.body === 'string' && res.status < 400) return res.body;
+        return null;
+      }).catch(function () { return fetchText(url, ms); });
+    }
+    return fetchText(url, ms);
+  }
+
+  function fetchText(url, ms) {
+    var ctl = new AbortController();
+    var t = setTimeout(function () { ctl.abort(); }, ms || 6000);
+    return fetch(url, { signal: ctl.signal, cache: 'no-store' })
+      .then(function (r) { clearTimeout(t); return r.ok ? r.text() : null; })
+      .catch(function () { clearTimeout(t); return null; });
+  }
+
+  function getJSON(name, ms) {
+    var i = 0;
+    function step() {
+      if (i >= MIRRORS.length) return Promise.resolve(null);
+      var url = MIRRORS[i++] + name + '?t=' + Date.now();
+      return httpText(url, ms).then(function (txt) {
+        if (!txt) return step();
+        try { return JSON.parse(txt); } catch (e) { return step(); }
+      });
+    }
+    return step();
+  }
+
+  /* ---------- 1. 远程源 ---------- */
+  function syncSources() {
+    return getJSON('sources.json', 6000).then(function (data) {
+      if (!data || !Array.isArray(data.sources) || !data.sources.length) return false;
+      var ver = String(data.version || data.sources.length);
+      if (localStorage.getItem(K_VER) === ver) return false;
+      var list = data.sources.filter(function (s) {
+        return s && s.url && /^https?:\/\//.test(s.url);
+      }).map(function (s) {
+        return {
+          name: String(s.name || '源'),
+          url: String(s.url).replace(/\/+$/, ''),
+          detail: s.detail || '',
+          isAdult: !!s.adult
+        };
+      });
+      if (!list.length) return false;
+      localStorage.setItem('customAPIs', JSON.stringify(list));
+      localStorage.setItem('selectedAPIs', JSON.stringify(list.map(function (_, i) { return 'custom_' + i; })));
+      localStorage.setItem('hasInitializedDefaults', 'true');
+      localStorage.setItem(K_VER, ver);
+      log('源已更新到', ver, list.length + '个');
+      return true;
+    });
+  }
+
+  /* ---------- 2. 封面修复 ---------- */
+  var coverCache = {};
+  var queue = [];
+  var running = 0;
+  var MAX = 4;
+
+  function isDouban(u) { return /\/\/img\d*\.doubanio\.com\//.test(u) || /\/\/.*doubanio\.com\//.test(u); }
+
+  function pump() {
+    while (running < MAX && queue.length) {
+      var img = queue.shift();
+      if (!img || !img.isConnected) continue;
+      var src = img.getAttribute('src') || '';
+      if (!isDouban(src)) continue;
+      if (coverCache[src]) { img.src = coverCache[src]; continue; }
+      running++;
+      (function (im, s) {
+        var inv = invokeFn();
+        var p = inv ? inv('fetch_image', { url: s, referer: 'https://movie.douban.com/' }) : Promise.reject();
+        p.then(function (res) {
+          if (res && res.data_b64) {
+            var d = 'data:' + (res.content_type || 'image/jpeg') + ';base64,' + res.data_b64;
+            coverCache[s] = d;
+            im.src = d;
+          }
+        }).catch(function () {}).then(function () { running--; pump(); });
+      })(img, src);
+    }
+  }
+
+  function enqueue(img) { queue.push(img); pump(); }
+
+  function startCoverFixer() {
+    var scan = function (root) {
+      var imgs = (root || document).querySelectorAll ? (root || document).querySelectorAll('img') : [];
+      for (var i = 0; i < imgs.length; i++) {
+        var s = imgs[i].getAttribute('src') || '';
+        if (isDouban(s) && !imgs[i].__coverQueued) { imgs[i].__coverQueued = true; enqueue(imgs[i]); }
+      }
+    };
+    scan(document);
+    try {
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var m = muts[i];
+          if (m.type === 'attributes' && m.target && m.target.tagName === 'IMG') {
+            m.target.__coverQueued = false; scan(m.target.parentNode || document);
+          } else if (m.addedNodes) {
+            for (var j = 0; j < m.addedNodes.length; j++) scan(m.addedNodes[j]);
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    } catch (e) { log('observer fail', e); }
+  }
+
+  /* ---------- 3. 今日新片 ---------- */
+  function todayKey() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+
+  function cardHTML(it) {
+    var pic = it.pic ? ' src="' + String(it.pic).replace(/"/g, '&quot;') + '"' : '';
+    return '' +
+      '<div class="bg-[#111] rounded-lg overflow-hidden cursor-pointer hover:bg-[#1a1a1a] transition" data-url="' +
+      String(it.url || '').replace(/"/g, '&quot;') + '" data-title="' + String(it.title || '').replace(/"/g, '&quot;') +
+      '" data-source="' + String(it.source || '').replace(/"/g, '&quot;') + '">' +
+        '<div class="relative w-full aspect-[2/3] bg-[#0b0b0b] overflow-hidden">' +
+          '<img' + pic + ' alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display=\'none\'">' +
+        '</div>' +
+        '<div class="p-2">' +
+          '<div class="text-xs text-gray-200 truncate">' + String(it.title || '') + '</div>' +
+          '<div class="text-[10px] text-pink-400 truncate">' + String(it.source || '') + (it.time ? ' · ' + String(it.time).slice(5, 10) : '') + '</div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function renderDaily() {
+    var cached = null;
+    try { cached = JSON.parse(localStorage.getItem(K_DAILY) || 'null'); } catch (e) {}
+    var needFetch = !cached || localStorage.getItem(K_DAILY_DAY) !== todayKey();
+    var job = needFetch ? getJSON('daily.json', 6000).then(function (data) {
+      if (data && data.items && data.items.length) {
+        localStorage.setItem(K_DAILY, JSON.stringify(data));
+        localStorage.setItem(K_DAILY_DAY, todayKey());
+        return data;
+      }
+      return cached;
+    }) : Promise.resolve(cached);
+    return job.then(function (data) {
+      if (!data || !data.items || !data.items.length) return;
+      var host = document.getElementById('doubanArea') || document.getElementById('douban-recommendations-container');
+      if (!host) return;
+      if (document.getElementById('dailySection')) return;
+      var sec = document.createElement('div');
+      sec.id = 'dailySection';
+      sec.className = 'w-full max-w-4xl mx-auto mb-8 px-2';
+      sec.innerHTML =
+        '<div class="flex items-center justify-between mb-3">' +
+          '<h2 class="text-lg font-bold">今日新片 <span class="text-[11px] text-gray-500">实测可播 · ' + String(data.updated || '').slice(5, 16) + '</span></h2>' +
+        '</div>' +
+        '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + data.items.map(cardHTML).join('') + '</div>';
+      host.insertBefore(sec, host.firstChild);
+      sec.addEventListener('click', function (ev) {
+        var el = ev.target;
+        while (el && el !== sec && !el.dataset.url) el = el.parentNode;
+        if (!el || !el.dataset || !el.dataset.url) return;
+        var url = el.dataset.url, title = el.dataset.title || '', src = el.dataset.source || '';
+        if (typeof window.playVideo === 'function') { window.playVideo(url, title, src, 0); return; }
+        location.href = 'player.html?url=' + encodeURIComponent(url) + '&title=' + encodeURIComponent(title) + '&index=0&source=' + encodeURIComponent(src);
+      });
+      log('今日新片', data.items.length, '条');
+    }).catch(function (e) { log('daily fail', e && e.message); });
+  }
+
+  /* ---------- boot ---------- */
+  function boot() {
+    syncSources().then(function (changed) {
+      if (changed) { log('源有更新，重载页面'); location.reload(); return; }
+      renderDaily();
+      startCoverFixer();
+    }).catch(function (e) {
+      log('sync fail', e && e.message);
+      renderDaily();
+      startCoverFixer();
+    });
+  }
+
+  window.LibreTVRemote = { syncSources: syncSources, renderDaily: renderDaily, getJSON: getJSON };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
