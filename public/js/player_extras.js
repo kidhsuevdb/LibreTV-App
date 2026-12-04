@@ -180,6 +180,7 @@
         if (on === fsOn) return;
         fsOn = on;
         setNativeMode(on ? 'fullscreen' : 'normal');
+        afterFullscreenChange();
       }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     } catch (e) {}
   }
@@ -191,52 +192,25 @@
     }
   });
 
-  /* ---------------- 触控：单击出控制栏，双击暂停 ---------------- */
-  function bindTaps() {
-    var container = document.querySelector('.dplayer');
-    if (!container) return;
-    var lastTap = 0, singleTimer = null;
-    function inControlBar(t) {
-      return !!(t && t.closest && t.closest('.dplayer-controller, .dplayer-menu, .dplayer-setting, .dplayer-notice, .dplayer-comment, .dplayer-full, .dplayer-icons'));
-    }
-    function toggleControls() {
-      var el = document.querySelector('.dplayer');
-      if (el) el.classList.toggle('dplayer-hide-controller');
-    }
-    function togglePlay() {
-      var v = document.querySelector('.dplayer video');
-      if (!v) return;
-      if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
-      else v.pause();
-    }
-    container.addEventListener('click', function (e) {
-      if (inControlBar(e.target)) return;
-      var now = Date.now();
-      e.stopPropagation();
-      e.preventDefault();
-      if (now - lastTap < 320) {
-        lastTap = 0;
-        if (singleTimer) { clearTimeout(singleTimer); singleTimer = null; }
-        togglePlay();
-        return;
-      }
-      lastTap = now;
-      singleTimer = setTimeout(function () { singleTimer = null; toggleControls(); }, 280);
-    }, true);
-    // 阻止 App 里“双击切全屏”的绑定
-    container.addEventListener('dblclick', function (e) { e.stopPropagation(); e.preventDefault(); }, true);
+  /* ---------------- 原生转屏后：让 DPlayer 重新算布局并显示控制栏 ---------------- */
+  function afterFullscreenChange() {
+    setTimeout(function () {
+      try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+      var dp = window.__lvdp;
+      try {
+        if (dp && dp.controller) {
+          if (fsOn && dp.controller.show) dp.controller.show();
+          if (dp.controller.setAutoHide) dp.controller.setAutoHide();
+        }
+      } catch (e) {}
+    }, 350);
   }
 
   function boot() {
     injectStyle();
     if (TITLE && CUR_URL) addSourceButton();
     watchDPlayerFullscreen();
-    // 播放器节点是动态生成的，等它出来再挂触控
-    (function waitPlayer(n) {
-      if (document.querySelector('.dplayer')) { bindTaps(); return; }
-      if (n > 40) return;
-      setTimeout(function () { waitPlayer(n + 1); }, 250);
-    })(0);
+
     log('已加载，标题=', TITLE);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
