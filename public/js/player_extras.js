@@ -93,9 +93,10 @@
 
   var STYLE = [
     '.lv-fs-exit{position:fixed;right:12px;top:12px;z-index:99999;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
+    'body.lv-fs .lv-src-btn{display:none}',
     'body.lv-fs .dplayer-web-fullscreen-fix{background:#000!important}',
     'body.lv-fs .dplayer-video-wrap video{width:100%!important;height:100%!important;object-fit:contain!important}',
-    '.lv-src-btn{position:fixed;left:12px;top:12px;z-index:99998;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
+    '.lv-src-btn{position:fixed;right:14px;bottom:86px;z-index:99998;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
     '.lv-src-mask{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end}',
     '.lv-src-panel{width:100%;max-height:70vh;overflow:auto;background:#141414;border-radius:16px 16px 0 0;padding:10px 10px 18px;color:#eee;font-size:14px}',
     '.lv-src-title{padding:8px 6px 10px;color:#aaa;font-size:13px}',
@@ -179,6 +180,30 @@
     var r = el.getBoundingClientRect();
     return r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2;
   }
+  function tauriWindow() {
+    try {
+      var w = window.__TAURI__ && window.__TAURI__.window;
+      if (!w) return null;
+      if (typeof w.getCurrentWindow === 'function') return w.getCurrentWindow();
+      if (typeof w.getCurrent === 'function') return w.getCurrent();
+      return null;
+    } catch (e) { return null; }
+  }
+  function setSystemBars(hide) {
+    try {
+      var win = tauriWindow();
+      if (win && typeof win.setFullscreen === 'function') {
+        win.setFullscreen(!!hide).catch(function () {});
+      }
+    } catch (e) {}
+    // 老桥：直接调窗口命令
+    try {
+      var inv = invokeFn();
+      if (inv) {
+        inv('plugin:window|set_fullscreen', { label: 'main', value: !!hide }).catch(function () {});
+      }
+    } catch (e) {}
+  }
   function lockLandscape() {
     try {
       if (screen.orientation && screen.orientation.lock) {
@@ -207,6 +232,7 @@
     if (fsOn) return;
     fsOn = true;
     document.body.classList.add('lv-fs');
+    setSystemBars(true);
     lockLandscape();
     try { if (!(history.state && history.state.lvfs)) history.pushState({ lvfs: 1 }, ''); } catch (e) {}
     if (!document.getElementById('lv-fs-exit')) {
@@ -222,6 +248,7 @@
     if (!fsOn) return;
     fsOn = false;
     document.body.classList.remove('lv-fs');
+    setSystemBars(false);
     unlockOrientation();
     var b = document.getElementById('lv-fs-exit');
     if (b) b.remove();
