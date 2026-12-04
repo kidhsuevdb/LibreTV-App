@@ -67,6 +67,16 @@ jobs:
           find src-tauri/gen/android/app/build/outputs -name "*.apk" -exec cp {} out/ \;
           ls -l out
 
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: LibreTV 定制版 #${{ github.run_number }}
+          files: out/*.apk
+          body: |
+            自动构建的 debug APK（arm64）
+            提交 ${{ github.sha }}
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
