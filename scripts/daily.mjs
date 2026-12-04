@@ -1,0 +1,105 @@
+// 每天生成 remote/daily.json：取各源最新入库，实测 m3u8 能取到流才收录
+import fs from 'node:fs';
+
+const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+const MAX_ITEMS = 12;
+const PER_SOURCE = 10;
+// 短剧/漫剧/综艺/体育 这类流水线内容不进推送
+const BLOCK = ['短剧', '漫剧', '体育', '解说', '综艺', '预告', '花絮'];
+const TAIL = /(短剧|漫剧|综艺|体育|解说)$/;
+
+const cfg = JSON.parse(fs.readFileSync(new URL('../remote/sources.json', import.meta.url), 'utf8'));
+const sources = (cfg.sources || []).filter(s => s && s.url);
+
+function normTitle(s) {
+  return String(s || '').replace(/\s+/g, ' ').replace(/[|]/g, ' ').trim();
+}
+function typeOf(v) {
+  return [v.type_name, v.vod_class, v.vod_sub].filter(Boolean).join(' ');
+}
+function withQuery(base, q) {
+  return base + (base.includes('?') ? '&' : '?') + q;
+}
+async function fetchText(url, ms = 15000) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json,text/plain,*/*' }, signal: c.signal });
+    clearTimeout(t);
+    if (!r.ok) return null;
+    return await r.text();
+  } catch { clearTimeout(t); return null; }
+}
+async function playable(u) {
+  if (!/\.m3u8/i.test(u)) return false;
+  const txt = await fetchText(u, 12000);
+  if (!txt || !/#EXTM3U/.test(txt)) return false;
+  if (/#EXT-X-STREAM-INF/.test(txt)) {
+    const variant = txt.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#'));
+    if (!variant) return false;
+    const vurl = new URL(variant, u).href;
+    const vtxt = await fetchText(vurl, 12000);
+    return !!vtxt && /#EXTM3U/.test(vtxt);
+  }
+  return true;
+}
+
+const picked = [];
+const seen = new Set();
+const normalPool = [];
+const fallbackPool = [];
+
+for (const s of sources) {
+  const raw = await fetchText(withQuery(s.url, 'ac=videolist&pg=1'));
+  if (!raw) { console.log(`✗ ${s.name} 接口无响应`); continue; }
+  let list = [];
+  try { list = (JSON.parse(raw.replace(/^\uFEFF/, '')).list) || []; } catch { console.log(`✗ ${s.name} 非 JSON`); continue; }
+  list.sort((a, b) => String(b.vod_time || '').localeCompare(String(a.vod_time || '')));
+  let n = 0, f = 0;
+  for (const v of list.slice(0, 40)) {
+    const title0 = normTitle(v.vod_name);
+    if (!title0) continue;
+    const blob = typeOf(v) + ' ' + title0;
+    const rec = { v, source: s.name, title: title0 };
+    if (BLOCK.some(k => blob.includes(k))) { if (f++ < 6) fallbackPool.push(rec); }
+    else if (n++ < 10) normalPool.push(rec);
+  }
+}
+
+async function take(rec) {
+  if (picked.length >= MAX_ITEMS) return;
+  const v = rec.v;
+  let title = normTitle(v.vod_name).replace(TAIL, '').trim();
+  if (!title || seen.has(title)) return;
+  const first = String(v.vod_play_url || '').split('#')[0] || '';
+  const url = first.split('$')[1] || '';
+  if (!url || !(await playable(url))) return;
+  seen.add(title);
+  picked.push({
+    title,
+    source: rec.source,
+    url,
+    pic: v.vod_pic || '',
+    time: String(v.vod_time || '').slice(0, 16),
+    remarks: String(v.vod_remarks || '')
+  });
+  console.log(`✓ ${rec.source} | ${title} | ${String(v.vod_time || '').slice(0, 10)}`);
+}
+
+// 第一轮：只要正片/剧集/动漫
+for (const rec of normalPool) await take(rec);
+// 第二轮：实在不够再用短剧/综艺补位
+if (picked.length < MAX_ITEMS) {
+  console.log(`\n正片只凑到 ${picked.length} 条，用其他类型补位…`);
+  for (const rec of fallbackPool) await take(rec);
+}
+
+const now = new Date();
+const out = {
+  date: now.toISOString().slice(0, 10),
+  updated: now.toISOString().replace('T', ' ').slice(0, 16) + ' UTC',
+  count: picked.length,
+  items: picked
+};
+fs.writeFileSync(new URL('../remote/daily.json', import.meta.url), JSON.stringify(out, null, 2) + '\n');
+console.log(`\n共 ${picked.length} 条 -> remote/daily.json`);
