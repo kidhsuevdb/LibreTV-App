@@ -251,8 +251,17 @@
     if (hit) setTimeout(syncFs, 350);
   }, true);
 
+  var lastProbe = 0;
   function syncFs() {
     var on = isFs();
+    try {
+      var now = Date.now();
+      if (now - lastProbe > 1200) {
+        lastProbe = now;
+        var elp = dpEl();
+        setNativeMode('dbg|fs=' + on + '|cls=' + (elp ? elp.className : 'none') + '|body=' + (document.body.className || '') + '|doc=' + !!document.fullscreenElement);
+      }
+    } catch (e) {}
     try {
       var el2 = dpEl();
       dbg('fs=' + on + '\ncls=' + (el2 ? el2.className : 'none') + '\nbody=' + (document.body.className || '') + '\ndocFs=' + !!document.fullscreenElement);
@@ -276,6 +285,7 @@
 
   function boot() {
     injectStyle();
+    try { setNativeMode('probe-boot'); } catch (e) {}
     if (TITLE && CUR_URL) addSourceButton();
     watchFs();
     log('已加载，标题=', TITLE);
