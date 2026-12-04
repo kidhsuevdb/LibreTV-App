@@ -195,6 +195,16 @@
         if (typeof window.playVideo === 'function') { window.playVideo(url, title, src, 0); return; }
         location.href = 'player.html?url=' + encodeURIComponent(url) + '&title=' + encodeURIComponent(title) + '&index=0&source=' + encodeURIComponent(src);
       });
+      // 跟随豆瓣区一起显示/隐藏，避免搜索时还杵在页面上
+      try {
+        var rec = document.getElementById('douban-recommendations-container');
+        if (rec && rec.parentElement) {
+          var sync = function () { sec.style.display = (rec.offsetParent === null) ? 'none' : ''; };
+          new MutationObserver(sync).observe(rec.parentElement, { attributes: true, attributeFilter: ['class'] });
+          new MutationObserver(sync).observe(rec, { attributes: true, attributeFilter: ['class'] });
+          sync();
+        }
+      } catch (e) {}
       log('今日新片', data.items.length, '条');
     }).catch(function (e) { log('daily fail', e && e.message); });
   }
