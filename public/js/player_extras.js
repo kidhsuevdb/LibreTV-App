@@ -229,7 +229,14 @@
   }, true);
 
   function syncFs() {
-    if (isFs()) enterFsUI(); else leaveFsUI();
+    var on = isFs();
+    if (on !== fsOn) {
+      try {
+        var el = dpEl();
+        console.log('[lvdiag] fullscreen=' + on + ' class=' + (el ? el.className : 'none') + ' docFs=' + !!document.fullscreenElement);
+      } catch (e) {}
+    }
+    if (on) enterFsUI(); else leaveFsUI();
   }
 
   function watchFs() {
