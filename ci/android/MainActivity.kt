@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.util.Log
 import android.os.Looper
 import android.view.View
 import android.view.Window
@@ -59,6 +60,7 @@ class MainActivity : TauriActivity() {
     }
 
     private fun readMode(): String {
+        var hit = "";
         val base = try { applicationInfo.dataDir } catch (_: Throwable) { "" }
         val list = ArrayList<File>()
         try { list.add(File(filesDir, "ui_mode")) } catch (_: Throwable) {}
@@ -71,7 +73,7 @@ class MainActivity : TauriActivity() {
             try {
                 if (f.exists()) {
                     val t = f.readText().trim()
-                    if (t.isNotEmpty()) return t
+                    if (t.isNotEmpty()) { hit = f.absolutePath; Log.d("LVFS", "hit=$hit mode=$t") ; return t }
                 }
             } catch (_: Throwable) {
             }
@@ -82,6 +84,7 @@ class MainActivity : TauriActivity() {
     private fun checkMode() {
         val mode = readMode()
         if (mode == lastMode) return
+        Log.d("LVFS", "mode change -> $mode")
         lastMode = mode
         safeApply(mode)
     }
@@ -89,7 +92,9 @@ class MainActivity : TauriActivity() {
     private fun safeApply(mode: String) {
         try {
             applyMode(mode)
-        } catch (_: Throwable) {
+            Log.d("LVFS", "applied=$mode attached=" + window.decorView.isAttachedToWindow)
+        } catch (e: Throwable) {
+            Log.e("LVFS", "apply failed: " + e.message)
         }
     }
 
