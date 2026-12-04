@@ -173,11 +173,18 @@
   /* ---------------- 全屏：交给原生做横屏 + 隐系统栏 ---------------- */
   function dpEl() { return document.querySelector('.dplayer'); }
   function isFs() {
+    // DPlayer 的「网页全屏」：容器加 dplayer-fulled，body 加 dplayer-web-fullscreen-fix
     if (document.fullscreenElement) return true;
     var el = dpEl();
     if (!el) return false;
-    return el.classList.contains('dplayer-web-fullscreen-fix') ||
-           el.classList.contains('dplayer-webfullscreen');
+    if (el.classList.contains('dplayer-fulled')) return true;
+    if (document.body && document.body.classList.contains('dplayer-web-fullscreen-fix')) return true;
+    // 兜底：容器几乎占满屏幕高度
+    try {
+      var r = el.getBoundingClientRect();
+      if (r.height >= window.innerHeight * 0.95) return true;
+    } catch (e) {}
+    return false;
   }
   // 通知原生层：fullscreen = 横屏 + 隐藏状态栏；normal = 还原
   function setNativeMode(mode) {
