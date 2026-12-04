@@ -53,6 +53,9 @@ jobs:
           rm -rf src-tauri/gen/android
           npx tauri android init
 
+      - name: Apply custom Android sources
+        run: node ci/apply-android.mjs
+
       - name: Ensure signing key
         run: |
           if [ ! -f ci/livetv.keystore ]; then
