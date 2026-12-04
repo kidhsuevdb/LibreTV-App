@@ -395,19 +395,28 @@ async fn fetch_image(url: String, referer: Option<String>) -> Result<ImageRespon
 
 // ---------- 通知原生层切换 UI 模式（全屏/普通）----------
 #[tauri::command]
-fn set_ui_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+fn set_ui_mode(app: tauri::AppHandle, mode: String) -> Result<String, String> {
     use std::io::Write;
     use tauri::Manager;
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // 同时写 app 数据目录与它的 app/ 子目录，Kotlin 侧会依次找
+    let mut info = String::new();
+    let dir = match app.path().app_data_dir() {
+        Ok(d) => d,
+        Err(e) => {
+            return Ok(format!("dirErr={}", e));
+        }
+    };
+    info.push_str(&format!("dir={};", dir.display()));
+    let mut written = 0;
     for d in [dir.clone(), dir.join("app")] {
         let _ = std::fs::create_dir_all(&d);
         if let Ok(mut f) = std::fs::File::create(d.join("ui_mode")) {
-            let _ = f.write_all(mode.as_bytes());
+            if f.write_all(mode.as_bytes()).is_ok() {
+                written += 1;
+            }
         }
     }
-    Ok(())
+    info.push_str(&format!("written={};msg={}", written, mode));
+    Ok(info)
 }
 
 #[tauri::command]
