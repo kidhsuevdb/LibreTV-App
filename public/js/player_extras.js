@@ -107,7 +107,7 @@
   var STYLE = [
     '.lv-fs-exit{position:fixed;right:12px;top:12px;z-index:99999;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
     'body.lv-fs .lv-src-btn{display:none}',
-    '.lv-fs-btn{position:fixed;right:12px;top:120px;z-index:99998;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
+    '.lv-fs-btn{position:fixed;right:12px;bottom:132px;z-index:99999;pointer-events:auto;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
     'body.lv-fs .lv-fs-btn{display:none}',
     'body.lv-fs .dplayer{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99990!important;border-radius:0!important;background:#000!important}',
     'body.lv-fs .dplayer-video-wrap{width:100%!important;height:100%!important}',
