@@ -53,6 +53,23 @@ jobs:
           rm -rf src-tauri/gen/android
           npx tauri android init
 
+      - name: Ensure signing key
+        run: |
+          if [ ! -f ci/livetv.keystore ]; then
+            keytool -genkeypair -noprompt -keystore ci/livetv.keystore -storetype PKCS12 \
+              -alias livetv -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android123 -keypass android123 \
+              -dname "CN=LibreTV, O=DSH, C=CN"
+            git config user.name "libretv-ci"
+            git config user.email "ci@users.noreply.github.com"
+            git add ci/livetv.keystore
+            git commit -m "chore: 固定调试签名（只生成一次）" || true
+            git push || true
+          fi
+
+      - name: Apply signing config
+        run: node ci/patch-gradle.mjs
+
       - name: Build debug APK
         run: |
           TARGET="${{ github.event.inputs.target }}"
