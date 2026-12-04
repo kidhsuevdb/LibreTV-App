@@ -339,6 +339,59 @@ pub struct HttpError {
     details: Option<String>,
 }
 
+
+// ---------- 图片代理（绕豆瓣图床防盗链：必须带 Referer） ----------
+fn b64_encode(input: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = *chunk.get(1).unwrap_or(&0);
+        let b2 = *chunk.get(2).unwrap_or(&0);
+        out.push(T[(b0 >> 2) as usize] as char);
+        out.push(T[(((b0 & 0b11) << 4) | (b1 >> 4)) as usize] as char);
+        if chunk.len() > 1 { out.push(T[(((b1 & 0b1111) << 2) | (b2 >> 6)) as usize] as char); } else { out.push(=); }
+        if chunk.len() > 2 { out.push(T[(b2 & 0b111111) as usize] as char); } else { out.push(=); }
+    }
+    out
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct ImageResponse {
+    content_type: String,
+    data_b64: String,
+}
+
+#[tauri::command]
+async fn fetch_image(url: String, referer: Option<String>) -> Result<ImageResponse, HttpError> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| HttpError { error: "image client build failed".to_string(), details: Some(e.to_string()) })?;
+
+    let mut req = client.get(&url).header(
+        USER_AGENT,
+        HeaderValue::from_static("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"),
+    );
+    if let Some(r) = referer {
+        if let Ok(v) = HeaderValue::from_str(&r) {
+            req = req.header(reqwest::header::REFERER, v);
+        }
+    }
+
+    let resp = req.send().await.map_err(|e| HttpError { error: "image request failed".to_string(), details: Some(e.to_string()) })?;
+    let status = resp.status().as_u16();
+    let ct = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("image/jpeg").to_string();
+    if status >= 400 {
+        return Err(HttpError { error: format!("image status {}", status), details: None });
+    }
+    let bytes = resp.bytes().await.map_err(|e| HttpError { error: "image read failed".to_string(), details: Some(e.to_string()) })?;
+    if bytes.len() > 6 * 1024 * 1024 {
+        return Err(HttpError { error: "image too large".to_string(), details: None });
+    }
+    Ok(ImageResponse { content_type: ct, data_b64: b64_encode(&bytes) })
+}
+
 #[tauri::command]
 async fn make_http_request(options: HttpRequestOptions) -> Result<HttpResponse, HttpError> { // Removed pub
     log::debug!("[Rust] make_http_request called with URL: {}, Method: {:?}, Headers: {:?}, Timeout: {:?}", 
@@ -462,6 +515,7 @@ pub fn run() {
     // )
     .invoke_handler(tauri::generate_handler![
         make_http_request,
+        fetch_image,
         search_videos
         // 如果您有其他 command，请在此处添加，用逗号分隔
         // e.g., another_command, yet_another_command
