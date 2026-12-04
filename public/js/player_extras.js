@@ -13,6 +13,19 @@
   var CUR_URL = qs.get('url') || '';
   var CUR_SRC = qs.get('source') || '';
 
+  function dbg(t) {
+    try {
+      var d = document.getElementById('lvdbg');
+      if (!d) {
+        d = document.createElement('div');
+        d.id = 'lvdbg';
+        d.style.cssText = 'position:fixed;left:6px;bottom:120px;z-index:100001;background:rgba(0,0,0,.78);color:#38f;font:11px/1.4 monospace;padding:5px 7px;border-radius:6px;max-width:72%;white-space:pre-wrap;word-break:break-all;border:1px solid #38f';
+        document.body.appendChild(d);
+      }
+      d.textContent = t;
+    } catch (e) {}
+  }
+
   function invokeFn() {
     try { if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) return window.__TAURI__.core.invoke; } catch (e) {}
     try { if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) return window.__TAURI_INTERNALS__.invoke; } catch (e) {}
@@ -190,7 +203,10 @@
   function setNativeMode(mode) {
     var inv = invokeFn();
     if (!inv) return;
-    try { inv('set_ui_mode', { mode: mode }).catch(function () {}); } catch (e) {}
+    try {
+      var r = inv('set_ui_mode', { mode: mode });
+      if (r && r.then) r.then(function (v) { dbg('mode=' + mode + ' ok ' + v); }).catch(function (e) { dbg('mode=' + mode + ' ERR ' + e); });
+    } catch (e) { dbg('mode=' + mode + ' THROW ' + e); }
   }
   function exitFs() {
     if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); return; }
@@ -237,12 +253,10 @@
 
   function syncFs() {
     var on = isFs();
-    if (on !== fsOn) {
-      try {
-        var el = dpEl();
-        console.log('[lvdiag] fullscreen=' + on + ' class=' + (el ? el.className : 'none') + ' docFs=' + !!document.fullscreenElement);
-      } catch (e) {}
-    }
+    try {
+      var el2 = dpEl();
+      dbg('fs=' + on + '\ncls=' + (el2 ? el2.className : 'none') + '\nbody=' + (document.body.className || '') + '\ndocFs=' + !!document.fullscreenElement);
+    } catch (e) {}
     if (on) enterFsUI(); else leaveFsUI();
   }
 
