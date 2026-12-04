@@ -1,0 +1,75 @@
+name: Build APK (debug)
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "ABI target (aarch64 / armv7 / i686 / x86_64)"
+        default: "aarch64"
+        required: false
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Android SDK + NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "ndk;25.2.9519653 platform-tools"
+
+      - name: Export NDK_HOME
+        run: |
+          echo "NDK_HOME=${ANDROID_NDK_HOME}" >> $GITHUB_ENV
+          echo "NDK_HOME=${ANDROID_NDK_HOME}"
+
+      - name: Frontend deps
+        run: npm install
+
+      - name: Icons and android project
+        run: |
+          npx tauri icon icon.png
+          rm -rf src-tauri/gen/android
+          npx tauri android init
+
+      - name: Build debug APK
+        run: |
+          TARGET="${{ github.event.inputs.target }}"
+          if [ -z "$TARGET" ]; then TARGET=aarch64; fi
+          echo "building for $TARGET"
+          npx tauri android build --apk --debug --target "$TARGET"
+
+      - name: Collect APK
+        run: |
+          find src-tauri/gen/android/app/build/outputs -name "*.apk" -ls
+          mkdir -p out
+          find src-tauri/gen/android/app/build/outputs -name "*.apk" -exec cp {} out/ \;
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apk
+          path: out/*.apk
+          if-no-files-found: warn
