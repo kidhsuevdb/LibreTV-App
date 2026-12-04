@@ -94,12 +94,9 @@
   var STYLE = [
     '.lv-fs-exit{position:fixed;right:12px;top:12px;z-index:99999;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
     'body.lv-fs .lv-src-btn{display:none}',
-    'body.lv-fs .dplayer{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99990!important;border-radius:0!important}',
-    'body.lv-fs .dplayer-video-wrap{width:100%!important;height:100%!important}',
-    'body.lv-rotate .dplayer{left:50%!important;top:50%!important;width:100vh!important;height:100vw!important;transform:translate(-50%,-50%) rotate(90deg)!important}',
     'body.lv-fs .dplayer-web-fullscreen-fix{background:#000!important}',
     'body.lv-fs .dplayer-video-wrap video{width:100%!important;height:100%!important;object-fit:contain!important}',
-    '.lv-src-btn{position:fixed;right:12px;top:76px;z-index:99998;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
+    '.lv-src-btn{position:fixed;right:14px;bottom:86px;z-index:99998;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 12px;font-size:13px;backdrop-filter:blur(4px)}',
     '.lv-src-mask{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end}',
     '.lv-src-panel{width:100%;max-height:70vh;overflow:auto;background:#141414;border-radius:16px 16px 0 0;padding:10px 10px 18px;color:#eee;font-size:14px}',
     '.lv-src-title{padding:8px 6px 10px;color:#aaa;font-size:13px}',
@@ -175,105 +172,104 @@
 
   /* ---------------- 全屏 ---------------- */
   function dpEl() { return document.querySelector('.dplayer'); }
-  var fsOn = false;
-
+  function isFs() {
+    if (document.fullscreenElement) return true;
+    var el = dpEl();
+    if (!el) return false;
+    if (el.classList.contains('dplayer-web-fullscreen-fix') || el.classList.contains('dplayer-webfullscreen')) return true;
+    var r = el.getBoundingClientRect();
+    return r.width >= window.innerWidth - 2 && r.height >= window.innerHeight - 2;
+  }
+  function tauriWindow() {
+    try {
+      var w = window.__TAURI__ && window.__TAURI__.window;
+      if (!w) return null;
+      if (typeof w.getCurrentWindow === 'function') return w.getCurrentWindow();
+      if (typeof w.getCurrent === 'function') return w.getCurrent();
+      return null;
+    } catch (e) { return null; }
+  }
+  function setSystemBars(hide) {
+    try {
+      var win = tauriWindow();
+      if (win && typeof win.setFullscreen === 'function') {
+        win.setFullscreen(!!hide).catch(function () {});
+      }
+    } catch (e) {}
+    // 老桥：直接调窗口命令
+    try {
+      var inv = invokeFn();
+      if (inv) {
+        inv('plugin:window|set_fullscreen', { label: 'main', value: !!hide }).catch(function () {});
+      }
+    } catch (e) {}
+  }
   function lockLandscape() {
     try {
       if (screen.orientation && screen.orientation.lock) {
         screen.orientation.lock('landscape').catch(function () {});
+        return;
       }
     } catch (e) {}
+    try { if (screen.lockOrientation) screen.lockOrientation('landscape'); } catch (e) {}
   }
   function unlockOrientation() {
     try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {}
+    try { if (screen.unlockOrientation) screen.unlockOrientation(); } catch (e) {}
   }
-  function setSystemBars(hide) {
-    var inv = invokeFn();
-    if (!inv) return;
-    // Tauri v2 窗口命令：主窗口 label 通常是 main
-    ['main', 'libretv'].forEach(function (label) {
-      try { inv('plugin:window|set_fullscreen', { label: label, value: !!hide }).catch(function () {}); } catch (e) {}
-    });
+  function clickFullToggle() {
+    var el = document.querySelector('.dplayer-full-in-icon') || document.querySelector('.dplayer-full-icon') || document.querySelector('.dplayer-full .dplayer-icon');
+    if (el) { el.click(); return true; }
+    return false;
   }
-
-  function showExit() {
-    if (document.getElementById('lv-fs-exit')) return;
-    var b = document.createElement('button');
-    b.id = 'lv-fs-exit';
-    b.className = 'lv-fs-exit';
-    b.textContent = '退出全屏';
-    b.addEventListener('click', function (e) { e.stopPropagation(); exitFs(); });
-    document.body.appendChild(b);
-  }
-  function hideExit() {
-    var b = document.getElementById('lv-fs-exit');
-    if (b) b.remove();
+  function exitFs() {
+    if (document.fullscreenElement) { document.exitFullscreen().catch(function () {}); }
+    else if (!clickFullToggle()) { document.exitFullscreen && document.exitFullscreen().catch(function () {}); }
   }
 
-  function enterFs() {
+  var fsOn = false;
+  function enterFsUI() {
     if (fsOn) return;
     fsOn = true;
     document.body.classList.add('lv-fs');
-    showExit();
     setSystemBars(true);
-    try { history.pushState({ lvfs: 1 }, ''); } catch (e) {}
-
-    // 真 Fullscreen API：只有它能让 WebView 收起系统栏、并允许锁定方向
-    var el = document.documentElement;
-    if (el.requestFullscreen) {
-      try {
-        el.requestFullscreen({ navigationUI: 'hide' }).then(function () {
-          lockLandscape();
-        }).catch(function () { lockLandscape(); });
-      } catch (e) { lockLandscape(); }
-    } else {
-      lockLandscape();
+    lockLandscape();
+    try { if (!(history.state && history.state.lvfs)) history.pushState({ lvfs: 1 }, ''); } catch (e) {}
+    if (!document.getElementById('lv-fs-exit')) {
+      var b = document.createElement('button');
+      b.id = 'lv-fs-exit';
+      b.className = 'lv-fs-exit';
+      b.textContent = '退出全屏';
+      b.onclick = function () { exitFs(); };
+      document.body.appendChild(b);
     }
-
-    // 兜底：2 秒后如果还是竖屏，用 CSS 把播放器转 90°
-    setTimeout(function () {
-      if (!fsOn) return;
-      var angle = 0;
-      try { angle = screen.orientation ? screen.orientation.angle : 0; } catch (e) {}
-      if (angle === 0 || angle === 180) document.body.classList.add('lv-rotate');
-    }, 2000);
   }
-
   function leaveFsUI() {
     if (!fsOn) return;
     fsOn = false;
     document.body.classList.remove('lv-fs');
-    document.body.classList.remove('lv-rotate');
-    hideExit();
     setSystemBars(false);
     unlockOrientation();
+    var b = document.getElementById('lv-fs-exit');
+    if (b) b.remove();
   }
-
-  function exitFs() {
-    try { if (document.fullscreenElement) document.exitFullscreen().catch(function () {}); } catch (e) {}
-    leaveFsUI();
+  function watchFs() {
+    var last = false;
+    setInterval(function () {
+      var now = isFs();
+      if (now !== last) {
+        last = now;
+        if (now) enterFsUI(); else leaveFsUI();
+      }
+    }, 400);
+    document.addEventListener('fullscreenchange', function () {
+      var now = isFs();
+      if (now) enterFsUI(); else leaveFsUI();
+    });
   }
-
-  // 接管 DPlayer 的全屏按钮：只走我们这一套，不再叠加 web 全屏
-  document.addEventListener('click', function (e) {
-    var t = e.target;
-    var btn = null;
-    while (t && t !== document.body) {
-      if (t.classList && t.classList.contains('dplayer-full')) { btn = t; break; }
-      t = t.parentNode;
-    }
-    if (!btn) return;
-    e.preventDefault(); e.stopPropagation();
-    if (fsOn) exitFs(); else enterFs();
-  }, true);
-
-  document.addEventListener('fullscreenchange', function () {
-    if (!document.fullscreenElement && fsOn) leaveFsUI();
-  });
-
-  // 返回键 / 侧滑：全屏时先退全屏
+  // 返回键 / 侧滑：全屏时先退全屏，不直接离开页面
   window.addEventListener('popstate', function () {
-    if (fsOn) {
+    if (isFs()) {
       exitFs();
       try { history.pushState({ lvfs: 1 }, ''); } catch (e) {}
     }
@@ -282,6 +278,7 @@
   function boot() {
     injectStyle();
     if (TITLE && CUR_URL) addSourceButton();
+    watchFs();
     log('已加载，标题=', TITLE);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
