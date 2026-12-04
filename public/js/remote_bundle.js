@@ -175,7 +175,8 @@
     }) : Promise.resolve(cached);
     return job.then(function (data) {
       if (!data || !data.items || !data.items.length) return;
-      var host = document.getElementById('doubanArea') || document.getElementById('douban-recommendations-container');
+      var rec = document.getElementById('douban-recommendations-container');
+      var host = (rec && rec.parentElement) || document.getElementById('doubanArea') || document.body;
       if (!host) return;
       if (document.getElementById('dailySection')) return;
       var sec = document.createElement('div');
@@ -186,7 +187,9 @@
           '<h2 class="text-lg font-bold">今日新片 <span class="text-[11px] text-gray-500">实测可播 · ' + String(data.updated || '').slice(5, 16) + '</span></h2>' +
         '</div>' +
         '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + data.items.map(cardHTML).join('') + '</div>';
-      host.insertBefore(sec, host.firstChild);
+      // 插在豆瓣容器「前面」而不是里面：豆瓣重渲染会清空容器 innerHTML
+      if (rec && rec.parentElement === host) host.insertBefore(sec, rec);
+      else host.insertBefore(sec, host.firstChild);
       sec.addEventListener('click', function (ev) {
         var el = ev.target;
         while (el && el !== sec && !el.dataset.url) el = el.parentNode;
@@ -205,20 +208,48 @@
           sync();
         }
       } catch (e) {}
+      // 豆瓣重渲染可能把整块清掉：盯着 host，丢了就补回来
+      try {
+        var reinserting = false;
+        new MutationObserver(function () {
+          if (reinserting) return;
+          if (document.getElementById('dailySection')) return;
+          reinserting = true;
+          setTimeout(function () { reinserting = false; renderDaily(); }, 300);
+        }).observe(host, { childList: true });
+      } catch (e) {}
+
       log('今日新片', data.items.length, '条');
     }).catch(function (e) { log('daily fail', e && e.message); });
   }
 
   /* ---------- boot ---------- */
+  // 有些情况下豆瓣首页不渲染（sessionStorage 里残留了非首页状态），兜一次
+  function ensureDoubanHome() {
+    setTimeout(function () {
+      try {
+        if (localStorage.getItem('doubanEnabled') !== 'true') return;
+        if (typeof window.initDouban !== 'function') return;
+        var rec = document.getElementById('douban-recommendations-container');
+        if (!rec) return;
+        if (rec.children.length > 0) return;
+        window.initDouban({ forceMainView: true });
+        log('豆瓣首页为空，已强制重渲染');
+      } catch (e) {}
+    }, 2500);
+  }
+
   function boot() {
     syncSources().then(function (changed) {
       if (changed) { log('源有更新，重载页面'); location.reload(); return; }
       renderDaily();
       startCoverFixer();
+      ensureDoubanHome();
     }).catch(function (e) {
       log('sync fail', e && e.message);
       renderDaily();
       startCoverFixer();
+      ensureDoubanHome();
     });
   }
 
