@@ -35,15 +35,32 @@ class MainActivity : TauriActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        lastMode = readMode()
-        // 等 decorView 真正挂上再动窗口
+        // App 启动一律竖屏：把上次残留的全屏状态清掉
+        lastMode = "normal"
+        writeMode("normal")
         window.decorView.post {
             started = true
-            if (lastMode == "fullscreen") {
-                safeApply("fullscreen")
-            }
+            safeApply("normal")
             handler.postDelayed(poll, 500)
         }
+    }
+
+    override fun onStop() {
+        // 离开 App 时恢复竖屏，避免下次启动还横着
+        try { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } catch (_: Throwable) {}
+        super.onStop()
+    }
+
+    private fun writeMode(mode: String) {
+        try {
+            val base = applicationInfo.dataDir
+            for (f in listOf(File("$base/ui_mode"), File("$base/app/ui_mode"), File(filesDir, "ui_mode"))) {
+                try {
+                    f.parentFile?.mkdirs()
+                    f.writeText(mode)
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
     }
 
     override fun onDestroy() {
