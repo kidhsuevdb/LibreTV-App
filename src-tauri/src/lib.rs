@@ -350,8 +350,8 @@ fn b64_encode(input: &[u8]) -> String {
         let b2 = *chunk.get(2).unwrap_or(&0);
         out.push(T[(b0 >> 2) as usize] as char);
         out.push(T[(((b0 & 0b11) << 4) | (b1 >> 4)) as usize] as char);
-        if chunk.len() > 1 { out.push(T[(((b1 & 0b1111) << 2) | (b2 >> 6)) as usize] as char); } else { out.push(=); }
-        if chunk.len() > 2 { out.push(T[(b2 & 0b111111) as usize] as char); } else { out.push(=); }
+        if chunk.len() > 1 { out.push(T[(((b1 & 0b1111) << 2) | (b2 >> 6)) as usize] as char); } else { out.push('='); }
+        if chunk.len() > 2 { out.push(T[(b2 & 0b111111) as usize] as char); } else { out.push('='); }
     }
     out
 }
