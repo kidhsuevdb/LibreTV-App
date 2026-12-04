@@ -66,6 +66,9 @@ class MainActivity : TauriActivity() {
         try { list.add(File(filesDir, "ui_mode")) } catch (_: Throwable) {}
         try { list.add(File(filesDir, "app/ui_mode")) } catch (_: Throwable) {}
         if (base.isNotEmpty()) {
+            // Rust 侧 app_data_dir 实际就是 /data/user/0/<pkg>，文件直接落在这里
+            list.add(File("$base/ui_mode"))
+            list.add(File("$base/app/ui_mode"))
             list.add(File("$base/files/ui_mode"))
             list.add(File("$base/files/app/ui_mode"))
         }
