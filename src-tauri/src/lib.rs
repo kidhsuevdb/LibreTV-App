@@ -392,6 +392,23 @@ async fn fetch_image(url: String, referer: Option<String>) -> Result<ImageRespon
     Ok(ImageResponse { content_type: ct, data_b64: b64_encode(&bytes) })
 }
 
+
+// ---------- 通知原生层切换 UI 模式（全屏/普通）----------
+#[tauri::command]
+fn set_ui_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
+    use std::io::Write;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // 同时写 app 数据目录与它的 app/ 子目录，Kotlin 侧会依次找
+    for d in [dir.clone(), dir.join("app")] {
+        let _ = std::fs::create_dir_all(&d);
+        if let Ok(mut f) = std::fs::File::create(d.join("ui_mode")) {
+            let _ = f.write_all(mode.as_bytes());
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn make_http_request(options: HttpRequestOptions) -> Result<HttpResponse, HttpError> { // Removed pub
     log::debug!("[Rust] make_http_request called with URL: {}, Method: {:?}, Headers: {:?}, Timeout: {:?}", 
@@ -516,6 +533,7 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
         make_http_request,
         fetch_image,
+        set_ui_mode,
         search_videos
         // 如果您有其他 command，请在此处添加，用逗号分隔
         // e.g., another_command, yet_another_command
