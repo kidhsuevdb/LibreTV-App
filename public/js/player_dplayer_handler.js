@@ -125,6 +125,8 @@ function initPlayer(videoUrl, sourceCode) {
         } // Explicitly no comma after video if it's the last property of DPlayer options
     });
 
+    window.__lvdp = dp;
+
     dp.on('fullscreen', async () => { /* ... Tauri fullscreen logic ... */ });
     dp.on('fullscreen_cancel', async () => { /* ... Tauri fullscreen_cancel logic ... */ });
     
@@ -174,7 +176,7 @@ function initPlayer(videoUrl, sourceCode) {
     dp.on('seeked', function() { /* ... seeked logic ... */ });
     dp.on('ended', function() { /* ... ended logic ... */ });
     dp.on('timeupdate', function() { if (dp.video && dp.duration > 0 && isUserSeeking && dp.video.currentTime > dp.video.duration * 0.95) videoHasEnded = false; });
-    dp.on('playing', () => { if(dp.video) dp.video.addEventListener('dblclick', () => dp.fullScreen.toggle()); });
+    dp.on('playing', () => { if(dp.video && !dp.video.__lvDblBound) { dp.video.__lvDblBound = true; dp.video.addEventListener('dblclick', function(e){ e.preventDefault(); dp.toggle(); }); } });
 
     // Function to add custom video view mode settings
     function addCustomVideoViewSettings(playerInstance) {
