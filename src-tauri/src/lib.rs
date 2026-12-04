@@ -397,6 +397,7 @@ async fn fetch_image(url: String, referer: Option<String>) -> Result<ImageRespon
 #[tauri::command]
 fn set_ui_mode(app: tauri::AppHandle, mode: String) -> Result<(), String> {
     use std::io::Write;
+    use tauri::Manager;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // 同时写 app 数据目录与它的 app/ 子目录，Kotlin 侧会依次找
