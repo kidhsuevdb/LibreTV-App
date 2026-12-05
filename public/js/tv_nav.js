@@ -129,13 +129,29 @@
   function pickDefault() {
     var l = list();
     if (!l.length) return null;
-    // 优先页面主内容里的第一个可见控件，跳过页脚链接
+    var header = document.querySelector('header');
     var footer = document.querySelector('footer');
+    var page = document.querySelector('.page-content:not(.hidden)');
+    var fallback = null;
     for (var i = 0; i < l.length; i++) {
-      if (footer && footer.contains(l[i])) continue;
-      return l[i];
+      var el = l[i];
+      if (footer && footer.contains(el)) continue;
+      if (header && header.contains(el)) { if (!fallback) fallback = el; continue; }
+      if (page && page.contains(el)) return el;
+      if (!fallback) fallback = el;
     }
-    return l[0];
+    return fallback || l[0];
+  }
+
+  /** 弹窗打开后把焦点收进弹窗，别留在背后的卡片上 */
+  function focusIntoOverlay() {
+    setTimeout(function () {
+      var root = scopeRoot();
+      if (!root || root === document.body) return;
+      if (curEl && root.contains(curEl)) return;
+      var first = collect(root)[0];
+      if (first) focusEl(first);
+    }, 450);
   }
 
   function pick(dir) {
@@ -283,6 +299,7 @@
         return 'ime';
       }
       try { el.click(); } catch (e) {}
+      focusIntoOverlay();
       return 'handled';
     }
     move(name === 'UP' ? 'up' : name === 'DOWN' ? 'down' : name === 'LEFT' ? 'left' : 'right');
@@ -324,6 +341,7 @@
     }
     if (el.tagName === 'SELECT') { return 'ime'; }
     try { el.click(); } catch (e) {}
+    focusIntoOverlay();
     return 'handled';
   }
 
