@@ -26,3 +26,6 @@ input[type="submit"] {
 /* 3) inset-inline-* 同理 */
 .start-1 { inset-inline-start: 0.25rem; left: 0.25rem; }
 .end-1 { inset-inline-end: 0.25rem; right: 0.25rem; }
+
+/* 4) 底部导航是 fixed 定位（72px 高），正文底部多留一点，最后一行卡片不被压住 */
+main.flex-grow { padding-bottom: 88px !important; }
