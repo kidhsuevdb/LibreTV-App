@@ -466,6 +466,8 @@ async function applySearchPageFilters(isLoadingMore = false) {
     const resultsDiv = document.getElementById('douban-filter-items-grid'); 
     const countEl = document.getElementById('doubanFilterResultsCount');
     const loadingEl = document.getElementById('loading');
+    const moreEl = document.getElementById('filter-load-more');
+    if (moreEl && isLoadingMore) moreEl.classList.remove('hidden');
 
     if (!resultsDiv || !countEl) {
         console.error("Filter page result elements ('douban-filter-items-grid', 'doubanFilterResultsCount') not found.");
@@ -525,6 +527,7 @@ async function applySearchPageFilters(isLoadingMore = false) {
     } finally {
         window.isLoadingSearchPageFilters = false;
         if (loadingEl) loadingEl.style.display = 'none';
+        if (moreEl) moreEl.classList.add('hidden');
     }
 }
 

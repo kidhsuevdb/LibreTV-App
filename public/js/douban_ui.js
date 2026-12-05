@@ -71,6 +71,9 @@ async function fillAndSearchWithDouban(title) {
 }
 
 
+// 豆瓣封面失败时的中性占位（不再用 LibreTV logo，避免整卡都是大 logo）
+const LV_COVER_FALLBACK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#151515"/></svg>');
+
 // Depends on: doubanMovieTvCurrentSwitch, doubanCurrentTag, renderDoubanTags, initHomePageDoubanContent (from douban_logic.js)
 function renderDoubanMovieTvSwitch() {
     const movieToggle = document.getElementById('douban-movie-toggle');
@@ -247,11 +250,11 @@ function renderDoubanCardsAsCarousel(data, carouselTrackElement, type, tagForCon
         card.className = "flex-shrink-0 w-36 sm:w-40 bg-[#111] hover:bg-[#222] transition-all duration-300 rounded-lg overflow-hidden flex flex-col transform hover:scale-105 shadow-md hover:shadow-lg";
         const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
         const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
-        let originalCoverUrl = item.cover || 'image/nomedia.png';
+        let originalCoverUrl = item.cover || LV_COVER_FALLBACK;
         if (originalCoverUrl && originalCoverUrl.includes('doubanio.com')) {
             originalCoverUrl = originalCoverUrl.replace(/@.*?$/, '');
         }
-        let proxiedCoverUrl = 'image/nomedia.png';
+        let proxiedCoverUrl = LV_COVER_FALLBACK;
         if (typeof PROXY_URL !== 'undefined' && PROXY_URL && item.cover) {
             proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover);
         }
@@ -296,12 +299,12 @@ function renderCategoryGridCards(data, gridContainer) {
         const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
         const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
         // Use item.cover_url if available (from chart API), otherwise use item.cover
-        let coverImage = item.cover_url || item.cover || 'image/nomedia.png';
+        let coverImage = item.cover_url || item.cover || LV_COVER_FALLBACK;
         if (coverImage && coverImage.includes('doubanio.com')) {
             coverImage = coverImage.replace(/@.*?$/, '');
         }
         
-        let proxiedCoverUrl = 'image/nomedia.png'; // Fallback for onerror
+        let proxiedCoverUrl = LV_COVER_FALLBACK; // Fallback for onerror
         // Ensure the proxy logic uses the determined coverImage
         if (typeof PROXY_URL !== 'undefined' && PROXY_URL && (item.cover_url || item.cover)) {
             proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover_url || item.cover);
@@ -344,12 +347,12 @@ function renderDoubanSearchResultsGrid(data, gridContainer) {
         const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
         const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
         // Use item.cover_url if available (from chart API), otherwise use item.cover
-        let coverImage = item.cover_url || item.cover || 'image/nomedia.png';
+        let coverImage = item.cover_url || item.cover || LV_COVER_FALLBACK;
         if (coverImage && coverImage.includes('doubanio.com')) {
             coverImage = coverImage.replace(/@.*?$/, '');
         }
 
-        let proxiedCoverUrl = 'image/nomedia.png'; // Fallback for onerror
+        let proxiedCoverUrl = LV_COVER_FALLBACK; // Fallback for onerror
         // Ensure the proxy logic uses the determined coverImage
         if (typeof PROXY_URL !== 'undefined' && PROXY_URL && (item.cover_url || item.cover)) {
             proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover_url || item.cover);
