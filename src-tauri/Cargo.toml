@@ -30,3 +30,8 @@ scraper = "0.19.0"
 # tauri-plugin-log = { version = "2.0.0-rc.1", features = ["colored"] } # Temporarily commented out to ensure compilation
 reqwest = { version = "0.11.27", features = ["json", "rustls-tls"], default-features = false } # 使用较新的 reqwest 版本
 tokio = { version = "1.35", features = ["macros", "rt-multi-thread"] } # 使用较新的 tokio 版本
+
+# 调试包也要能装进手机：默认 dev profile 带完整 DWARF，libapp_lib.so 会到 164MB（APK 170MB）。
+# 关掉调试信息后 .so 约 34MB、APK 约 40MB；WebView 调试不受影响。
+[profile.dev]
+debug = 0
