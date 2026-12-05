@@ -154,10 +154,21 @@ class MainActivity : TauriActivity() {
     private fun showIme() {
         try {
             val wv = webView ?: return
+            imeOpen = true
+            wv.isFocusable = true
+            wv.isFocusableInTouchMode = true
             wv.requestFocus()
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imeOpen = true
-            imm.showSoftInput(wv, InputMethodManager.SHOW_IMPLICIT)
+            imm.showSoftInput(wv, InputMethodManager.SHOW_FORCED)
+            // 电视上的输入法唤醒偶尔会慢半拍，300ms 没起来再补一次
+            handler.postDelayed({
+                try {
+                    if (!imeVisible() && webView != null) {
+                        imm.showSoftInput(webView, InputMethodManager.SHOW_FORCED)
+                    }
+                } catch (_: Throwable) {
+                }
+            }, 400)
         } catch (_: Throwable) {
         }
     }
