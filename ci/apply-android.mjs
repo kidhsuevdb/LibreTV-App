@@ -32,16 +32,12 @@ if (!m.includes('android:banner')) {
   changed = true;
 }
 
-if (!m.includes('android.software.leanback')) {
-  const feats = [
-    '',
-    '    <!-- TV：允许无触摸屏设备安装，并在电视桌面露出入口 -->',
-    '    <uses-feature android:name="android.software.leanback" android:required="false" />',
-    '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />',
-    '    <uses-feature android:name="android.hardware.gamepad" android:required="false" />',
-    ''
-  ].join('\n');
-  m = m.replace('<application', feats + '    <application');
+const feats = [];
+if (!m.includes('android.software.leanback')) feats.push('    <uses-feature android:name="android.software.leanback" android:required="false" />');
+if (!m.includes('android.hardware.touchscreen')) feats.push('    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />');
+if (!m.includes('android.hardware.gamepad')) feats.push('    <uses-feature android:name="android.hardware.gamepad" android:required="false" />');
+if (feats.length) {
+  m = m.replace('<application', '\n    <!-- TV：无触摸屏也能装，遥控器可操作 -->\n' + feats.join('\n') + '\n\n    <application');
   changed = true;
 }
 
@@ -63,7 +59,8 @@ const out = fs.readFileSync(MANIFEST, 'utf8');
 const checks = {
   'leanback feature': out.includes('android.software.leanback'),
   'leanback launcher': out.includes('LEANBACK_LAUNCHER'),
-  'banner': out.includes('android:banner')
+  'banner': out.includes('android:banner'),
+  'touchscreen optional': out.includes('android.hardware.touchscreen')
 };
 let bad = false;
 for (const [k, ok] of Object.entries(checks)) {
