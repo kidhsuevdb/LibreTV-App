@@ -84,14 +84,16 @@
   }
 
   function collect(root) {
-    var sel = 'a[href],button,input,select,textarea,[onclick],[tabindex]';
+    var sel = 'a[href],button,input,select,textarea,[onclick],[tabindex],[role="button"],[class*="cursor-pointer"]';
     var nodes = [].slice.call((root || document.body).querySelectorAll(sel));
     var out = [];
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (el.tagName === 'INPUT' && (el.type === 'hidden')) continue;
       if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') continue;
-      if (el.tabIndex < 0 && !el.hasAttribute('onclick')) continue;
+      var clicky = el.hasAttribute('onclick') || el.getAttribute('role') === 'button' ||
+        String(el.className || '').indexOf('cursor-pointer') >= 0;
+      if (el.tabIndex < 0 && !clicky) continue;
       if (!visible(el)) continue;
       out.push(el);
     }
