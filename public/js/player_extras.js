@@ -190,16 +190,23 @@
       setTimeout(function () { try { dp.controller.show(); } catch (e) {} }, 150);
     });
 
-    // 两个全屏图标统一走 web 全屏；浏览器全屏那条路会盖住控制栏，已废弃
-    dp.container.addEventListener('click', function (e) {
-      var t = e.target;
-      if (!t || !t.closest) return;
-      if (!t.closest('.dplayer-full-in-icon, .dplayer-full-icon')) return;
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-      try { dp.fullScreen.toggle('web'); } catch (_) {}
-    }, true);
+    // 两个全屏图标统一走 web 全屏；浏览器全屏那条路会盖住控制栏，已废弃。
+    // #player 容器在换集时会被复用，所以这个监听只挂一次，内部取当前实例。
+    if (!dp.container.__lvFsClick) {
+      dp.container.__lvFsClick = true;
+      dp.container.addEventListener('click', function (e) {
+        var t = e.target;
+        if (!t || !t.closest) return;
+        if (!t.closest('.dplayer-full-in-icon, .dplayer-full-icon')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        try {
+          var d = window.__lvdp;
+          if (d && d.fullScreen) d.fullScreen.toggle('web');
+        } catch (_) {}
+      }, true);
+    }
 
     addNextButton(dp);
   }
