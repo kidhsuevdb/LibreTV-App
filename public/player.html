@@ -112,6 +112,13 @@
                         <span id="orderText">倒序排列</span>
                     </button>
                     
+                    <!-- 换源按钮 -->
+                    <button onclick="window.lvOpenSources && window.lvOpenSources()" class="px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v6h6M20 20v-6h-6M5 19a9 9 0 0014-7M19 5A9 9 0 005 12" />
+                        </svg>
+                        <span>换源</span>
+                    </button>
                     <!-- 复制链接按钮 -->
                     <button title="复制播放链接" onclick="copyLinks()" class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -194,14 +201,9 @@
             <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
             <span class="text-xs">下一集</span>
         </button>
-        <button onclick="toggleControlsLock()" id="mobileLockToggle" class="flex flex-col items-center justify-center text-gray-400 hover:text-white active:text-pink-600 transition-colors p-2 flex-1">
-            <svg id="mobileLockIcon" class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <!-- Unlocked icon path -->
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11V7a3 3 0 00-6 0v4m-3 4h12v6H6v-6z"></path>
-                <!-- Locked icon path (initially hidden or switched by JS) -->
-                <!-- <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path> -->
-            </svg>
-            <span class="text-xs" id="mobileLockText">锁定</span>
+        <button onclick="window.lvOpenEpisodes && window.lvOpenEpisodes()" class="flex flex-col items-center justify-center text-gray-400 hover:text-white active:text-pink-600 transition-colors p-2 flex-1">
+            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5h6v6H4V5zm10 0h6v6h-6V5zM4 13h6v6H4v-6zm10 0h6v6h-6v-6z"></path></svg>
+            <span class="text-xs">选集</span>
         </button>
     </nav>
 
@@ -310,52 +312,6 @@
             // 6. 以上都不满足，使用默认行为：返回上一页
             console.log('Fallback: window.history.back()');
             window.history.back();
-        }
-    </script>
-    <!-- Bottom Navigation Bar -->
-    <nav id="bottomNav" class="fixed bottom-0 left-0 right-0 bg-[#111] border-t border-[#333] flex justify-around items-center h-16 z-50">
-        <button data-page="home" onclick="navigateToIndexPageTab('home', event)" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
-            <span class="text-xs">首页</span>
-        </button>
-        <button data-page="search" onclick="navigateToIndexPageTab('search', event)" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-            <span class="text-xs">搜索</span>
-        </button>
-        <button data-page="filter" onclick="navigateToIndexPageTab('filter', event)" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
-            <span class="text-xs">筛选</span>
-        </button>
-        <button data-page="history" onclick="navigateToIndexPageTab('history', event)" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-            <span class="text-xs">历史</span>
-        </button>
-        <button data-page="settings" onclick="navigateToIndexPageTab('settings', event)" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-            <span class="text-xs">设置</span>
-        </button>
-    </nav>
-    <script>
-        function navigateToIndexPageTab(pageId, event) {
-            if (event) {
-                event.preventDefault(); // Prevent default button action
-                event.stopPropagation(); // Stop other listeners if any
-            }
-            sessionStorage.setItem('activeTab', pageId);
-
-            // If 'home' is clicked from player, reset home page state for a fresh view
-            if (pageId === 'home') {
-                sessionStorage.removeItem('homePageState'); 
-                // Clear Douban API caches to ensure fresh data if API mode changed
-                for (let i = 0; i < sessionStorage.length; i++) {
-                    const key = sessionStorage.key(i);
-                    if (key && key.startsWith('douban_api_cache_')) {
-                        sessionStorage.removeItem(key);
-                        i--; // Adjust index due to removal
-                    }
-                }
-            }
-            window.location.href = 'index.html';
         }
     </script>
 </body>
