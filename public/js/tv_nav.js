@@ -177,10 +177,15 @@
     }, 450);
   }
 
+  function zoneOf(el) {
+    return (el && el.closest && el.closest('#bottomNav')) ? 'nav' : 'content';
+  }
+
   function pick(dir) {
     var l = list();
     if (!l.length) return null;
     if (!curEl || l.indexOf(curEl) === -1) return l[0];
+    var curZone = zoneOf(curEl);
     var cr = rect(curEl);
     var ccx = cr.left + cr.width / 2, ccy = cr.top + cr.height / 2;
     var best = null, bestScore = Infinity;
@@ -202,6 +207,9 @@
         var ovx = Math.max(0, Math.min(cr.right, r.right) - Math.max(cr.left, r.left));
         score = Math.abs(dy) + (ovx > 0 ? 0 : Math.abs(dx) * 3);
       }
+      // 内容区优先：底部导航是 fixed 的，会和最后一行卡片重叠，
+      // 不给它加惩罚的话方向键会在卡片和导航之间乱跳。
+      if (curZone === 'content' && zoneOf(el) === 'nav') score += 800;
       if (score < bestScore) { bestScore = score; best = el; }
     }
     return best;
