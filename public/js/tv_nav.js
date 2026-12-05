@@ -272,6 +272,12 @@
         if (userExitedCinema) return;
         setTimeout(function () { if (!inCinema()) enterCinema(); }, 300);
       });
+      // 页面打开时可能已经自动开播（play 事件已经过去），这里补一次
+      setTimeout(function () {
+        try {
+          if (dp.video && !dp.video.paused && dp.video.readyState >= 2 && !userExitedCinema && !inCinema()) enterCinema();
+        } catch (e) {}
+      }, 1500);
       dp.on('fullscreen', function () {
         document.body.classList.remove('tv-cinema');
       });
@@ -388,7 +394,7 @@
     // 页面切换后，焦点元素可能被移除，自动兜底
     setInterval(function () {
       if (!active) return;
-      if (curEl && !document.body.contains(curEl)) { curEl = null; focusEl(pickDefault()); }
+      if (curEl && (!document.body.contains(curEl) || !visible(curEl))) { curEl = null; focusEl(pickDefault()); }
     }, 1500);
   }
 
