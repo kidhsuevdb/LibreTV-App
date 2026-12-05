@@ -161,66 +161,115 @@
       '</div>';
   }
 
-  function renderDaily() {
+  var dailyData = null;
+  var dailyFetching = null;
+
+  function dailyHost() {
+    var rec = document.getElementById('douban-recommendations-container');
+    var host = (rec && rec.parentElement) || document.getElementById('doubanArea') || document.body;
+    return { rec: rec, host: host };
+  }
+
+  function dailyHeader(note) {
+    return '<div class="flex items-center justify-between mb-3">' +
+      '<h2 class="text-lg font-bold">今日新片 <span class="text-[11px] text-gray-500">' + String(note || '') + '</span></h2>' +
+      '</div>';
+  }
+
+  function skeletonHTML() {
+    var cells = '';
+    for (var i = 0; i < 12; i++) {
+      cells += '<div class="bg-[#111] rounded-lg overflow-hidden">' +
+        '<div class="w-full aspect-[2/3] bg-[#151515] animate-pulse"></div>' +
+        '<div class="p-2"><div class="h-3 w-3/4 bg-[#1b1b1b] rounded animate-pulse"></div>' +
+        '<div class="h-2 w-1/2 bg-[#171717] rounded mt-2 animate-pulse"></div></div>' +
+        '</div>';
+    }
+    return '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + cells + '</div>';
+  }
+
+  function bindDailySection(sec) {
+    sec.addEventListener('click', function (ev) {
+      var el = ev.target;
+      while (el && el !== sec && !(el.dataset && el.dataset.url)) el = el.parentNode;
+      if (!el || !el.dataset || !el.dataset.url) return;
+      var url = el.dataset.url, title = el.dataset.title || '', src = el.dataset.source || '';
+      if (typeof window.playVideo === 'function') { window.playVideo(url, title, src, 0); return; }
+      location.href = 'player.html?url=' + encodeURIComponent(url) + '&title=' + encodeURIComponent(title) + '&index=0&source=' + encodeURIComponent(src);
+    });
+    try {
+      var h = dailyHost();
+      if (h.rec && h.rec.parentElement) {
+        var sync = function () { sec.style.display = (h.rec.offsetParent === null) ? 'none' : ''; };
+        new MutationObserver(sync).observe(h.rec.parentElement, { attributes: true, attributeFilter: ['class'] });
+        new MutationObserver(sync).observe(h.rec, { attributes: true, attributeFilter: ['class'] });
+        var pageHome = document.getElementById('page-home');
+        if (pageHome) new MutationObserver(sync).observe(pageHome, { attributes: true, attributeFilter: ['class'] });
+        sync();
+      }
+      var reinserting = false;
+      new MutationObserver(function () {
+        if (reinserting) return;
+        if (document.getElementById('dailySection')) return;
+        reinserting = true;
+        setTimeout(function () { reinserting = false; renderDaily(true); }, 300);
+      }).observe(h.host, { childList: true });
+    } catch (e) {}
+  }
+
+  // 脚本在 body 末尾执行：先把「今日新片」骨架插进去，豆瓣后画时顶部就不会再跳
+  function ensureDailySkeleton() {
+    if (document.getElementById('dailySection')) return;
+    var h = dailyHost();
+    if (!h.host) return;
+    var sec = document.createElement('div');
+    sec.id = 'dailySection';
+    sec.className = 'w-full max-w-4xl mx-auto mb-8 px-2';
+    sec.innerHTML = dailyHeader('正在更新…') + skeletonHTML();
+    if (h.rec && h.rec.parentElement === h.host) h.host.insertBefore(sec, h.rec);
+    else h.host.insertBefore(sec, h.host.firstChild);
+    bindDailySection(sec);
+  }
+
+  function fillDaily(data, note) {
+    var sec = document.getElementById('dailySection');
+    if (!sec) { ensureDailySkeleton(); sec = document.getElementById('dailySection'); }
+    if (!sec) return;
+    if (!data || !data.items || !data.items.length) {
+      sec.innerHTML = dailyHeader(note || '暂时取不到，稍后自动重试');
+      return;
+    }
+    sec.innerHTML = dailyHeader(note || ('实测可播 · ' + String(data.updated || '').slice(5, 16))) +
+      '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + data.items.map(cardHTML).join('') + '</div>';
+  }
+
+  function renderDaily(force) {
+    ensureDailySkeleton();
     var cached = null;
     try { cached = JSON.parse(localStorage.getItem(K_DAILY) || 'null'); } catch (e) {}
-    var needFetch = !cached || localStorage.getItem(K_DAILY_DAY) !== todayKey();
-    var job = needFetch ? getJSON('daily.json', 6000).then(function (data) {
+    var sameDay = localStorage.getItem(K_DAILY_DAY) === todayKey();
+    if (cached && cached.items && cached.items.length) {
+      dailyData = cached;
+      fillDaily(cached, sameDay ? '' : '缓存 · 更新中');
+    }
+    if (!force && sameDay && cached && cached.items && cached.items.length) return Promise.resolve(cached);
+    if (dailyFetching) return dailyFetching;
+    dailyFetching = getJSON('daily.json', 6000).then(function (data) {
       if (data && data.items && data.items.length) {
+        dailyData = data;
         localStorage.setItem(K_DAILY, JSON.stringify(data));
         localStorage.setItem(K_DAILY_DAY, todayKey());
+        fillDaily(data, '');
         return data;
       }
-      return cached;
-    }) : Promise.resolve(cached);
-    return job.then(function (data) {
-      if (!data || !data.items || !data.items.length) return;
-      var rec = document.getElementById('douban-recommendations-container');
-      var host = (rec && rec.parentElement) || document.getElementById('doubanArea') || document.body;
-      if (!host) return;
-      if (document.getElementById('dailySection')) return;
-      var sec = document.createElement('div');
-      sec.id = 'dailySection';
-      sec.className = 'w-full max-w-4xl mx-auto mb-8 px-2';
-      sec.innerHTML =
-        '<div class="flex items-center justify-between mb-3">' +
-          '<h2 class="text-lg font-bold">今日新片 <span class="text-[11px] text-gray-500">实测可播 · ' + String(data.updated || '').slice(5, 16) + '</span></h2>' +
-        '</div>' +
-        '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + data.items.map(cardHTML).join('') + '</div>';
-      // 插在豆瓣容器「前面」而不是里面：豆瓣重渲染会清空容器 innerHTML
-      if (rec && rec.parentElement === host) host.insertBefore(sec, rec);
-      else host.insertBefore(sec, host.firstChild);
-      sec.addEventListener('click', function (ev) {
-        var el = ev.target;
-        while (el && el !== sec && !el.dataset.url) el = el.parentNode;
-        if (!el || !el.dataset || !el.dataset.url) return;
-        var url = el.dataset.url, title = el.dataset.title || '', src = el.dataset.source || '';
-        if (typeof window.playVideo === 'function') { window.playVideo(url, title, src, 0); return; }
-        location.href = 'player.html?url=' + encodeURIComponent(url) + '&title=' + encodeURIComponent(title) + '&index=0&source=' + encodeURIComponent(src);
-      });
-      // 跟随豆瓣区一起显示/隐藏，避免搜索时还杵在页面上
-      try {
-        var rec = document.getElementById('douban-recommendations-container');
-        if (rec && rec.parentElement) {
-          var sync = function () { sec.style.display = (rec.offsetParent === null) ? 'none' : ''; };
-          new MutationObserver(sync).observe(rec.parentElement, { attributes: true, attributeFilter: ['class'] });
-          new MutationObserver(sync).observe(rec, { attributes: true, attributeFilter: ['class'] });
-          sync();
-        }
-      } catch (e) {}
-      // 豆瓣重渲染可能把整块清掉：盯着 host，丢了就补回来
-      try {
-        var reinserting = false;
-        new MutationObserver(function () {
-          if (reinserting) return;
-          if (document.getElementById('dailySection')) return;
-          reinserting = true;
-          setTimeout(function () { reinserting = false; renderDaily(); }, 300);
-        }).observe(host, { childList: true });
-      } catch (e) {}
-
-      log('今日新片', data.items.length, '条');
-    }).catch(function (e) { log('daily fail', e && e.message); });
+      if (!dailyData) fillDaily(null, '暂时取不到，稍后自动重试');
+      return dailyData;
+    }).catch(function (e) {
+      log('daily fail', e && e.message);
+      if (!dailyData) fillDaily(null, '暂时取不到，稍后自动重试');
+      return dailyData;
+    }).then(function (d) { dailyFetching = null; return d; });
+    return dailyFetching;
   }
 
   /* ---------- boot ---------- */
@@ -240,21 +289,19 @@
   }
 
   function boot() {
+    // 今日新片先画（骨架/缓存），不要等源同步；源同步并行，版本变了再重载
+    renderDaily();
+    startCoverFixer();
+    ensureDoubanHome();
     syncSources().then(function (changed) {
-      if (changed) { log('源有更新，重载页面'); location.reload(); return; }
-      renderDaily();
-      startCoverFixer();
-      ensureDoubanHome();
-    }).catch(function (e) {
-      log('sync fail', e && e.message);
-      renderDaily();
-      startCoverFixer();
-      ensureDoubanHome();
-    });
+      if (changed) { log('源有更新，重载页面'); location.reload(); }
+    }).catch(function (e) { log('sync fail', e && e.message); });
   }
 
   window.LibreTVRemote = { syncSources: syncSources, renderDaily: renderDaily, getJSON: getJSON };
 
+  // 脚本在 body 末尾：先同步插骨架，保证第一帧就有「今日新片」的位置
+  try { ensureDailySkeleton(); } catch (e) {}
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();

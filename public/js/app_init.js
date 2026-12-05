@@ -146,32 +146,9 @@ function initializeApp() {
         // navigateToTab('home') 内部会调用 restoreHomePageState。
         // initDouban 可能需要在这里被调用，以确保在没有有效状态被恢复时（例如首次加载或状态被清除后）首页内容能被正确加载。
         
-        let homeRestoredSuccessfully = false;
-        // Check if restoreNewPageState (from ui.js) was successful for 'home'
-        // This is a bit indirect as initializeApp runs after navigateToTab has already called restoreNewPageState.
-        // We assume that if sessionStorage for HOME_PAGE_STATE_KEY exists and was valid, it was restored.
-        // HOME_PAGE_STATE_KEY is 'homePageState' (defined in ui.js, assumed here)
-        const homePageStateRaw = sessionStorage.getItem('homePageState'); 
-        if (homePageStateRaw) {
-            try {
-                const homePageState = JSON.parse(homePageStateRaw);
-                // A simple check: if HTML was restored, or category view was restored.
-                if ((homePageState.viewMode === 'main' && homePageState.homePageHTML) || homePageState.viewMode === 'category') {
-                    homeRestoredSuccessfully = true;
-                    console.log('[InitializeApp] Home page state seems to have been restored by navigateToTab.');
-                }
-            } catch (e) {
-                console.warn('[InitializeApp] Could not parse homePageState for check.');
-            }
-        }
-        
-        if (!homeRestoredSuccessfully && typeof initDouban === 'function') {
-            // 如果首页状态没有被成功恢复（例如，没有保存的状态，或状态无效），则初始化首页内容。
-            console.log('[InitializeApp] Home state not fully restored or absent, calling initDouban to populate.');
-            initDouban(); 
-        } else if (!homeRestoredSuccessfully) {
-             console.warn("[InitializeApp] initDouban function not found, and home state not restored/absent.");
-        }
+        // 首页内容已经由 initializeNavigation → navigateToTab('home') 恢复/渲染过，
+        // 这里不再重复调用 initDouban()，否则会出现第二次整页重绘（启动闪一下）。
+        console.log('[InitializeApp] Active tab is HOME; Douban already initialized by navigateToTab.');
     }
     // For 'filter', 'history', 'settings' etc., their content initialization
     // is typically handled within their respective navigateToTab calls in ui.js (e.g., loadViewingHistory)
