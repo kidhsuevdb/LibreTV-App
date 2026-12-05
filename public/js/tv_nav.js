@@ -161,8 +161,8 @@
   function handleClickSideEffects(el) {
     var cls = String(el.className || '');
     if (cls.indexOf('nav-item') >= 0) {
-      setTimeout(function () { if (!curEl || !visible(curEl)) focusEl(pickDefault()); }, 600);
-      setTimeout(function () { if (curEl && !visible(curEl)) focusEl(pickDefault()); }, 1200);
+      // 切页后把焦点带进新页面（比如切到“搜索”直接落在输入框）
+      setTimeout(function () { focusEl(pickDefault()); }, 600);
     }
     if ((el.textContent || '').trim() === '搜索') focusResults();
   }
@@ -207,8 +207,9 @@
         var ovx = Math.max(0, Math.min(cr.right, r.right) - Math.max(cr.left, r.left));
         score = Math.abs(dy) + (ovx > 0 ? 0 : Math.abs(dx) * 3);
       }
-      // 内容区优先：底部导航是 fixed 的，会和最后一行卡片重叠，
-      // 不给它加惩罚的话方向键会在卡片和导航之间乱跳。
+      // 底部导航是 fixed 的，会和最后一行卡片在空间上重叠：
+      // 已经站在导航上时，左右只在导航内移动；在内容区时导航要加惩罚，避免乱跳。
+      if (curZone === 'nav' && (dir === 'left' || dir === 'right') && zoneOf(el) !== 'nav') continue;
       if (curZone === 'content' && zoneOf(el) === 'nav') score += 800;
       if (score < bestScore) { bestScore = score; best = el; }
     }
