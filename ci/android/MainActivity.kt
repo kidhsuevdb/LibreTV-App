@@ -4,8 +4,8 @@ import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.util.Log
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.view.Window
 import android.view.WindowInsets
@@ -14,13 +14,19 @@ import android.view.WindowManager
 import java.io.File
 
 /**
- * LibreTV 定制版：页面进/出全屏时，Rust 的 set_ui_mode 会写一个标记文件，
- * 这里定时读取并切换方向 / 系统栏。所有系统调用都做了防护：
- * onCreate 阶段 decorView 还没挂上，调用 insetsController 会 NPE 闪退——必须延后。
+ * LibreTV 定制版：页面通过 Rust 的 set_ui_mode 写标记文件，这里轮询读取并切换方向 / 系统栏。
+ *
+ * 方向规则（唯一状态机）：
+ *  - normal     = 竖屏锁定（PORTRAIT）+ 系统栏可见
+ *  - fullscreen = 横屏（SENSOR_LANDSCAPE）+ 沉浸式
+ *
+ * 冷启动一律回到 normal，不再从文件恢复上一次的全屏状态；
+ * 只有播放页真正进入全屏时才写 fullscreen，离开播放页时由首页重新声明 normal。
+ * 所有窗口操作都延后到 decorView attach 之后（onCreate 阶段直接调 insetsController 会 NPE）。
  */
 class MainActivity : TauriActivity() {
     private val handler = Handler(Looper.getMainLooper())
-    private var lastMode: String = "normal"
+    private var lastMode: String = ""
     private var started = false
 
     private val poll = object : Runnable {
@@ -29,38 +35,32 @@ class MainActivity : TauriActivity() {
                 checkMode()
             } catch (_: Throwable) {
             }
-            handler.postDelayed(this, 300)
+            handler.postDelayed(this, 250)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // App 启动一律竖屏：把上次残留的全屏状态清掉
-        lastMode = "normal"
+        // 冷启动：清掉上次残留的全屏标记，先按竖屏走
         writeMode("normal")
+        lastMode = "normal"
         window.decorView.post {
             started = true
             safeApply("normal")
-            handler.postDelayed(poll, 500)
+            handler.postDelayed(poll, 300)
         }
     }
 
-    override fun onStop() {
-        // 离开 App 时恢复竖屏，避免下次启动还横着
-        try { requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } catch (_: Throwable) {}
-        super.onStop()
-    }
-
-    private fun writeMode(mode: String) {
-        try {
-            val base = applicationInfo.dataDir
-            for (f in listOf(File("$base/ui_mode"), File("$base/app/ui_mode"), File(filesDir, "ui_mode"))) {
-                try {
-                    f.parentFile?.mkdirs()
-                    f.writeText(mode)
-                } catch (_: Throwable) {}
+    override fun onResume() {
+        super.onResume()
+        // 回到前台：文件可能被后台的页面改过，强制重读一次
+        if (started) {
+            lastMode = ""
+            try {
+                checkMode()
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {}
+        }
     }
 
     override fun onDestroy() {
@@ -70,41 +70,84 @@ class MainActivity : TauriActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // 有些机型拿回焦点会把系统栏放出来，全屏态下重新收一次
+        // 拿回焦点只补系统栏，不改方向（方向只由文件决定）
         if (hasFocus && started && lastMode == "fullscreen") {
-            safeApply("fullscreen")
+            try {
+                hideSystemBars(window)
+            } catch (_: Throwable) {
+            }
         }
     }
 
+    private fun writeMode(mode: String) {
+        try {
+            val base = applicationInfo.dataDir
+            val files = listOf(
+                File(filesDir, "ui_mode"),
+                File(filesDir, "app/ui_mode"),
+                File("$base/ui_mode"),
+                File("$base/app/ui_mode")
+            )
+            for (f in files) {
+                try {
+                    f.parentFile?.mkdirs()
+                    f.writeText(mode)
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 取所有候选文件里“最后被写过”的那份，避免旧文件遮蔽新值。 */
     private fun readMode(): String {
-        var hit = "";
-        val base = try { applicationInfo.dataDir } catch (_: Throwable) { "" }
+        val base = try {
+            applicationInfo.dataDir
+        } catch (_: Throwable) {
+            ""
+        }
         val list = ArrayList<File>()
-        try { list.add(File(filesDir, "ui_mode")) } catch (_: Throwable) {}
-        try { list.add(File(filesDir, "app/ui_mode")) } catch (_: Throwable) {}
+        try {
+            list.add(File(filesDir, "ui_mode"))
+        } catch (_: Throwable) {
+        }
+        try {
+            list.add(File(filesDir, "app/ui_mode"))
+        } catch (_: Throwable) {
+        }
         if (base.isNotEmpty()) {
-            // Rust 侧 app_data_dir 实际就是 /data/user/0/<pkg>，文件直接落在这里
             list.add(File("$base/ui_mode"))
             list.add(File("$base/app/ui_mode"))
             list.add(File("$base/files/ui_mode"))
             list.add(File("$base/files/app/ui_mode"))
         }
+        var best: File? = null
+        var bestTime = Long.MIN_VALUE
         for (f in list) {
             try {
-                if (f.exists()) {
-                    val t = f.readText().trim()
-                    if (t.isNotEmpty()) { hit = f.absolutePath; Log.d("LVFS", "hit=$hit mode=$t") ; return t }
+                if (f.exists() && f.lastModified() > bestTime) {
+                    best = f
+                    bestTime = f.lastModified()
                 }
             } catch (_: Throwable) {
             }
         }
-        return "normal"
+        return try {
+            val t = best?.readText()?.trim().orEmpty()
+            if (t.isEmpty()) "normal" else t
+        } catch (_: Throwable) {
+            "normal"
+        }
     }
 
     private fun checkMode() {
         val mode = readMode()
-        if (mode == lastMode) return
-        Log.d("LVFS", "mode change -> $mode")
+        val want = if (mode == "fullscreen") {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        if (mode == lastMode && requestedOrientation == want) return
         lastMode = mode
         safeApply(mode)
     }
@@ -125,7 +168,7 @@ class MainActivity : TauriActivity() {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             hideSystemBars(w)
         } else {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             showSystemBars(w)
         }
     }

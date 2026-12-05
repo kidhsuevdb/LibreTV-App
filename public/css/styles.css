@@ -1065,24 +1065,20 @@ html, body { /* Applied to html as well for full coverage */
     }
 }
 
-/* Custom Fullscreen Styles for DPlayer */
-body.dplayer-custom-fullscreen-mode .player-header {
-    display: none !important;
+/* ===== 全屏 / 控制栏修正（2026-12-05） =====
+   移动端只保留一个全屏按钮（保留你熟悉的展开箭头那个）：它统一走 web 全屏；
+   原来那个“页面全屏”图标隐藏，避免两套全屏打架 */
+.dplayer.dplayer-mobile .dplayer-full-in-icon { display: none !important; }
+/* 移动端控制栏恢复播放/暂停按钮 */
+.dplayer.dplayer-mobile .dplayer-play-icon { display: inline-block !important; }
+/* 播放中隐藏中间的大播放键，单击/双击都交给画面 */
+.dplayer.dplayer-playing .dplayer-mobile-play { display: none !important; }
+/* 播放中“显示态”必须可见：压过 DPlayer 自带的 min-width:900px hover 规则 */
+@media (min-width: 900px) {
+  .dplayer.dplayer-playing:not(.dplayer-hide-controller) .dplayer-controller,
+  .dplayer.dplayer-playing:not(.dplayer-hide-controller) .dplayer-controller-mask {
+    opacity: 1 !important;
+  }
 }
-
-body.dplayer-custom-fullscreen-mode {
-    overflow: hidden !important; /* 防止滚动条出现 */
-}
-
-/* 确保播放器容器在自定义全屏模式下能覆盖所有内容 */
-body.dplayer-custom-fullscreen-mode #playerContainer,
-body.dplayer-custom-fullscreen-mode .dplayer-video-wrap,
-body.dplayer-custom-fullscreen-mode .dplayer-video {
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    width: 100vw !important;
-    height: 100vh !important;
-    z-index: 2147483646 !important; /* 尝试使用一个非常高的 z-index */
-    background: #000 !important;
-}
+/* 控制栏“下一集”按钮 */
+.dplayer .dplayer-icons .dplayer-icon.lv-next { display: inline-block; }

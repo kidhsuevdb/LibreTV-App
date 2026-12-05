@@ -166,51 +166,100 @@
     });
   }
 
-  /* ---------------- 全屏：跟随 DPlayer 的状态去驱动原生 ---------------- */
+  /* ---------------- 全屏：唯一入口 = DPlayer 的 web 全屏 ---------------- */
   var fsOn = false;
   function setNativeMode(mode) {
     var inv = invokeFn();
     if (!inv) return;
     try { inv('set_ui_mode', { mode: mode }).catch(function () {}); } catch (e) {}
   }
-  function watchDPlayerFullscreen() {
+
+  function bindPlayer(dp) {
+    if (!dp || !dp.container || dp.__lvBound) return;
+    dp.__lvBound = true;
+
+    // 只认 DPlayer 自己的全屏事件：进入/退出各一次，不再用 MutationObserver 猜状态
+    dp.on('webfullscreen', function () {
+      fsOn = true;
+      setNativeMode('fullscreen');
+      setTimeout(function () { try { dp.controller.show(); } catch (e) {} }, 150);
+    });
+    dp.on('webfullscreen_cancel', function () {
+      fsOn = false;
+      setNativeMode('normal');
+      setTimeout(function () { try { dp.controller.show(); } catch (e) {} }, 150);
+    });
+
+    // 两个全屏图标统一走 web 全屏；浏览器全屏那条路会盖住控制栏，已废弃
+    dp.container.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      if (!t.closest('.dplayer-full-in-icon, .dplayer-full-icon')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      try { dp.fullScreen.toggle('web'); } catch (_) {}
+    }, true);
+
+    addNextButton(dp);
+  }
+
+  function addNextButton(dp) {
     try {
-      new MutationObserver(function () {
-        var on = document.body.classList.contains('dplayer-web-fullscreen-fix') || !!document.fullscreenElement;
-        if (on === fsOn) return;
-        fsOn = on;
-        setNativeMode(on ? 'fullscreen' : 'normal');
-        afterFullscreenChange();
-      }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      var right = dp.container.querySelector('.dplayer-icons-right') ||
+                  dp.container.querySelector('.dplayer-icons');
+      if (!right || right.querySelector('.lv-next')) return;
+      var b = document.createElement('button');
+      b.className = 'dplayer-icon lv-next';
+      b.setAttribute('data-balloon', '下一集');
+      b.setAttribute('data-balloon-pos', 'up');
+      b.innerHTML = '<span class="dplayer-icon-content"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M5 4l10 8-10 8V4zm12 0h2v16h-2V4z"/></svg></span>';
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        try { if (typeof playNextEpisode === 'function') playNextEpisode(); } catch (_) {}
+      });
+      right.insertBefore(b, right.firstChild);
     } catch (e) {}
   }
+
+  // 换集时 playEpisode 会销毁并重建播放器；带着全屏 class 重建会布局错乱，
+  // 所以换集前先退出全屏（回到竖屏），新一集再点全屏。
+  function wrapEpisodeNav() {
+    ['playNextEpisode', 'playPreviousEpisode'].forEach(function (name) {
+      var orig = window[name];
+      if (typeof orig !== 'function' || orig.__lvWrapped) return;
+      var wrapped = function () {
+        if (fsOn) {
+          try { var d = window.__lvdp; if (d && d.fullScreen) d.fullScreen.cancel('web'); } catch (e) {}
+        }
+        return orig.apply(this, arguments);
+      };
+      wrapped.__lvWrapped = true;
+      window[name] = wrapped;
+    });
+  }
+
+  // 返回键/侧滑：全屏时先退出全屏，不离开播放页
   window.addEventListener('popstate', function () {
     if (fsOn) {
-      var el = document.querySelector('.dplayer-full-in-icon');
-      if (el) el.click();
+      var dp = window.__lvdp;
+      try { if (dp && dp.fullScreen) dp.fullScreen.toggle('web'); } catch (e) {}
       try { history.pushState({ lvfs: 1 }, ''); } catch (e) {}
     }
   });
 
-  /* ---------------- 原生转屏后：让 DPlayer 重新算布局并显示控制栏 ---------------- */
-  function afterFullscreenChange() {
-    setTimeout(function () {
-      try { window.dispatchEvent(new Event('resize')); } catch (e) {}
-      var dp = window.__lvdp;
-      try {
-        if (dp && dp.controller) {
-          if (fsOn && dp.controller.show) dp.controller.show();
-          if (dp.controller.setAutoHide) dp.controller.setAutoHide();
-        }
-      } catch (e) {}
-    }, 350);
-  }
-
   function boot() {
     injectStyle();
     if (TITLE && CUR_URL) addSourceButton();
-    watchDPlayerFullscreen();
-
+    // 进播放页先声明竖屏；真的全屏时再由 webfullscreen 事件置 fullscreen
+    setNativeMode('normal');
+    wrapEpisodeNav();
+    // DPlayer 是异步创建、换集还会重建：发现新的实例就重新绑定
+    setInterval(function () {
+      var dp = window.__lvdp;
+      if (dp && dp.container) bindPlayer(dp);
+    }, 500);
     log('已加载，标题=', TITLE);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
