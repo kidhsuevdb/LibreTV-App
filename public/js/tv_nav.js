@@ -149,6 +149,24 @@
   }
 
   /** 弹窗打开后把焦点收进弹窗，别留在背后的卡片上 */
+  function focusResults() {
+    setTimeout(function () {
+      var box = document.getElementById('results') || document.getElementById('resultsArea');
+      if (!box) return;
+      var first = collect(box)[0];
+      if (first) focusEl(first);
+    }, 1600);
+  }
+
+  function handleClickSideEffects(el) {
+    var cls = String(el.className || '');
+    if (cls.indexOf('nav-item') >= 0) {
+      setTimeout(function () { if (!curEl || !visible(curEl)) focusEl(pickDefault()); }, 600);
+      setTimeout(function () { if (curEl && !visible(curEl)) focusEl(pickDefault()); }, 1200);
+    }
+    if ((el.textContent || '').trim() === '搜索') focusResults();
+  }
+
   function focusIntoOverlay() {
     setTimeout(function () {
       var root = scopeRoot();
@@ -310,6 +328,7 @@
         return 'ime';
       }
       try { el.click(); } catch (e) {}
+      handleClickSideEffects(el);
       focusIntoOverlay();
       return 'handled';
     }
@@ -352,6 +371,7 @@
     }
     if (el.tagName === 'SELECT') { return 'ime'; }
     try { el.click(); } catch (e) {}
+    handleClickSideEffects(el);
     focusIntoOverlay();
     return 'handled';
   }
