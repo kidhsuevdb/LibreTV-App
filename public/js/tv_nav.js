@@ -119,6 +119,9 @@
   function focusEl(el, scroll) {
     if (!el) return;
     if (curEl === el) return;
+    if (curEl && curEl !== el && (curEl.tagName === 'INPUT' || curEl.tagName === 'TEXTAREA')) {
+      try { curEl.blur(); } catch (e) {}
+    }
     if (curEl && curEl.classList) curEl.classList.remove('tv-focus');
     curEl = el;
     try { el.classList.add('tv-focus'); } catch (e) {}
@@ -388,6 +391,21 @@
       if (curEl && !document.body.contains(curEl)) { curEl = null; focusEl(pickDefault()); }
     }, 1500);
   }
+
+
+  // 输入法/键盘的回车：搜索框里直接回车就提交，省得再挪到搜索按钮
+  document.addEventListener('keydown', function (e) {
+    if (!active || e.key !== 'Enter') return;
+    var t = e.target;
+    if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
+    if (t.id === 'searchInput') {
+      e.preventDefault();
+      var wrap = t.parentElement;
+      var btn = wrap ? wrap.querySelector('button') : null;
+      if (btn) { try { btn.click(); } catch (err) {} }
+      try { t.blur(); } catch (err) {}
+    }
+  }, true);
 
   window.__tvKey = function (name) {
     return handle(String(name || '').toUpperCase());
