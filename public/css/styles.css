@@ -1035,12 +1035,36 @@ html, body { /* Applied to html as well for full coverage */
     /* Ensures cards don't shrink and maintain their specified width */
 }
 
-/* Responsive grid for item listings */
+/* Responsive grid for item listings
+   注意：手机内容区宽约 310px，repeat(auto-fit, minmax(150px,1fr)) 只够放 1 列
+   （2×150 + 16 间距 = 316 > 310），而且 ID 选择器会盖掉 Tailwind 的 grid-cols-*，
+   所以必须在这里显式写列数，不能只靠 class。 */
 #douban-filter-items-grid,
 #category-items-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 1rem; /* Corresponds to gap-4 in Tailwind */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+@media (min-width: 640px) {
+    #douban-filter-items-grid, #category-items-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+}
+@media (min-width: 768px) {
+    #douban-filter-items-grid, #category-items-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+    #douban-filter-items-grid, #category-items-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+/* 窄屏 3 列后卡片只有 ~99px，标题/评分要同步缩一号 */
+#douban-filter-items-grid .card-hover h3,
+#category-items-grid .card-hover h3 {
+    font-size: 12px;
+    line-height: 1.1rem;
+    -webkit-line-clamp: 1;
+}
+#douban-filter-items-grid .card-hover .absolute.bottom-1,
+#category-items-grid .card-hover .absolute.bottom-1 {
+    font-size: 10px;
+    padding: 1px 4px;
 }
 
 #results { /* Search results page uses larger cards */

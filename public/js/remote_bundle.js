@@ -88,43 +88,70 @@
   }
 
   /* ---------- 2. 封面修复 ---------- */
+  /* 关键：豆瓣图在 WebView 里直连会 403，卡片的 onerror 会先把 src 换成占位图。
+     旧实现在出队时才读 img.src，等轮到时 src 已经是占位图，于是被跳过、永远空白；
+     所以这里必须在入队时就把原始 URL 记下来，并且优先用 data-cover。 */
   var coverCache = {};
   var queue = [];
   var running = 0;
-  var MAX = 4;
+  var MAX = 6;
+  var COVER_FALLBACK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#151515"/></svg>');
 
   function isDouban(u) { return /\/\/img\d*\.doubanio\.com\//.test(u) || /\/\/.*doubanio\.com\//.test(u); }
 
+  function setCover(im, dataUrl) {
+    if (!im || !im.isConnected || im.__coverDone) return;
+    im.__coverDone = true;
+    im.src = dataUrl;
+  }
+  function coverFailed(im) {
+    if (!im || !im.isConnected || im.__coverDone) return;
+    im.__coverDone = true;
+    im.src = COVER_FALLBACK;
+  }
+
   function pump() {
     while (running < MAX && queue.length) {
-      var img = queue.shift();
-      if (!img || !img.isConnected) continue;
-      var src = img.getAttribute('src') || '';
-      if (!isDouban(src)) continue;
-      if (coverCache[src]) { img.src = coverCache[src]; continue; }
+      var job = queue.shift();
+      var im = job && job.img;
+      var s = job && job.src;
+      if (!im || !im.isConnected || !s || im.__coverDone) continue;
+      if (coverCache[s]) { setCover(im, coverCache[s]); continue; }
+      var inv = invokeFn();
+      if (!inv) continue; // 网页版没有 native 取图，保持浏览器直连
       running++;
-      (function (im, s) {
-        var inv = invokeFn();
-        var p = inv ? inv('fetch_image', { url: s, referer: 'https://movie.douban.com/' }) : Promise.reject();
-        p.then(function (res) {
+      (function (im, s, inv) {
+        inv('fetch_image', { url: s, referer: 'https://movie.douban.com/' }).then(function (res) {
           if (res && res.data_b64) {
             var d = 'data:' + (res.content_type || 'image/jpeg') + ';base64,' + res.data_b64;
             coverCache[s] = d;
-            im.src = d;
+            setCover(im, d);
+          } else {
+            coverFailed(im);
           }
-        }).catch(function () {}).then(function () { running--; pump(); });
-      })(img, src);
+        }).catch(function () { coverFailed(im); })
+          .then(function () { running--; pump(); });
+      })(im, s, inv);
     }
   }
 
-  function enqueue(img) { queue.push(img); pump(); }
+  function enqueue(img, src) {
+    if (!img || !src) return;
+    img.__coverQueued = true;
+    img.__coverSeen = src;
+    queue.push({ img: img, src: src });
+    pump();
+  }
 
   function startCoverFixer() {
     var scan = function (root) {
       var imgs = (root || document).querySelectorAll ? (root || document).querySelectorAll('img') : [];
       for (var i = 0; i < imgs.length; i++) {
-        var s = imgs[i].getAttribute('src') || '';
-        if (isDouban(s) && !imgs[i].__coverQueued) { imgs[i].__coverQueued = true; enqueue(imgs[i]); }
+        var im = imgs[i];
+        if (!im || im.__coverQueued || im.__coverDone) continue;
+        var dc = im.getAttribute('data-cover') || '';
+        var s = isDouban(dc) ? dc : (im.getAttribute('src') || '');
+        if (isDouban(s)) enqueue(im, s);
       }
     };
     scan(document);
@@ -133,7 +160,12 @@
         for (var i = 0; i < muts.length; i++) {
           var m = muts[i];
           if (m.type === 'attributes' && m.target && m.target.tagName === 'IMG') {
-            m.target.__coverQueued = false; scan(m.target.parentNode || document);
+            var im = m.target;
+            var cur = im.getAttribute('src') || '';
+            if (!im.__coverDone && isDouban(cur) && im.__coverSeen !== cur) {
+              im.__coverQueued = false;
+              scan(im.parentNode || document);
+            }
           } else if (m.addedNodes) {
             for (var j = 0; j < m.addedNodes.length; j++) scan(m.addedNodes[j]);
           }

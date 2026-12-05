@@ -260,7 +260,7 @@ function renderDoubanCardsAsCarousel(data, carouselTrackElement, type, tagForCon
         }
         card.innerHTML = `
             <div class="relative w-full aspect-[2/3] overflow-hidden cursor-pointer" onclick="fillAndSearchWithDouban('${safeTitle}')">
-                <img src="${originalCoverUrl}" alt="${safeTitle}" 
+                <img src="${originalCoverUrl}" data-cover="${originalCoverUrl}" alt="${safeTitle}" 
                     class="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
                     onerror="this.onerror=null; this.src='${proxiedCoverUrl}'; this.classList.add('object-contain');"
                     loading="lazy" referrerpolicy="no-referrer">
@@ -312,7 +312,7 @@ function renderCategoryGridCards(data, gridContainer) {
 
         card.innerHTML = `
             <div class="relative w-full aspect-[2/3] overflow-hidden" onclick="fillAndSearchWithDouban('${safeTitle}')">
-                <img src="${coverImage}" alt="${safeTitle}" 
+                <img src="${coverImage}" data-cover="${coverImage}" alt="${safeTitle}" 
                      class="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
                      onerror="this.onerror=null; this.src='${proxiedCoverUrl}'; this.classList.add('object-contain');"
                      loading="lazy" referrerpolicy="no-referrer">
@@ -360,7 +360,7 @@ function renderDoubanSearchResultsGrid(data, gridContainer) {
 
         card.innerHTML = `
             <div class="relative w-full aspect-[2/3] overflow-hidden" onclick="fillAndSearchWithDouban('${safeTitle}')">
-                <img src="${coverImage}" alt="${safeTitle}" 
+                <img src="${coverImage}" data-cover="${coverImage}" alt="${safeTitle}" 
                      class="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
                      onerror="this.onerror=null; this.src='${proxiedCoverUrl}'; this.classList.add('object-contain');"
                      loading="lazy" referrerpolicy="no-referrer">
