@@ -2,13 +2,78 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const DST = 'src-tauri/gen/android/app/src/main/java/com/libretv/app/MainActivity.kt';
-const SRC = 'ci/android/MainActivity.kt';
+const MAIN = 'src-tauri/gen/android/app/src/main';
+const SRC_KT = 'ci/android/MainActivity.kt';
+const DST_KT = `${MAIN}/java/com/libretv/app/MainActivity.kt`;
+const MANIFEST = `${MAIN}/AndroidManifest.xml`;
 
-if (!fs.existsSync(SRC)) {
-  console.error('✗ 找不到 ' + SRC);
+// 1. 定制 MainActivity（TV / 手机双模式）
+if (!fs.existsSync(SRC_KT)) {
+  console.error('✗ 找不到 ' + SRC_KT);
   process.exit(1);
 }
-fs.mkdirSync(path.dirname(DST), { recursive: true });
-fs.copyFileSync(SRC, DST);
-console.log('✓ 已替换 MainActivity.kt（横屏 + 系统栏控制）');
+fs.mkdirSync(path.dirname(DST_KT), { recursive: true });
+fs.copyFileSync(SRC_KT, DST_KT);
+console.log('✓ 已替换 MainActivity.kt（TV 遥控 + 手机竖屏双模式）');
+
+// 2. TV 横幅
+const bannerSrc = 'ci/android/res/drawable-nodpi/tv_banner.png';
+const bannerDst = `${MAIN}/res/drawable-nodpi/tv_banner.png`;
+fs.mkdirSync(path.dirname(bannerDst), { recursive: true });
+fs.copyFileSync(bannerSrc, bannerDst);
+console.log('✓ 已放入电视横幅 tv_banner.png');
+
+// 3. AndroidManifest：Leanback 入口 + 触摸屏可选 + banner
+let m = fs.readFileSync(MANIFEST, 'utf8');
+let changed = false;
+
+if (!m.includes('android:banner')) {
+  m = m.replace('<application', '<application\n        android:banner="@drawable/tv_banner"');
+  changed = true;
+}
+
+if (!m.includes('android.software.leanback')) {
+  const feats = [
+    '',
+    '    <!-- TV：允许无触摸屏设备安装，并在电视桌面露出入口 -->',
+    '    <uses-feature android:name="android.software.leanback" android:required="false" />',
+    '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />',
+    '    <uses-feature android:name="android.hardware.gamepad" android:required="false" />',
+    ''
+  ].join('\n');
+  m = m.replace('<application', feats + '    <application');
+  changed = true;
+}
+
+if (!m.includes('LEANBACK_LAUNCHER')) {
+  m = m.replace(
+    /<category android:name="android\.intent\.category\.LAUNCHER" ?\/>/,
+    '<category android:name="android.intent.category.LAUNCHER" />\n            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />'
+  );
+  changed = true;
+}
+
+if (changed) {
+  fs.writeFileSync(MANIFEST, m);
+  console.log('✓ 已写入 Leanback 入口 / 横幅 / 触摸屏可选');
+}
+
+// 4. 校验
+const out = fs.readFileSync(MANIFEST, 'utf8');
+const checks = {
+  'leanback feature': out.includes('android.software.leanback'),
+  'leanback launcher': out.includes('LEANBACK_LAUNCHER'),
+  'banner': out.includes('android:banner')
+};
+let bad = false;
+for (const [k, ok] of Object.entries(checks)) {
+  console.log((ok ? '✓ ' : '✗ ') + k);
+  if (!ok) bad = true;
+}
+if (bad) process.exit(1);
+
+if (!fs.readFileSync(DST_KT, 'utf8').includes('tvMode')) {
+  console.error('✗ MainActivity 不是 TV 版本');
+  process.exit(1);
+}
+console.log('✓ Android 侧 TV 改造完成');
