@@ -9,9 +9,9 @@
 // The order in index.html should be: douban_api, douban_ui, douban_logic, douban_filters, then douban.js.
 
 if (typeof initDouban === 'function') {
-    // Pass initial state if available, e.g., from a global config or specific needs.
-    // For now, calling without arguments, initDouban will check sessionStorage.
-    initDouban(); 
+  // Pass initial state if available, e.g., from a global config or specific needs.
+  // For now, calling without arguments, initDouban will check sessionStorage.
+  initDouban();
 } else {
-    console.error('Failed to initialize Douban features: initDouban function not found. Check script load order.');
+  console.error('Failed to initialize Douban features: initDouban function not found. Check script load order.');
 }
