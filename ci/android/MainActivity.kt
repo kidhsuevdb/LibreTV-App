@@ -72,6 +72,9 @@ class MainActivity : TauriActivity() {
             if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true
             if (pm.hasSystemFeature("android.hardware.type.television")) return true
             if (!pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) return true
+            // 盒子 / 电视常见：横屏 + 大屏，但系统没正确上报 television
+            val cfg = resources.configuration
+            if (cfg.orientation == Configuration.ORIENTATION_LANDSCAPE && cfg.smallestScreenWidthDp >= 600) return true
         } catch (_: Throwable) {
         }
         return false
