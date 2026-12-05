@@ -39,6 +39,7 @@ class MainActivity : TauriActivity() {
     private var lastMode: String = ""
 
     // 电视端状态：连续 BACK 且网页无响应时兜底退出，避免卡死
+    private var imeOpen = false
     private var backStrikes = 0
     private var lastBackAt = 0L
 
@@ -130,12 +131,23 @@ class MainActivity : TauriActivity() {
         return null
     }
 
+    /**
+     * 输入法是否真的展开。不能用 InputMethodManager.isAcceptingText：输入框一旦拿到焦点它就一直为 true，
+     * 结果键盘收起后方向键还被全部丢给输入法，遥控器就“卡”在输入框里出不来。
+     * Android 10 用 systemWindowInsetBottom，Android 11+ 用 WindowInsets.Type.ime()。
+     */
     private fun imeVisible(): Boolean {
         return try {
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.isAcceptingText
+            val insets = window.decorView.rootWindowInsets
+            if (insets == null) {
+                imeOpen
+            } else if (Build.VERSION.SDK_INT >= 30) {
+                insets.isVisible(WindowInsets.Type.ime())
+            } else {
+                insets.systemWindowInsetBottom > 0
+            }
         } catch (_: Throwable) {
-            false
+            imeOpen
         }
     }
 
@@ -144,6 +156,7 @@ class MainActivity : TauriActivity() {
             val wv = webView ?: return
             wv.requestFocus()
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imeOpen = true
             imm.showSoftInput(wv, InputMethodManager.SHOW_IMPLICIT)
         } catch (_: Throwable) {
         }
@@ -199,8 +212,13 @@ class MainActivity : TauriActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!tvMode) return super.dispatchKeyEvent(event)
         val name = tvKeyName(event.keyCode) ?: return super.dispatchKeyEvent(event)
-        // 输入法展开时，方向/OK/BACK 交给输入法处理，否则中文输入没法选字
-        if (imeVisible()) return super.dispatchKeyEvent(event)
+        // 输入法展开时，方向/OK 交给输入法选字；BACK 只负责收键盘，不交给网页
+        if (imeVisible()) {
+            if (name == "BACK" && event.action == KeyEvent.ACTION_DOWN) {
+                imeOpen = false
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (event.action != KeyEvent.ACTION_DOWN) return true
         if (event.repeatCount > 0 && (name == "OK" || name == "BACK")) return true
         sendKey(name)
