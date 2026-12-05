@@ -1,47 +1,33 @@
 package com.libretv.app
 
-import android.content.Context
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
-import android.webkit.WebView
 import java.io.File
 
 /**
- * LibreTV 双端宿主：
- *  - 手机（默认）：页面通过 Rust 的 set_ui_mode 写标记文件，这里轮询切换方向 / 系统栏。
- *  - 电视（Leanback / 无触摸屏 / UI_MODE_TYPE_TELEVISION）：锁定横屏 + 沉浸式，方向键与 OK/BACK
- *    全部转交给网页里的 tv_nav.js 做焦点导航；网页返回 "ime" 就弹输入法，"exit" 就退出应用。
- * 所有窗口操作都延后到 decorView attach 之后；任何一步失败都不影响页面本身。
+ * LibreTV 定制版：页面通过 Rust 的 set_ui_mode 写标记文件，这里轮询读取并切换方向 / 系统栏。
+ *
+ * 方向规则（唯一状态机）：
+ *  - normal     = 竖屏锁定（PORTRAIT）+ 系统栏可见
+ *  - fullscreen = 横屏（SENSOR_LANDSCAPE）+ 沉浸式
+ *
+ * 冷启动一律回到 normal，不再从文件恢复上一次的全屏状态；
+ * 只有播放页真正进入全屏时才写 fullscreen，离开播放页时由首页重新声明 normal。
+ * 所有窗口操作都延后到 decorView attach 之后（onCreate 阶段直接调 insetsController 会 NPE）。
  */
 class MainActivity : TauriActivity() {
     private val handler = Handler(Looper.getMainLooper())
-    private var tvMode = false
-    private var webView: WebView? = null
-    private var started = false
-
-    // 手机端状态
     private var lastMode: String = ""
-
-    // 电视端状态：连续 BACK 且网页无响应时兜底退出，避免卡死
-    private var imeOpen = false
-    private var backStrikes = 0
-    private var lastBackAt = 0L
+    private var started = false
 
     private val poll = object : Runnable {
         override fun run() {
@@ -55,190 +41,7 @@ class MainActivity : TauriActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tvMode = detectTv()
-        if (tvMode) {
-            enterTvShell()
-        } else {
-            enterPhoneShell()
-        }
-    }
-
-    /* ---------------- 电视 ---------------- */
-
-    private fun detectTv(): Boolean {
-        try {
-            val ui = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
-            if (ui == Configuration.UI_MODE_TYPE_TELEVISION) return true
-            val pm = packageManager
-            if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true
-            if (pm.hasSystemFeature("android.hardware.type.television")) return true
-            if (!pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) return true
-            // 盒子 / 电视常见：横屏 + 大屏，但系统没正确上报 television
-            val cfg = resources.configuration
-            if (cfg.orientation == Configuration.ORIENTATION_LANDSCAPE && cfg.smallestScreenWidthDp >= 600) return true
-        } catch (_: Throwable) {
-        }
-        return false
-    }
-
-    private fun enterTvShell() {
-        try {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
-        } catch (_: Throwable) {
-        }
-        window.decorView.post {
-            started = true
-            safeTvApply()
-            handler.postDelayed({ scheduleBoot(0) }, 400)
-        }
-    }
-
-    private fun safeTvApply() {
-        try {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            hideSystemBars(window)
-        } catch (e: Throwable) {
-            Log.e("LVTV", "apply failed: " + e.message)
-        }
-    }
-
-    /** 找到 Tauri 的 WebView，然后周期性写入 TV 标记，页面里轮询这个标记自行启用遥控导航。 */
-    private fun scheduleBoot(attempt: Int) {
-        if (!tvMode) return
-        try {
-            if (webView == null) webView = findWebView(window.decorView)
-            webView?.evaluateJavascript(
-                "(function(){try{window.__TV_MODE=true;if(window.__tvBoot)window.__tvBoot();return 1;}catch(e){return 0;}})()",
-                null
-            )
-        } catch (_: Throwable) {
-        }
-        // 前 2 分钟反复注入（覆盖首页加载 / 跳播放页），之后由按键时注入兜底
-        if (attempt < 150) handler.postDelayed({ scheduleBoot(attempt + 1) }, 800)
-    }
-
-    private fun findWebView(v: View?): WebView? {
-        if (v == null) return null
-        if (v is WebView) return v
-        if (v is ViewGroup) {
-            for (i in 0 until v.childCount) {
-                val found = findWebView(v.getChildAt(i))
-                if (found != null) return found
-            }
-        }
-        return null
-    }
-
-    /**
-     * 输入法是否真的展开。不能用 InputMethodManager.isAcceptingText：输入框一旦拿到焦点它就一直为 true，
-     * 结果键盘收起后方向键还被全部丢给输入法，遥控器就“卡”在输入框里出不来。
-     * Android 10 用 systemWindowInsetBottom，Android 11+ 用 WindowInsets.Type.ime()。
-     */
-    private fun imeVisible(): Boolean {
-        return try {
-            val insets = window.decorView.rootWindowInsets
-            if (insets == null) {
-                imeOpen
-            } else if (Build.VERSION.SDK_INT >= 30) {
-                insets.isVisible(WindowInsets.Type.ime())
-            } else {
-                insets.systemWindowInsetBottom > 0
-            }
-        } catch (_: Throwable) {
-            imeOpen
-        }
-    }
-
-    private fun showIme() {
-        try {
-            val wv = webView ?: return
-            imeOpen = true
-            wv.isFocusable = true
-            wv.isFocusableInTouchMode = true
-            wv.requestFocus()
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.showSoftInput(wv, InputMethodManager.SHOW_FORCED)
-            // 电视上的输入法唤醒偶尔会慢半拍，300ms 没起来再补一次
-            handler.postDelayed({
-                try {
-                    if (!imeVisible() && webView != null) {
-                        imm.showSoftInput(webView, InputMethodManager.SHOW_FORCED)
-                    }
-                } catch (_: Throwable) {
-                }
-            }, 400)
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun tvKeyName(code: Int): String? {
-        return when (code) {
-            KeyEvent.KEYCODE_DPAD_UP -> "UP"
-            KeyEvent.KEYCODE_DPAD_DOWN -> "DOWN"
-            KeyEvent.KEYCODE_DPAD_LEFT -> "LEFT"
-            KeyEvent.KEYCODE_DPAD_RIGHT -> "RIGHT"
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "OK"
-            KeyEvent.KEYCODE_BACK -> "BACK"
-            else -> null
-        }
-    }
-
-    private fun sendKey(name: String) {
-        val wv = webView ?: return
-        val js = "(function(){try{window.__TV_MODE=true;if(window.__tvBoot)window.__tvBoot();" +
-            "return (window.__tvKey&&window.__tvKey('" + name + "'))||'';}catch(e){return '';}})()"
-        try {
-            wv.evaluateJavascript(js) { raw ->
-                val r = raw?.trim()?.trim('"') ?: ""
-                when (r) {
-                    "ime" -> showIme()
-                    "exit" -> {
-                        try {
-                            finish()
-                        } catch (_: Throwable) {
-                        }
-                    }
-                }
-                if (name == "BACK" && r.isEmpty()) {
-                    // 网页没响应（还在加载/崩溃）：连按 3 次直接退出，避免用户被锁死
-                    val now = System.currentTimeMillis()
-                    if (now - lastBackAt < 4000) backStrikes++ else backStrikes = 1
-                    lastBackAt = now
-                    if (backStrikes >= 3) {
-                        try {
-                            finish()
-                        } catch (_: Throwable) {
-                        }
-                    }
-                } else if (name == "BACK") {
-                    backStrikes = 0
-                }
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (!tvMode) return super.dispatchKeyEvent(event)
-        val name = tvKeyName(event.keyCode) ?: return super.dispatchKeyEvent(event)
-        // 输入法展开时，方向/OK 交给输入法选字；BACK 只负责收键盘，不交给网页
-        if (imeVisible()) {
-            if (name == "BACK" && event.action == KeyEvent.ACTION_DOWN) {
-                imeOpen = false
-            }
-            return super.dispatchKeyEvent(event)
-        }
-        if (event.action != KeyEvent.ACTION_DOWN) return true
-        if (event.repeatCount > 0 && (name == "OK" || name == "BACK")) return true
-        sendKey(name)
-        return true
-    }
-
-    /* ---------------- 手机（保持原行为） ---------------- */
-
-    private fun enterPhoneShell() {
+        // 冷启动：清掉上次残留的全屏标记，先按竖屏走
         writeMode("normal")
         lastMode = "normal"
         window.decorView.post {
@@ -250,13 +53,7 @@ class MainActivity : TauriActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (tvMode) {
-            try {
-                safeTvApply()
-            } catch (_: Throwable) {
-            }
-            return
-        }
+        // 回到前台：文件可能被后台的页面改过，强制重读一次
         if (started) {
             lastMode = ""
             try {
@@ -273,10 +70,7 @@ class MainActivity : TauriActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (tvMode) {
-            if (hasFocus) safeTvApply()
-            return
-        }
+        // 拿回焦点只补系统栏，不改方向（方向只由文件决定）
         if (hasFocus && started && lastMode == "fullscreen") {
             try {
                 hideSystemBars(window)
