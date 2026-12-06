@@ -46,7 +46,7 @@ jobs:
 
       - name: Bump version
         run: |
-          V="1.0.${{ github.run_number }}"
+          V="1.1.${{ github.run_number }}"
           node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='$V';fs.writeFileSync(p,JSON.stringify(j,null,2));"
           sed -i "s/^version = \".*\"/version = \"$V\"/" src-tauri/Cargo.toml
           grep -m1 '"version"' src-tauri/tauri.conf.json
