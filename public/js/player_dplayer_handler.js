@@ -26,7 +26,7 @@ function initPlayer(videoUrl, sourceCode) {
         debug: false,
         loader: adFilteringEnabled ? CustomHlsJsLoader : Hls.DefaultConfig.loader,
         enableWorker: true, lowLatencyMode: false, backBufferLength: 90,
-        maxBufferLength: 30, maxMaxBufferLength: 60, maxBufferSize: 30 * 1000 * 1000,
+        maxBufferLength: 20, maxMaxBufferLength: 40, maxBufferSize: 24 * 1000 * 1000,
         maxBufferHole: 0.5, fragLoadingMaxRetry: 6, fragLoadingMaxRetryTimeout: 64000,
         fragLoadingRetryDelay: 1000, manifestLoadingMaxRetry: 3, manifestLoadingRetryDelay: 1000,
         levelLoadingMaxRetry: 4, levelLoadingRetryDelay: 1000, startLevel: -1,
@@ -61,6 +61,7 @@ function initPlayer(videoUrl, sourceCode) {
                     videoElement.addEventListener('playing', function() {
                         hlsPlaybackStarted = true; 
                         errorDisplayedGlobal = false;
+                        try { if (watchdogTimer) clearTimeout(watchdogTimer); } catch (e) {}
                         document.getElementById('loading').style.display = 'none';
                         document.getElementById('error').style.display = 'none';
                         if (dplayerErrorTimeout) { clearTimeout(dplayerErrorTimeout); dplayerErrorTimeout = null; }
@@ -85,38 +86,59 @@ function initPlayer(videoUrl, sourceCode) {
                         }
                     });
                     
-                    hls.on(Hls.Events.ERROR, function(event, data) { 
+                    let netRetry = 0;
+                    let mediaRetry = 0;
+                    let dead = false;
+                    function failPlayback(reason, code) {
+                        if (dead) return;
+                        dead = true;
+                        hlsPlaybackStarted = false;
+                        try { if (currentHls) { currentHls.destroy(); currentHls = null; } } catch (e) {}
+                        try { const l = document.getElementById('loading'); if (l) l.style.display = 'none'; } catch (e) {}
+                        try {
+                            if (typeof showError === 'function') {
+                                showError('这个源播不了（' + reason + (code ? ' ' + code : '') + '），请点“换源”换一个');
+                            }
+                        } catch (e) {}
+                    }
+
+                    hls.on(Hls.Events.ERROR, function(event, data) {
+                        if (!data) return;
                         console.log('HLS事件:', event, '数据:', data);
-                        errorCount++;
-                        if (data.details === 'bufferAppendError') {
-                            bufferAppendErrorCount++;
-                            console.warn(`bufferAppendError 发生 ${bufferAppendErrorCount} 次`);
-                            if (hlsPlaybackStarted) {
-                                console.log('视频已在播放中，忽略bufferAppendError');
-                                return;
+                        const httpCode = data.response && (data.response.code || data.response.status);
+                        if (!data.fatal) {
+                            if (data.details === 'bufferAppendError') {
+                                bufferAppendErrorCount++;
+                                if (bufferAppendErrorCount >= 3 && !hlsPlaybackStarted) {
+                                    try { hls.recoverMediaError(); } catch (e) {}
+                                }
                             }
-                            if (bufferAppendErrorCount >= 3) {
-                                hls.recoverMediaError();
-                            }
+                            return;
                         }
-                        if (data.fatal && !hlsPlaybackStarted) {
-                            console.error('致命HLS错误:', data);
-                            switch(data.type) {
-                                case Hls.ErrorTypes.NETWORK_ERROR:
-                                    console.log("尝试恢复网络错误");
-                                    hls.startLoad(); 
-                                    break;
-                                case Hls.ErrorTypes.MEDIA_ERROR:
-                                    console.log("尝试恢复媒体错误");
-                                    hls.recoverMediaError(); 
-                                    break;
-                                default:
-                                    if (errorCount > 3 && !errorDisplayedGlobal) {
-                                        showError('视频加载失败，可能是格式不兼容或源不可用 (HLS error)');
-                                    }
-                                    break;
-                            }
+                        if (hlsPlaybackStarted) return;
+                        console.warn('致命HLS错误:', data.type, data.details, httpCode || '');
+                        // 4xx/5xx 是永久错误，重试没有意义
+                        if (typeof httpCode === 'number' && httpCode >= 400) {
+                            failPlayback('源返回', httpCode);
+                            return;
                         }
+                        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                            mediaRetry++;
+                            if (mediaRetry === 1) { try { hls.recoverMediaError(); return; } catch (e) {} }
+                            if (mediaRetry === 2) { try { hls.swapAudioCodec(); hls.recoverMediaError(); return; } catch (e) {} }
+                            failPlayback('解码失败');
+                            return;
+                        }
+                        // 网络类：800/1600/3200ms 退避，3 次后判死，绝不无限 startLoad
+                        netRetry++;
+                        if (netRetry <= 3) {
+                            setTimeout(function () {
+                                if (dead) return;
+                                try { hls.startLoad(); } catch (e) {}
+                            }, 800 * Math.pow(2, netRetry - 1));
+                            return;
+                        }
+                        failPlayback('网络错误', '已重试3次');
                     });
                     hls.on(Hls.Events.FRAG_LOADED, () => { document.getElementById('loading').style.display = 'none'; });
                     hls.on(Hls.Events.LEVEL_LOADED, () => { document.getElementById('loading').style.display = 'none'; });
@@ -126,6 +148,19 @@ function initPlayer(videoUrl, sourceCode) {
     });
 
     window.__lvdp = dp;
+
+    // 首帧看门狗：12 秒仍无可播迹象，直接报错，避免一直转圈
+    var watchdogTimer = setTimeout(function () {
+        watchdogTimer = null;
+        if (hlsPlaybackStarted) return;
+        var v = dp && dp.video;
+        if (v && (v.readyState >= 2 || v.currentTime > 0.3)) return;
+        try { if (currentHls) { currentHls.destroy(); currentHls = null; } } catch (e) {}
+        try { const l = document.getElementById('loading'); if (l) l.style.display = 'none'; } catch (e) {}
+        try {
+            if (typeof showError === 'function') showError('这个源 12 秒没有画面，请点“换源”换一个');
+        } catch (e) {}
+    }, 12000);
 
     dp.on('loadedmetadata', function() {
         hlsPlaybackStarted = true; errorDisplayedGlobal = false;

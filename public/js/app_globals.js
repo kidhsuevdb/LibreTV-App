@@ -1,5 +1,14 @@
 // 全局变量
-let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","xiaomaomi","dyttzy", "bfzy", "ruyi"]'); // 默认选中天涯资源、暴风资源和如意资源
+const DEFAULT_SELECTED_APIS = ['ffzy', 'zy360', 'baidu', 'hongniu', 'lzizy', 'hhzy'];
+let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || 'null') || DEFAULT_SELECTED_APIS.slice();
+// 2.1 一次性迁移：旧的默认源（天涯/小猫咪/暴风/如意/电影天堂）已失效或不支持搜索
+try {
+    if (localStorage.getItem('phoneSourceMigrated') !== '1') {
+        selectedAPIs = DEFAULT_SELECTED_APIS.slice();
+        localStorage.setItem('phoneSourceMigrated', '1');
+        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+    }
+} catch (e) {}
 let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 存储自定义API列表
 
 // 添加当前播放的集数索引

@@ -41,14 +41,17 @@ async function handleStandardDetailFetch(id, sourceCode, customApi) {
     const videoDetail = responseData.list && responseData.list.length > 0 ? responseData.list[0] : {}; // 如果列表为空或不存在，则 videoDetail 为空对象
     let episodes = [];
     if (videoDetail.vod_play_url) {
-        const playSources = videoDetail.vod_play_url.split('$$$');
-        if (playSources.length > 0) {
-            // Only take the first play source for simplicity, as per original logic
-            episodes = playSources[0].split('#').map(ep => {
+        // 2.1：在所有线路里选“m3u8 最多”的一组，而不是只取第一组（第一组常是播放页）
+        const groups = videoDetail.vod_play_url.split('$$$').map(function (g) {
+            const eps = g.split('#').map(function (ep) {
                 const parts = ep.split('$');
-                return parts.length > 1 ? parts[1] : ''; // URL is usually the second part
-            }).filter(url => url && (url.startsWith('http://') || url.startsWith('https://')));
-        }
+                return parts.length > 1 ? parts[1] : '';
+            }).filter(function (url) { return url && (url.indexOf('http://') === 0 || url.indexOf('https://') === 0); });
+            const m3u8 = eps.filter(function (u) { return /\.m3u8/i.test(u); }).length;
+            return { eps: eps, m3u8: m3u8 };
+        }).filter(function (g) { return g.eps.length; });
+        groups.sort(function (a, b) { return (b.m3u8 - a.m3u8) || (b.eps.length - a.eps.length); });
+        episodes = groups.length ? groups[0].eps : [];
     }
     // Fallback to parsing m3u8 from description if no episodes from vod_play_url
     if (episodes.length === 0 && videoDetail && videoDetail.vod_content) { // Check if videoDetail exists

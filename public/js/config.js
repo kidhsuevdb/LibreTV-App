@@ -105,6 +105,22 @@ const API_SITES = {
         api: 'https://ikunzyapi.com',
         name: 'iKun资源'
     },
+    hongniu: {
+        api: 'https://www.hongniuzy2.com',
+        name: '红牛资源'
+    },
+    lzizy: {
+        api: 'https://lzizy1.com',
+        name: '量子资源'
+    },
+    hhzy: {
+        api: 'https://hhzyapi.com',
+        name: '火狐资源'
+    },
+    jyzy: {
+        api: 'https://jyzyapi.com',
+        name: '金鹰资源'
+    },
     testSource: {
         api: 'https://www.example.com',
         name: '空内容测试源',
@@ -164,7 +180,7 @@ const API_SITES = {
 // 添加聚合搜索的配置选项
 const AGGREGATED_SEARCH_CONFIG = {
     enabled: true,             // 是否启用聚合搜索
-    timeout: 8000,            // 单个源超时时间（毫秒）
+    timeout: 5000,            // 单个源超时时间（毫秒）
     maxResults: 10000,          // 最大结果数量
     parallelRequests: true,   // 是否并行请求所有源
     showSourceBadges: true    // 是否显示来源徽章
@@ -176,7 +192,7 @@ const API_CONFIG = {
         // 修改搜索接口支持分页参数
         path: '/api.php/provide/vod/?ac=videolist&wd=',
         pagePath: '/api.php/provide/vod/?ac=videolist&wd={query}&pg={page}',
-        maxPages: 50, // 最大获取页数
+        maxPages: 1, // 最大获取页数（只取第一页，避免一次搜索连翻几十页）
         headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Accept': 'application/json'
