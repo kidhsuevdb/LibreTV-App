@@ -275,6 +275,11 @@
       '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + data.items.map(cardHTML).join('') + '</div>';
   }
 
+  function shortStamp(u) {
+    var s = String(u || '');
+    var m = s.match(/\d{4}-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    return m ? (m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5]) : s.slice(5, 16);
+  }
   function renderDaily(force) {
     ensureDailySkeleton();
     var cached = null;
@@ -295,10 +300,12 @@
         return data;
       }
       if (!dailyData) fillDaily(null, '暂时取不到，稍后自动重试');
+      else fillDaily(dailyData, '更新失败 · 数据 ' + shortStamp(dailyData.updated));
       return dailyData;
     }).catch(function (e) {
       log('daily fail', e && e.message);
       if (!dailyData) fillDaily(null, '暂时取不到，稍后自动重试');
+      else fillDaily(dailyData, '更新失败 · 数据 ' + shortStamp(dailyData.updated));
       return dailyData;
     }).then(function (d) { dailyFetching = null; return d; });
     return dailyFetching;

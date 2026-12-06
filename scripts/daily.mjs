@@ -20,6 +20,13 @@ function typeOf(v) {
 function withQuery(base, q) {
   return base + (base.includes('?') ? '&' : '?') + q;
 }
+// sources.json 里可能是裸域名（App 搜索会自己拼 API 路径），也可能带完整路径；
+// 这里统一补成可用的接口地址，两种写法都能跑。
+function apiEndpoint(u) {
+  const s = String(u || '').trim().replace(/\/+$/, '');
+  if (/api\.php|json\.html|\/provide\//i.test(s)) return s;
+  return s + '/api.php/provide/vod/';
+}
 async function fetchText(url, ms = 15000) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);
@@ -50,7 +57,7 @@ const normalPool = [];
 const fallbackPool = [];
 
 for (const s of sources) {
-  const raw = await fetchText(withQuery(s.url, 'ac=videolist&pg=1'));
+  const raw = await fetchText(withQuery(apiEndpoint(s.url), 'ac=videolist&pg=1'));
   if (!raw) { console.log(`✗ ${s.name} 接口无响应`); continue; }
   let list = [];
   try { list = (JSON.parse(raw.replace(/^\uFEFF/, '')).list) || []; } catch { console.log(`✗ ${s.name} 非 JSON`); continue; }
@@ -66,15 +73,29 @@ for (const s of sources) {
   }
 }
 
+const perSource = {};
+const PER_SOURCE_CAP = 4;
 async function take(rec) {
   if (picked.length >= MAX_ITEMS) return;
+  if ((perSource[rec.source] || 0) >= PER_SOURCE_CAP) return;
   const v = rec.v;
   let title = normTitle(v.vod_name).replace(TAIL, '').trim();
   if (!title || seen.has(title)) return;
-  const first = String(v.vod_play_url || '').split('#')[0] || '';
-  const url = first.split('$')[1] || '';
+  // 有些源第一组是分享页：在所有线路里挑 m3u8 最多的一组
+  const groups = String(v.vod_play_url || '').split('$$$').map(function (g) {
+    return g.split('#').map(function (x) { return x.split('$'); })
+      .filter(function (p) { return p.length > 1 && /^https?:/.test(p[1]); })
+      .map(function (p) { return p[1]; });
+  }).filter(function (eps) { return eps.length; });
+  const withM3u8 = groups.map(function (eps) {
+    return { eps: eps, n: eps.filter(function (u) { return /\.m3u8/i.test(u); }).length };
+  }).filter(function (g) { return g.n > 0; }).sort(function (a, b) { return b.n - a.n; });
+  const url = withM3u8.length
+    ? withM3u8[0].eps.find(function (u) { return /\.m3u8/i.test(u); })
+    : (groups.length ? groups[0][0] : '');
   if (!url || !(await playable(url))) return;
   seen.add(title);
+  perSource[rec.source] = (perSource[rec.source] || 0) + 1;
   picked.push({
     title,
     source: rec.source,
@@ -92,6 +113,12 @@ for (const rec of normalPool) await take(rec);
 if (picked.length < MAX_ITEMS) {
   console.log(`\n正片只凑到 ${picked.length} 条，用其他类型补位…`);
   for (const rec of fallbackPool) await take(rec);
+}
+
+// 抓得太少说明链路有问题：不覆盖上一版数据，并让工作流显示失败
+if (picked.length < 3) {
+  console.error(`✗ 只抓到 ${picked.length} 条，判定为生成失败，保留上一版 remote/daily.json`);
+  process.exit(1);
 }
 
 const now = new Date();
