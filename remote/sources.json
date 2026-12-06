@@ -1,9 +1,9 @@
 {
-  "version": "2026-12-06.1",
-  "note": "2.1：只保留实测可用的 6 个源（360/百度/非凡/量子/红牛/火狐）；搜索每源只取 1 页；详情自动选 m3u8 线路，不再需要手动换源。",
+  "version": "2026-12-06.2",
+  "note": "2.1.1：只保留实测可用的 6 个源（360/魔都/非凡/量子/红牛/火狐）；电视端会解析 share/play 分享页里的带签 m3u8；搜索每源只取 1 页。",
   "sources": [
     { "name": "360资源", "url": "https://360zy.com", "quality": "720P" },
-    { "name": "百度资源", "url": "https://api.apibdzy.com", "quality": "720P" },
+    { "name": "魔都资源", "url": "https://www.mdzyapi.com", "quality": "720P" },
     { "name": "非凡资源", "url": "https://ffzy.tv", "quality": "1080P" },
     { "name": "量子资源", "url": "https://lzizy1.com", "quality": "1080P" },
     { "name": "红牛资源", "url": "https://www.hongniuzy2.com", "quality": "1080P" },
