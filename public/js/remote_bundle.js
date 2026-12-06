@@ -48,17 +48,182 @@
       .catch(function () { clearTimeout(t); return null; });
   }
 
-  function getJSON(name, ms) {
-    var i = 0;
-    function step() {
-      if (i >= MIRRORS.length) return Promise.resolve(null);
-      var url = MIRRORS[i++] + name + '?t=' + Date.now();
-      return httpText(url, ms).then(function (txt) {
-        if (!txt) return step();
-        try { return JSON.parse(txt); } catch (e) { return step(); }
+  /* 今日新片不用 jsdelivr：它对 @main 有最长 12 小时缓存，会稳定拿到昨天的数据 */
+  var DAILY_MIRRORS = ['https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/remote/', 'https://ghfast.top/' + RAW, 'https://gh-proxy.com/' + RAW];
+  function getJSON(name, ms, opts) {
+    opts = opts || {};
+    var urls = (opts.mirrors || MIRRORS).map(function (m) {
+      return m + name + '?t=' + Date.now();
+    });
+    return new Promise(function (resolve) {
+      var done = false;
+      var got = [];
+      var pending = urls.length;
+      function pick() {
+        if (!got.length) return null;
+        var best = got[0];
+        if (opts.newest) {
+          for (var i = 1; i < got.length; i++) {
+            if (String(got[i].updated || got[i].date || '') > String(best.updated || best.date || '')) best = got[i];
+          }
+        }
+        return best;
+      }
+      function finish() {
+        if (done) return;
+        done = true;
+        resolve(pick());
+      }
+      urls.forEach(function (u) {
+        httpText(u, ms).then(function (txt) {
+          if (done) return;
+          if (txt) {
+            try {
+              got.push(JSON.parse(txt));
+            } catch (e) {}
+          }
+          pending--;
+          if (pending === 0) finish();
+        }).catch(function () {
+          pending--;
+          if (pending === 0) finish();
+        });
       });
+      // 不等最慢的镜像：先到先比，1.6s 后按“谁更新”定稿
+      setTimeout(finish, 2500);
+    });
+  }
+
+  /* ---------- 1. 远程源 ---------- */
+  function syncSources() {
+    return getJSON('sources.json', 6000).then(function (data) {
+      if (!data || !Array.isArray(data.sources) || !data.sources.length) return false;
+      var ver = String(data.version || data.sources.length);
+      if (localStorage.getItem(K_VER) === ver) return false;
+      var list = data.sources.filter(function (s) {
+        return s && s.url && /^https?:\/\//.test(s.url);
+      }).map(function (s) {
+        return {
+          name: String(s.name || '源'),
+          url: String(s.url).replace(/\/+$/, ''),
+          detail: s.detail || '',
+          isAdult: !!s.adult
+        };
+      });
+      if (!list.length) return false;
+      localStorage.setItem('customAPIs', JSON.stringify(list));
+      localStorage.setItem('selectedAPIs', JSON.stringify(list.map(function (_, i) {
+        return 'custom_' + i;
+      })));
+      localStorage.setItem('hasInitializedDefaults', 'true');
+      localStorage.setItem(K_VER, ver);
+      log('源已更新到', ver, list.length + '个');
+      return true;
+    });
+  }
+
+  /* ---------- 2. 封面修复 ---------- */
+  /* 关键：豆瓣图在 WebView 里直连会 403，卡片的 onerror 会先把 src 换成占位图。
+     旧实现在出队时才读 img.src，等轮到时 src 已经是占位图，于是被跳过、永远空白；
+     所以这里必须在入队时就把原始 URL 记下来，并且优先用 data-cover。 */
+  var coverCache = {};
+  var queue = [];
+  var running = 0;
+  var MAX = 6;
+  var COVER_FALLBACK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#151515"/></svg>');
+  function isDouban(u) {
+    return /\/\/img\d*\.doubanio\.com\//.test(u) || /\/\/.*doubanio\.com\//.test(u);
+  }
+  function setCover(im, dataUrl) {
+    if (!im || !im.isConnected || im.__coverDone) return;
+    im.__coverDone = true;
+    im.src = dataUrl;
+  }
+  function coverFailed(im) {
+    if (!im || !im.isConnected || im.__coverDone) return;
+    im.__coverDone = true;
+    im.src = COVER_FALLBACK;
+  }
+  function pump() {
+    while (running < MAX && queue.length) {
+      var job = queue.shift();
+      var im = job && job.img;
+      var s = job && job.src;
+      if (!im || !im.isConnected || !s || im.__coverDone) continue;
+      if (coverCache[s]) {
+        setCover(im, coverCache[s]);
+        continue;
+      }
+      var inv = invokeFn();
+      if (!inv) continue; // 网页版没有 native 取图，保持浏览器直连
+      running++;
+      (function (im, s, inv) {
+        inv('fetch_image', {
+          url: s,
+          referer: 'https://movie.douban.com/'
+        }).then(function (res) {
+          if (res && res.data_b64) {
+            var d = 'data:' + (res.content_type || 'image/jpeg') + ';base64,' + res.data_b64;
+            coverCache[s] = d;
+            setCover(im, d);
+          } else {
+            coverFailed(im);
+          }
+        }).catch(function () {
+          coverFailed(im);
+        }).then(function () {
+          running--;
+          pump();
+        });
+      })(im, s, inv);
     }
-    return step();
+  }
+  function enqueue(img, src) {
+    if (!img || !src) return;
+    img.__coverQueued = true;
+    img.__coverSeen = src;
+    queue.push({
+      img: img,
+      src: src
+    });
+    pump();
+  }
+  function startCoverFixer() {
+    var scan = function (root) {
+      var imgs = (root || document).querySelectorAll ? (root || document).querySelectorAll('img') : [];
+      for (var i = 0; i < imgs.length; i++) {
+        var im = imgs[i];
+        if (!im || im.__coverQueued || im.__coverDone) continue;
+        var dc = im.getAttribute('data-cover') || '';
+        var s = isDouban(dc) ? dc : im.getAttribute('src') || '';
+        if (isDouban(s)) enqueue(im, s);
+      }
+    };
+    scan(document);
+    try {
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var m = muts[i];
+          if (m.type === 'attributes' && m.target && m.target.tagName === 'IMG') {
+            var im = m.target;
+            var cur = im.getAttribute('src') || '';
+            if (!im.__coverDone && isDouban(cur) && im.__coverSeen !== cur) {
+              im.__coverQueued = false;
+              scan(im.parentNode || document);
+            }
+          } else if (m.addedNodes) {
+            for (var j = 0; j < m.addedNodes.length; j++) scan(m.addedNodes[j]);
+          }
+        }
+      }).observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['src']
+      });
+    } catch (e) {
+      log('observer fail', e);
+    }
   }
 
   /* ---------- 1. 远程源 ---------- */
@@ -175,68 +340,80 @@
   }
 
   /* ---------- 3. 今日新片 ---------- */
-  function todayKey() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
-
+  /* 设计原则：
+     - 打开就拉一次，不再按“本地日期”缓存一整天（那正是停在 12-05 的原因）
+     - 远端数据不是今天的 → 立刻用各源 h=24 的新片现算一份，永远有今天的
+     - 远端只负责“已验证可播”，现算的负责“今天一定有” */
+  function pad2(n) {
+    return n < 10 ? '0' + n : '' + n;
+  }
+  function todayISO() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function nowStamp() {
+    var d = new Date();
+    return todayISO() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
   function cardHTML(it) {
     var pic = it.pic ? ' src="' + String(it.pic).replace(/"/g, '&quot;') + '"' : '';
-    return '' +
-      '<div class="bg-[#111] rounded-lg overflow-hidden cursor-pointer hover:bg-[#1a1a1a] transition" data-url="' +
-      String(it.url || '').replace(/"/g, '&quot;') + '" data-title="' + String(it.title || '').replace(/"/g, '&quot;') +
-      '" data-source="' + String(it.source || '').replace(/"/g, '&quot;') + '">' +
-        '<div class="relative w-full aspect-[2/3] bg-[#0b0b0b] overflow-hidden">' +
-          '<img' + pic + ' alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display=\'none\'">' +
-        '</div>' +
-        '<div class="p-2">' +
-          '<div class="text-xs text-gray-200 truncate">' + String(it.title || '') + '</div>' +
-          '<div class="text-[10px] text-pink-400 truncate">' + String(it.source || '') + (it.time ? ' · ' + String(it.time).slice(5, 10) : '') + '</div>' +
-        '</div>' +
-      '</div>';
+    return '' + '<div class="bg-[#111] rounded-lg overflow-hidden cursor-pointer hover:bg-[#1a1a1a] transition"' + ' data-url="' + String(it.url || '').replace(/"/g, '&quot;') + '"' + ' data-title="' + String(it.title || '').replace(/"/g, '&quot;') + '"' + ' data-source="' + String(it.source || '').replace(/"/g, '&quot;') + '">' + '<div class="relative w-full aspect-[2/3] bg-[#0b0b0b] overflow-hidden">' + '<img' + pic + ' alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display=\'none\'">' + '</div>' + '<div class="p-2">' + '<div class="text-xs text-gray-200 truncate">' + String(it.title || '') + '</div>' + '<div class="text-[10px] text-pink-400 truncate">' + String(it.source || '') + (it.time ? ' · ' + String(it.time).slice(5, 10) : '') + '</div>' + '</div></div>';
   }
-
   var dailyData = null;
   var dailyFetching = null;
-
+  var dailyRetryCount = 0;
+  var dailyLiveAt = 0;
   function dailyHost() {
     var rec = document.getElementById('douban-recommendations-container');
-    var host = (rec && rec.parentElement) || document.getElementById('doubanArea') || document.body;
-    return { rec: rec, host: host };
+    var host = rec && rec.parentElement || document.getElementById('doubanArea') || document.body;
+    return {
+      rec: rec,
+      host: host
+    };
   }
-
   function dailyHeader(note) {
-    return '<div class="flex items-center justify-between mb-3">' +
-      '<h2 class="text-lg font-bold">今日新片 <span class="text-[11px] text-gray-500">' + String(note || '') + '</span></h2>' +
-      '</div>';
+    return '<div class="flex items-center justify-between mb-3">' + '<h2 class="text-lg font-bold">今日新片 <span class="text-[11px] text-gray-500">' + String(note || '') + '</span></h2></div>';
   }
-
   function skeletonHTML() {
     var cells = '';
     for (var i = 0; i < 12; i++) {
-      cells += '<div class="bg-[#111] rounded-lg overflow-hidden">' +
-        '<div class="w-full aspect-[2/3] bg-[#151515] animate-pulse"></div>' +
-        '<div class="p-2"><div class="h-3 w-3/4 bg-[#1b1b1b] rounded animate-pulse"></div>' +
-        '<div class="h-2 w-1/2 bg-[#171717] rounded mt-2 animate-pulse"></div></div>' +
-        '</div>';
+      cells += '<div class="bg-[#111] rounded-lg overflow-hidden">' + '<div class="w-full aspect-[2/3] bg-[#151515] animate-pulse"></div>' + '<div class="p-2"><div class="h-3 w-3/4 bg-[#1b1b1b] rounded animate-pulse"></div>' + '<div class="h-2 w-1/2 bg-[#171717] rounded mt-2 animate-pulse"></div></div></div>';
     }
     return '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + cells + '</div>';
   }
-
   function bindDailySection(sec) {
     sec.addEventListener('click', function (ev) {
       var el = ev.target;
       while (el && el !== sec && !(el.dataset && el.dataset.url)) el = el.parentNode;
       if (!el || !el.dataset || !el.dataset.url) return;
-      var url = el.dataset.url, title = el.dataset.title || '', src = el.dataset.source || '';
-      if (typeof window.playVideo === 'function') { window.playVideo(url, title, src, 0); return; }
+      var url = el.dataset.url,
+        title = el.dataset.title || '',
+        src = el.dataset.source || '';
+      if (typeof window.playVideo === 'function') {
+        window.playVideo(url, title, src, 0);
+        return;
+      }
       location.href = 'player.html?url=' + encodeURIComponent(url) + '&title=' + encodeURIComponent(title) + '&index=0&source=' + encodeURIComponent(src);
     });
     try {
       var h = dailyHost();
       if (h.rec && h.rec.parentElement) {
-        var sync = function () { sec.style.display = (h.rec.offsetParent === null) ? 'none' : ''; };
-        new MutationObserver(sync).observe(h.rec.parentElement, { attributes: true, attributeFilter: ['class'] });
-        new MutationObserver(sync).observe(h.rec, { attributes: true, attributeFilter: ['class'] });
+        var sync = function () {
+          sec.style.display = h.rec.offsetParent === null ? 'none' : '';
+        };
+        new MutationObserver(sync).observe(h.rec.parentElement, {
+          attributes: true,
+          attributeFilter: ['class']
+        });
+        new MutationObserver(sync).observe(h.rec, {
+          attributes: true,
+          attributeFilter: ['class']
+        });
         var pageHome = document.getElementById('page-home');
-        if (pageHome) new MutationObserver(sync).observe(pageHome, { attributes: true, attributeFilter: ['class'] });
+        if (pageHome) new MutationObserver(sync).observe(pageHome, {
+          attributes: true,
+          attributeFilter: ['class']
+        });
         sync();
       }
       var reinserting = false;
@@ -244,12 +421,15 @@
         if (reinserting) return;
         if (document.getElementById('dailySection')) return;
         reinserting = true;
-        setTimeout(function () { reinserting = false; renderDaily(true); }, 300);
-      }).observe(h.host, { childList: true });
+        setTimeout(function () {
+          reinserting = false;
+          renderDaily(false);
+        }, 300);
+      }).observe(h.host, {
+        childList: true
+      });
     } catch (e) {}
   }
-
-  // 脚本在 body 末尾执行：先把「今日新片」骨架插进去，豆瓣后画时顶部就不会再跳
   function ensureDailySkeleton() {
     if (document.getElementById('dailySection')) return;
     var h = dailyHost();
@@ -258,57 +438,222 @@
     sec.id = 'dailySection';
     sec.className = 'w-full max-w-4xl mx-auto mb-8 px-2';
     sec.innerHTML = dailyHeader('正在更新…') + skeletonHTML();
-    if (h.rec && h.rec.parentElement === h.host) h.host.insertBefore(sec, h.rec);
-    else h.host.insertBefore(sec, h.host.firstChild);
+    if (h.rec && h.rec.parentElement === h.host) h.host.insertBefore(sec, h.rec);else h.host.insertBefore(sec, h.host.firstChild);
     bindDailySection(sec);
   }
-
   function fillDaily(data, note) {
     var sec = document.getElementById('dailySection');
-    if (!sec) { ensureDailySkeleton(); sec = document.getElementById('dailySection'); }
+    if (!sec) {
+      ensureDailySkeleton();
+      sec = document.getElementById('dailySection');
+    }
     if (!sec) return;
     if (!data || !data.items || !data.items.length) {
       sec.innerHTML = dailyHeader(note || '暂时取不到，稍后自动重试');
       return;
     }
-    sec.innerHTML = dailyHeader(note || ('实测可播 · ' + String(data.updated || '').slice(5, 16))) +
-      '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + data.items.map(cardHTML).join('') + '</div>';
+    var head = note || '实测可播 · ' + String(data.updated || '').slice(5, 16);
+    sec.innerHTML = dailyHeader(head) + '<div class="grid grid-cols-3 md:grid-cols-6 gap-3">' + data.items.map(cardHTML).join('') + '</div>';
   }
-
   function shortStamp(u) {
     var s = String(u || '');
     var m = s.match(/\d{4}-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
-    return m ? (m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5]) : s.slice(5, 16);
+    return m ? m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] : s.slice(5, 16);
+  }
+  function isToday(data) {
+    if (!data) return false;
+    var d = String(data.date || '').slice(0, 10);
+    if (d === todayISO()) return true;
+    var u = String(data.updated || '').slice(0, 10);
+    return u === todayISO();
+  }
+  function readCache() {
+    try {
+      var c = JSON.parse(localStorage.getItem(K_DAILY) || 'null');
+      if (c && c.items && c.items.length) return c;
+    } catch (e) {}
+    return null;
+  }
+  function saveCache(data) {
+    try {
+      localStorage.setItem(K_DAILY, JSON.stringify(data));
+      localStorage.setItem(K_DAILY_DAY, String(data.date || todayISO()));
+    } catch (e) {}
+  }
+
+  /* ---- 现算：各源“最近 24 小时更新” ---- */
+  function liveSources() {
+    var out = [];
+    try {
+      var sel = JSON.parse(localStorage.getItem('selectedAPIs') || '[]');
+      var custom = JSON.parse(localStorage.getItem('customAPIs') || '[]');
+      var sites = typeof API_SITES !== 'undefined' && API_SITES ? API_SITES : {};
+      (sel || []).forEach(function (id) {
+        var sid = String(id);
+        if (sid.indexOf('custom_') === 0) {
+          var c = custom[parseInt(sid.slice(7), 10)];
+          if (c && c.url) out.push({
+            name: c.name || '源',
+            base: String(c.url).replace(/\/+$/, '')
+          });
+        } else if (sites[sid] && sites[sid].api) {
+          out.push({
+            name: sites[sid].name || sid,
+            base: String(sites[sid].api).replace(/\/+$/, '')
+          });
+        }
+      });
+    } catch (e) {}
+    return out;
+  }
+  function firstPlayUrl(raw) {
+    var groups = String(raw || '').split('$$$');
+    for (var g = 0; g < groups.length; g++) {
+      var eps = groups[g].split('#');
+      var first = '';
+      for (var i = 0; i < eps.length; i++) {
+        var parts = String(eps[i]).split('$');
+        var u = (parts.length > 1 ? parts[1] : parts[0] || '').trim();
+        if (!/^https?:\/\//i.test(u)) continue;
+        if (/\.m3u8(\?|$)/i.test(u)) return u;
+        if (!first) first = u;
+      }
+      if (first) return first;
+    }
+    return '';
+  }
+  function buildLiveDaily() {
+    var srcs = liveSources();
+    if (!srcs.length) return Promise.resolve(null);
+    var stamp = Date.now();
+    if (dailyLiveAt && stamp - dailyLiveAt < 60000) return Promise.resolve(null);
+    dailyLiveAt = stamp;
+    var jobs = srcs.map(function (s) {
+      return httpText(s.base + '/api.php/provide/vod/?ac=videolist&h=24&pg=1', 7000).then(function (txt) {
+        if (!txt) return [];
+        var j = null;
+        try {
+          j = JSON.parse(String(txt).replace(/^\uFEFF/, ''));
+        } catch (e) {
+          return [];
+        }
+        return (j && j.list || []).map(function (it) {
+          return {
+            title: it.vod_name || '',
+            source: s.name,
+            url: firstPlayUrl(it.vod_play_url),
+            pic: it.vod_pic || '',
+            time: it.vod_time || '',
+            remarks: it.vod_remarks || '',
+            type: [it.type_name, it.vod_class, it.vod_sub].filter(Boolean).join(' ')
+          };
+        }).filter(function (x) {
+          if (!x.title || !x.url) return false;
+          // 短剧/漫剧/综艺/体育 这类流水线内容不进首页（与 daily.mjs 规则一致）
+          return !/短剧|漫剧|体育|解说|综艺|预告|花絮/.test(x.type + ' ' + x.title);
+        });
+      }).catch(function () {
+        return [];
+      });
+    });
+    return Promise.all(jobs).then(function (all) {
+      var items = [];
+      var seen = {};
+      var per = {};
+      for (var i = 0; i < all.length; i++) {
+        for (var k = 0; k < all[i].length; k++) {
+          var it = all[i][k];
+          if (seen[it.title]) continue;
+          if ((per[it.source] || 0) >= 4) continue;
+          seen[it.title] = 1;
+          per[it.source] = (per[it.source] || 0) + 1;
+          items.push(it);
+        }
+      }
+      items.sort(function (a, b) {
+        return String(b.time).localeCompare(String(a.time));
+      });
+      items = items.slice(0, 12);
+      if (items.length < 4) return null;
+      return {
+        date: todayISO(),
+        updated: nowStamp(),
+        count: items.length,
+        items: items,
+        live: true
+      };
+    });
+  }
+  function scheduleRetry() {
+    if (dailyRetryCount >= 5) return;
+    dailyRetryCount++;
+    setTimeout(function () {
+      try {
+        if (document.visibilityState === 'hidden') return;
+        renderDaily(true);
+      } catch (e) {}
+    }, 90000);
   }
   function renderDaily(force) {
     ensureDailySkeleton();
-    var cached = null;
-    try { cached = JSON.parse(localStorage.getItem(K_DAILY) || 'null'); } catch (e) {}
-    var sameDay = localStorage.getItem(K_DAILY_DAY) === todayKey();
-    if (cached && cached.items && cached.items.length) {
+    var cached = readCache();
+    if (cached) {
       dailyData = cached;
-      fillDaily(cached, sameDay ? '' : '缓存 · 更新中');
+      fillDaily(cached, isToday(cached) ? '' : '缓存 ' + shortStamp(cached.updated) + ' · 正在刷新');
     }
-    if (!force && sameDay && cached && cached.items && cached.items.length) return Promise.resolve(cached);
+    if (!force && dailyData && isToday(dailyData) && Date.now() - (dailyData.__at || 0) < 10 * 60 * 1000) {
+      return Promise.resolve(dailyData);
+    }
     if (dailyFetching) return dailyFetching;
-    dailyFetching = getJSON('daily.json', 6000).then(function (data) {
+    dailyFetching = getJSON('daily.json', 6000, {
+      mirrors: DAILY_MIRRORS,
+      newest: true
+    }).then(function (data) {
       if (data && data.items && data.items.length) {
-        dailyData = data;
-        localStorage.setItem(K_DAILY, JSON.stringify(data));
-        localStorage.setItem(K_DAILY_DAY, todayKey());
-        fillDaily(data, '');
-        return data;
+        // 远端不比手里的新就不要（防止镜像回旧）
+        var older = dailyData && String(data.updated || '') < String(dailyData.updated || '');
+        if (!older) {
+          data.__at = Date.now();
+          dailyData = data;
+          saveCache(data);
+          fillDaily(data, isToday(data) ? '' : '数据 ' + shortStamp(data.updated) + ' · 正在刷新');
+          if (!isToday(data)) return refreshLive();
+          return data;
+        }
       }
-      if (!dailyData) fillDaily(null, '暂时取不到，稍后自动重试');
-      else fillDaily(dailyData, '更新失败 · 数据 ' + shortStamp(dailyData.updated));
-      return dailyData;
+      return refreshLive();
     }).catch(function (e) {
       log('daily fail', e && e.message);
-      if (!dailyData) fillDaily(null, '暂时取不到，稍后自动重试');
-      else fillDaily(dailyData, '更新失败 · 数据 ' + shortStamp(dailyData.updated));
-      return dailyData;
-    }).then(function (d) { dailyFetching = null; return d; });
+      return refreshLive();
+    }).then(function (d) {
+      dailyFetching = null;
+      if (!d || !d.items || !d.items.length) {
+        if (dailyData) fillDaily(dailyData, '更新失败 · 数据 ' + shortStamp(dailyData.updated));else fillDaily(null, '暂时取不到，稍后自动重试');
+        scheduleRetry();
+      } else if (!isToday(d)) {
+        scheduleRetry();
+      }
+      return d;
+    });
     return dailyFetching;
+  }
+
+  /** 远端不是今天的（或挂了）→ 用各源 h=24 现算一份今天的 */
+  function refreshLive() {
+    return buildLiveDaily().then(function (live) {
+      if (live && live.items.length) {
+        var cur = dailyData;
+        if (cur && String(cur.updated || '') > String(live.updated || '')) return cur;
+        live.__at = Date.now();
+        dailyData = live;
+        saveCache(live);
+        fillDaily(live, '实时 · ' + String(live.updated).slice(5, 16));
+        return live;
+      }
+      return dailyData;
+    }).catch(function () {
+      return dailyData;
+    });
   }
 
   /* ---------- boot ---------- */
@@ -329,7 +674,7 @@
 
   function boot() {
     // 今日新片先画（骨架/缓存），不要等源同步；源同步并行，版本变了再重载
-    renderDaily();
+    renderDaily(true);
     startCoverFixer();
     ensureDoubanHome();
     syncSources().then(function (changed) {

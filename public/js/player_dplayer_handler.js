@@ -6,8 +6,79 @@
 // Assumes showError, showPositionRestoreHint, setupProgressBarPreciseClicks, saveToHistory, 
 // startProgressSaveInterval, setupLongPressSpeedControl, playNextEpisode are global or imported.
 
-function initPlayer(videoUrl, sourceCode) {
+/* ===== 分享页 → 真 m3u8（采集站把带 sign 的地址藏在 /share/、/play/ 网页里） ===== */
+function lvInvoke() {
+    try { if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) return window.__TAURI_INTERNALS__.invoke; } catch (e) {}
+    try { if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) return window.__TAURI__.core.invoke; } catch (e) {}
+    return null;
+}
+function lvHttpText(url, ms) {
+    ms = ms || 6000;
+    var inv = lvInvoke();
+    if (inv) {
+        return inv('make_http_request', { options: { url: url, method: 'GET', timeout_secs: Math.max(3, Math.round(ms / 1000)) } })
+            .then(function (r) { return (r && r.status < 400 && typeof r.body === 'string') ? r.body : ''; })
+            .catch(function () { return ''; });
+    }
+    var ctl = new AbortController();
+    var t = setTimeout(function () { ctl.abort(); }, ms);
+    return fetch(url, { signal: ctl.signal, cache: 'no-store' }).then(function (r) {
+        clearTimeout(t);
+        return r.ok ? r.text() : '';
+    }).catch(function () { clearTimeout(t); return ''; });
+}
+function lvExtractM3u8(html, pageUrl) {
+    var txt = String(html || '').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+    var cands = [], m;
+    var re1 = /(?:url|main|src|source|file|play_url|video|m3u8)\s*[:=]\s*["']([^"']{5,600}?\.m3u8[^"']*)["']/gi;
+    while ((m = re1.exec(txt))) cands.push(m[1]);
+    if (!cands.length) {
+        var re2 = /(?:https?:)?\/\/[^"'\s<>\\]+?\.m3u8[^"'\s<>\\]*/gi;
+        while ((m = re2.exec(txt))) cands.push(m[0]);
+    }
+    for (var i = 0; i < cands.length; i++) {
+        var u = String(cands[i]).trim();
+        if (!u || /^data:/i.test(u)) continue;
+        if (u.indexOf('//') === 0) u = 'https:' + u;
+        try { u = new URL(u, pageUrl).href; } catch (e) {}
+        if (/\.m3u8(\?|$)/i.test(u)) return u;
+    }
+    return '';
+}
+var __lvResCache = {};
+function lvResolveMedia(url) {
+    url = String(url || '');
+    if (!url) return Promise.resolve('');
+    if (/\.m3u8(\?|$)/i.test(url)) return Promise.resolve(url);
+    var hit = __lvResCache[url];
+    if (hit && Date.now() - hit.at < 5 * 60 * 1000) return Promise.resolve(hit.u);
+    return lvHttpText(url, 6000).then(function (txt) {
+        if (!txt) return url;
+        if (/^\s*#EXTM3U/i.test(txt)) return url;
+        var real = lvExtractM3u8(txt, url);
+        if (!real && /\/play\/[^\/?#]+\/?$/i.test(url)) {
+            real = url.replace(/[?#].*$/, '').replace(/\/+$/, '') + '/index.m3u8';
+        }
+        if (real) { __lvResCache[url] = { at: Date.now(), u: real }; return real; }
+        return url;
+    }).catch(function () { return url; });
+}
+
+function initPlayer(videoUrl, sourceCode, lvResolved) {
     if (!videoUrl) return;
+    if (!lvResolved && !/\.m3u8(\?|$)/i.test(videoUrl)) {
+        const loadingBox = document.getElementById('loading');
+        if (loadingBox) {
+            loadingBox.style.display = 'flex';
+            loadingBox.innerHTML = '<div class="loading-spinner"></div>';
+        }
+        lvResolveMedia(videoUrl).then(function (real) {
+            initPlayer(real || videoUrl, sourceCode, true);
+        }).catch(function () {
+            initPlayer(videoUrl, sourceCode, true);
+        });
+        return;
+    }
 
     let dplayerErrorTimeout = null;
     let hlsPlaybackStarted = false; 
@@ -24,7 +95,7 @@ function initPlayer(videoUrl, sourceCode) {
 
     const hlsConfig = {
         debug: false,
-        loader: adFilteringEnabled ? CustomHlsJsLoader : Hls.DefaultConfig.loader,
+        loader: adFilteringEnabled ? CustomHlsJsLoader : LvHlsLoader,
         enableWorker: true, lowLatencyMode: false, backBufferLength: 90,
         maxBufferLength: 20, maxMaxBufferLength: 40, maxBufferSize: 24 * 1000 * 1000,
         maxBufferHole: 0.5, fragLoadingMaxRetry: 6, fragLoadingMaxRetryTimeout: 64000,
@@ -434,6 +505,36 @@ function initPlayer(videoUrl, sourceCode) {
     }, 10000);
 }
 
+/* 采集站媒体列表尾部会再贴「签名 + 重复两集 + 第二个 ENDLIST」，
+   hls.js 1.6 直接判 levelParsingError（HTTP 200），整条源作废 */
+function lvFixPlaylistEndlist(text) {
+    if (!text || typeof text !== 'string') return text;
+    const first = text.indexOf('#EXT-X-ENDLIST');
+    if (first < 0) return text;
+    const second = text.indexOf('#EXT-X-ENDLIST', first + 1);
+    if (second < 0) return text;
+    return text.slice(0, first) + '#EXT-X-ENDLIST\n';
+}
+class LvHlsLoader extends Hls.DefaultConfig.loader {
+    constructor(config) {
+        super(config);
+        const load = this.load.bind(this);
+        this.load = function(context, cfg, callbacks) {
+            if (context && (context.type === 'manifest' || context.type === 'level')) {
+                const onSuccess = callbacks.onSuccess;
+                callbacks.onSuccess = function(response, stats, ctx, xhr) {
+                    try {
+                        if (response && typeof response.data === 'string') {
+                            response.data = lvFixPlaylistEndlist(response.data);
+                        }
+                    } catch (e) {}
+                    return onSuccess(response, stats, ctx, xhr);
+                };
+            }
+            return load(context, cfg, callbacks);
+        };
+    }
+}
 class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
     constructor(config) {
         super(config);
@@ -443,7 +544,7 @@ class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
                 const onSuccess = callbacks.onSuccess;
                 callbacks.onSuccess = function(response, stats, context) {
                     if (response.data && typeof response.data === 'string') {
-                        response.data = filterAdsFromM3U8(response.data, true);
+                        response.data = lvFixPlaylistEndlist(filterAdsFromM3U8(response.data, true));
                     }
                     return onSuccess(response, stats, context);
                 };
