@@ -121,10 +121,12 @@ if (picked.length < 3) {
   process.exit(1);
 }
 
+// 统一用北京时间：cron 在 UTC 23:00 跑，用 UTC 会把日期算成前一天
 const now = new Date();
+const bj = new Date(now.getTime() + 8 * 3600 * 1000);
 const out = {
-  date: now.toISOString().slice(0, 10),
-  updated: now.toISOString().replace('T', ' ').slice(0, 16) + ' UTC',
+  date: bj.toISOString().slice(0, 10),
+  updated: bj.toISOString().replace('T', ' ').slice(0, 16) + ' +08',
   count: picked.length,
   items: picked
 };
