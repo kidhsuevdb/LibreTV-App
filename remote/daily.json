@@ -1,8 +1,16 @@
 {
   "date": "2026-12-06",
-  "updated": "2026-12-06 11:44 UTC",
-  "count": 12,
+  "updated": "2026-12-06 11:46 UTC",
+  "count": 11,
   "items": [
+    {
+      "title": "此刻的生活",
+      "source": "360资源",
+      "url": "https://vod1.maowushi.com/20261203/Jfj0hn11/index.m3u8",
+      "pic": "https://www.imgzy360.com:7788/upload/vod/20261203-1/8a0d361d8fdcb0f54d5d3ad5150e1512.jpg",
+      "time": "2026-12-06 18:20",
+      "remarks": "更新至09集"
+    },
     {
       "title": "兄妹2026",
       "source": "360资源",
@@ -28,68 +36,20 @@
       "remarks": "更新至18集"
     },
     {
-      "title": "岁岁沉香",
-      "source": "360资源",
-      "url": "https://vod1.maowushi.com/20261122/GgmRqr33/index.m3u8",
-      "pic": "https://www.imgzy360.com:7788/upload/vod/20261122-1/9668cd4895db2286d9a8c212bc7aa9ac.webp",
-      "time": "2026-12-06 17:22",
-      "remarks": "更新至07集"
-    },
-    {
       "title": "魔法秘境",
-      "source": "非凡资源",
-      "url": "https://vod.ffzy-plays50.com/20261206/76638_24beb907/index.m3u8",
-      "pic": "https://pic.feifeixiang.com/upload/vod/20261206-1/37a40a887c4ef0c4a99456318e38d159.jpg",
-      "time": "2026-12-06 19:16",
-      "remarks": "TC中字"
-    },
-    {
-      "title": "青之箱第二季",
-      "source": "非凡资源",
-      "url": "https://vip.ffzy-plays.com/20261004/59072_72c88840/index.m3u8",
-      "pic": "https://pic.feifeixiang.com/upload/vod/20261004-1/b11a870dcb40e5c2bf119fada1f909ef.jpg",
-      "time": "2026-12-06 19:05",
-      "remarks": "更新至第09集"
-    },
-    {
-      "title": "仙逆",
-      "source": "非凡资源",
-      "url": "https://vip.ffzy-plays.com/20230925/17084_a75c0511/index.m3u8",
-      "pic": "https://pic.feifeixiang.com/upload/vod/20230925-1/8cf0e04a2995d98b194274a3d1c63838.jpg",
-      "time": "2026-12-06 19:04",
-      "remarks": "更新至第170集"
-    },
-    {
-      "title": "暴力之夜2",
-      "source": "非凡资源",
-      "url": "https://vip.ffzy-play9.com/20261206/54267_8cca6e1f/index.m3u8",
-      "pic": "https://pic.feifeixiang.com/upload/vod/20261206-1/0c74ae8896ba8ac969a42967f053591a.jpg",
-      "time": "2026-12-06 18:23",
-      "remarks": "TC中字"
+      "source": "红牛资源",
+      "url": "https://hn.bfvvs.com/play/dwpnJ6ge/index.m3u8",
+      "pic": "https://hongniuzyimage.com/cover/fb05d598952b66c3022090c08cffcb7e.jpg",
+      "time": "2026-12-06 19:20",
+      "remarks": "抢先版"
     },
     {
       "title": "多喜一家人",
-      "source": "量子资源",
-      "url": "https://v.lzcdn27.com/20261116/22130_ce820de5/index.m3u8",
-      "pic": "https://p.lzp261118.com/upload/vod/20261116-1/4399add7d0b2c0a76ad06652cfe1fa0a.webp",
-      "time": "2026-12-06 18:59",
-      "remarks": "更新至第28集"
-    },
-    {
-      "title": "此刻的生活",
-      "source": "量子资源",
-      "url": "https://v.lzcdn27.com/20261203/23185_ea0423b7/index.m3u8",
-      "pic": "https://p.lzp261118.com/upload/vod/20261203-1/4ea755e790fd904ad6611a58e1fe5b5b.webp",
-      "time": "2026-12-06 18:59",
-      "remarks": "更新至第10集"
-    },
-    {
-      "title": "拜托了偶像公主",
-      "source": "量子资源",
-      "url": "https://v.lzcdn27.com/20260405/8225_cc995776/index.m3u8",
-      "pic": "https://p.lzp261118.com/upload/vod/20260405-1/d7d1563e4d14c9f2d65a51aacdcbfaf1.webp",
-      "time": "2026-12-06 18:18",
-      "remarks": "更新至第36集"
+      "source": "红牛资源",
+      "url": "https://hn.bfvvs.com/play/bmZ7ExOd/index.m3u8",
+      "pic": "https://hongniuzyimage.com/cover/e710549329cbc30d8cfa23cdd4b97f2f.jpg",
+      "time": "2026-12-06 19:20",
+      "remarks": "第28集"
     },
     {
       "title": "神烦警探第二季",
@@ -98,6 +58,38 @@
       "pic": "https://hongniuzyimage.com/cover/8b9fa5268043ca928d80a042cb1b5339.jpg",
       "time": "2026-12-06 19:16",
       "remarks": "第23集完结"
+    },
+    {
+      "title": "仙逆",
+      "source": "红牛资源",
+      "url": "https://hn.bfvvs.com/play/nelN9ggb/index.m3u8",
+      "pic": "https://hongniuzyimage.com/cover/896b690b9566f53a875e03a3a324c091.jpg",
+      "time": "2026-12-06 19:16",
+      "remarks": "第170集"
+    },
+    {
+      "title": "家乡美食大赛",
+      "source": "非凡资源",
+      "url": "https://vod.ffzy-bofang.com/20260802/1513_2b3bf3ee/index.m3u8",
+      "pic": "https://pic.feifeixiang.com/upload/vod/20260802-1/924c18b3ebfa9043a00fc4ae569ef66e.jpg",
+      "time": "2026-12-06 13:06",
+      "remarks": "更新至第20261206期"
+    },
+    {
+      "title": "哈哈哈哈哈特别篇",
+      "source": "非凡资源",
+      "url": "https://vod.ffzy-bofang.com/20261206/5521_8a94ecfa/index.m3u8",
+      "pic": "https://pic.feifeixiang.com/upload/vod/20261206-1/72c4f80bae7e57ab3b2301483beeaa67.jpg",
+      "time": "2026-12-06 12:54",
+      "remarks": "更新至第20261206期"
+    },
+    {
+      "title": "现在就出发第四季",
+      "source": "非凡资源",
+      "url": "https://vod.ffzy-bofang.com/20261010/3816_c911241d/index.m3u8",
+      "pic": "https://pic.feifeixiang.com/upload/vod/20261010-1/a88258a526486210a155a1d08f4ccb1a.jpg",
+      "time": "2026-12-06 12:52",
+      "remarks": "更新至第20261206期"
     }
   ]
 }
