@@ -1,0 +1,31 @@
+/* ============================================================
+ * 老内核兼容补丁（目标：Android TV 的 Chromium 74）
+ * Chromium 87 之前不支持 inset 简写、:where() 选择器，
+ * 会让 Tailwind 的部分基础样式整体失效，这里用等价长写法补回来。
+ * 只在元素自身没有 Tailwind 背景类时生效（class 优先级更高）。
+ * ============================================================ */
+
+/* 1) preflight 的 button/input 重置用了 :where()，74 上整条被丢弃，
+      按钮会露出浏览器默认底色（#EFEFEF），底部导航因此发白 */
+button,
+input[type="button"],
+input[type="reset"],
+input[type="submit"] {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* 2) inset 简写：Chrome 87+ 才支持，这里补四边 */
+.inset-0 {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+/* 3) inset-inline-* 同理 */
+.start-1 { inset-inline-start: 0.25rem; left: 0.25rem; }
+.end-1 { inset-inline-end: 0.25rem; right: 0.25rem; }
+
+/* 4) 底部导航是 fixed 定位（72px 高），正文底部多留一点，最后一行卡片不被压住 */
+main.flex-grow { padding-bottom: 88px !important; }
