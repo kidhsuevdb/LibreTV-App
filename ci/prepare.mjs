@@ -1,6 +1,7 @@
-// 按变体准备前端：电视用静态样式 + 焦点层，手机保持原样。
+// 按变体准备前端：电视用静态样式 + 焦点层 + Chrome 74 降级，手机保持原样。
 // 用法：node ci/prepare.mjs <phone|tv>
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 const variant = process.argv[2];
 if (!['phone', 'tv'].includes(variant)) {
@@ -43,6 +44,26 @@ for (const [file, scripts] of Object.entries(TV_SCRIPTS)) {
   fs.writeFileSync(file, s);
   console.log(`✓ ${file} 已切换为静态样式 + TV 脚本`);
 }
+
+// Chromium 74：可选链/空值合并会让整个文件解析失败，必须降级后再打包
+const bin = 'node_modules/.bin/babel';
+if (!fs.existsSync(bin)) {
+  console.error('✗ 找不到 node_modules/.bin/babel，先 npm install');
+  process.exit(1);
+}
+execFileSync(bin, ['public/js', '--out-dir', 'public/js'], { stdio: 'inherit' });
+
+const bad = [];
+for (const f of fs.readdirSync('public/js')) {
+  if (!f.endsWith('.js')) continue;
+  const s = fs.readFileSync('public/js/' + f, 'utf8');
+  if (/\?\./.test(s) || /\?\?/.test(s)) bad.push(f);
+}
+if (bad.length) {
+  console.error('✗ 降级后仍有 Chrome 74 不支持的语法: ' + bad.join(', '));
+  process.exit(1);
+}
+console.log(`✓ 已按 Chrome 74 降级并校验 ${fs.readdirSync('public/js').filter(f => f.endsWith('.js')).length} 个文件`);
 
 // 电视播放页的两个文件与手机实现不同，按变体覆盖（临时差异，3.1 收敛）
 for (const f of ['player_dplayer_handler.js', 'player_extras.js']) {

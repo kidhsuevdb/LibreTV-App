@@ -19,6 +19,9 @@
   "author": "bestZwei",
   "license": "MIT",
   "devDependencies": {
+    "@babel/cli": "^7.24.0",
+    "@babel/core": "^7.24.0",
+    "@babel/preset-env": "^7.24.0",
     "@tauri-apps/cli": "2.5.0",
     "autoprefixer": "^10.4.21",
     "postcss": "^8.5.3",
