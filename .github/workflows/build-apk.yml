@@ -83,6 +83,9 @@ jobs:
       - name: Prepare frontend (${{ matrix.variant }})
         run: node ci/prepare.mjs ${{ matrix.variant }}
 
+      - name: Variant guard
+        run: node ci/guard.mjs ${{ matrix.variant }}
+
       - name: Apply custom Android sources
         run: node ci/apply-android.mjs ${{ matrix.variant }}
 

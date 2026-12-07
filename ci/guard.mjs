@@ -1,0 +1,40 @@
+// 变体守卫：确认 prepare 之后，前端确实是对应平台的形态。
+// 用法：node ci/guard.mjs <phone|tv>
+import fs from 'node:fs';
+
+const variant = process.argv[2];
+if (!['phone', 'tv'].includes(variant)) {
+  console.error('✗ 用法: node ci/guard.mjs <phone|tv>');
+  process.exit(1);
+}
+
+const read = (f) => fs.readFileSync(f, 'utf8');
+const fail = (msg) => {
+  console.error('✗ ' + msg);
+  process.exit(1);
+};
+
+const index = read('public/index.html');
+const player = read('public/player.html');
+
+if (variant === 'phone') {
+  if (!index.includes('libs/tailwindcss.min.js')) fail('手机首页丢了 tailwind 运行时');
+  for (const f of ['index', 'player']) {
+    if (read(`public/${f}.html`).includes('tv_nav.js')) fail(`手机 ${f}.html 不应加载 tv_nav.js`);
+    if (read(`public/${f}.html`).includes('tv-compat.css')) fail(`手机 ${f}.html 不应加载 tv-compat.css`);
+  }
+} else {
+  for (const [name, html] of [['index', index], ['player', player]]) {
+    if (!html.includes('css/tw.css')) fail(`电视 ${name}.html 缺少静态样式`);
+    if (!html.includes('js/tv_nav.js')) fail(`电视 ${name}.html 缺少焦点层`);
+    if (html.includes('libs/tailwindcss.min.js')) fail(`电视 ${name}.html 仍在用 tailwind 运行时`);
+  }
+  if (!player.includes('js/player_failover.js')) fail('电视播放页缺少换源面板');
+  const overlay = fs.readdirSync('platform/tv').filter((f) => f.endsWith('.js')).sort();
+  const expected = ['player_dplayer_handler.js', 'player_extras.js'];
+  if (JSON.stringify(overlay) !== JSON.stringify(expected)) {
+    fail(`platform/tv 覆盖清单变了：${overlay.join(',')}；改这里必须同步台账`);
+  }
+}
+
+console.log(`✓ 变体守卫通过：${variant}`);
