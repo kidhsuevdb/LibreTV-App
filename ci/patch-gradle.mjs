@@ -2,6 +2,11 @@
 import fs from 'node:fs';
 
 const KEY = 'ci/livetv.keystore';
+const PASS = process.env.ANDROID_KEYSTORE_PASSWORD;
+if (!PASS) {
+  console.error('✗ 缺少 ANDROID_KEYSTORE_PASSWORD（GitHub Secret 注入）');
+  process.exit(1);
+}
 const APP_DIR = 'src-tauri/gen/android/app';
 const GRADLE = `${APP_DIR}/build.gradle.kts`;
 
@@ -20,9 +25,9 @@ if (s.includes('livetv.keystore')) {
 const block = `    signingConfigs {
         getByName("debug") {
             storeFile = file("livetv.keystore")
-            storePassword = "android123"
+            storePassword = "${PASS}"
             keyAlias = "livetv"
-            keyPassword = "android123"
+            keyPassword = "${PASS}"
         }
     }
 `;

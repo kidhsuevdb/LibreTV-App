@@ -89,17 +89,21 @@ jobs:
       - name: Apply custom Android sources
         run: node ci/apply-android.mjs ${{ matrix.variant }}
 
-      - name: Ensure signing key
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          if [ ! -f ci/livetv.keystore ]; then
-            keytool -genkeypair -noprompt -keystore ci/livetv.keystore -storetype PKCS12 \
-              -keyalg RSA -keysize 2048 -validity 10000 -alias livetv \
-              -storepass android123 -keypass android123 \
-              -dname "CN=LibreTV, OU=Custom, O=LibreTV, L=CN, S=CN, C=CN"
-            git add ci/livetv.keystore
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "✗ 缺少 ANDROID_KEYSTORE_B64"
+            exit 1
           fi
+          mkdir -p ci
+          printf '%s' "$KEYSTORE_B64" | base64 -d > ci/livetv.keystore
+          ls -l ci/livetv.keystore
 
       - name: Apply signing config
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: node ci/patch-gradle.mjs
 
       - name: Build debug APK
@@ -123,6 +127,11 @@ jobs:
           grep -q "package: name='$PKG'" badging.txt || { echo "✗ 包名不是 $PKG"; exit 1; }
           grep -q "$ABI" badging.txt || { echo "✗ 缺少 $ABI"; exit 1; }
           echo "✓ $PKG / $ABI"
+
+      - name: Verify signer
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$APKSIGNER" verify --print-certs out/*.apk | grep -E "Signer #1 certificate (DN|SHA-256)" | head -2
 
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
