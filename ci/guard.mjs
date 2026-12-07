@@ -19,6 +19,9 @@ const player = read('public/player.html');
 
 if (variant === 'phone') {
   if (!index.includes('libs/tailwindcss.min.js')) fail('手机首页丢了 tailwind 运行时');
+  for (const f of ['public/js/tv_nav.js', 'public/js/play_sources.js', 'public/js/player_failover.js', 'public/css/tw.css']) {
+    if (fs.existsSync(f)) fail(`手机包不应包含 ${f}`);
+  }
   for (const f of ['index', 'player']) {
     if (read(`public/${f}.html`).includes('tv_nav.js')) fail(`手机 ${f}.html 不应加载 tv_nav.js`);
     if (read(`public/${f}.html`).includes('tv-compat.css')) fail(`手机 ${f}.html 不应加载 tv-compat.css`);

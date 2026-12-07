@@ -9,7 +9,16 @@ if (!['phone', 'tv'].includes(variant)) {
   process.exit(1);
 }
 if (variant === 'phone') {
-  console.log('✓ 手机变体：前端保持原样');
+  for (const f of [
+    'public/js/tv_nav.js',
+    'public/js/play_sources.js',
+    'public/js/player_failover.js',
+    'public/css/tw.css',
+    'public/css/tv-compat.css'
+  ]) {
+    if (fs.existsSync(f)) fs.unlinkSync(f);
+  }
+  console.log('✓ 手机变体：保持原样，已剔除 TV 专属资源');
   process.exit(0);
 }
 
