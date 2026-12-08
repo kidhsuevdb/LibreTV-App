@@ -1,16 +1,21 @@
 /* ============================================================
- * LibreTV TV 2.1.0 · 多源探测与自动选源
- * - 只做“查 + 测”：搜索各源 → 解析全部线路 → 探针 m3u8 与首片
- * - 结果缓存 10 分钟；源健康度记本地，连续失败自动降权
+ * LibreTV 3.1 · 多源探测（测速版）
+ * - 每个源测两件事：首开耗时（m3u8 + 首字节）与实测速度（拉 512KB 首片）
+ * - 结果缓存 10 分钟；源健康度记本地，连续 3 次失败降权 6 小时
  * - 不直接改播放器，供 player_failover.js / 换源面板调用
  * ============================================================ */
 (function () {
   'use strict';
 
   if (window.LVPlay) return;
-  var CACHE_PREFIX = 'lvplay:v2:';
+  var CACHE_PREFIX = 'lvplay:v3:';
   var HEALTH_KEY = 'lvSrcHealth';
   var CACHE_TTL = 10 * 60 * 1000;
+  var FAIL_DEMOTE = 3;              // 连续失败几次降权
+  var DEMOTE_MS = 6 * 3600 * 1000;  // 降权时长
+  var SPEED_BYTES = 512 * 1024;     // 测速取样大小
+  var SEG_TIMEOUT = 9000;
+
   function log() {
     try {
       console.log.apply(console, ['[lvplay]'].concat([].slice.call(arguments)));
@@ -27,6 +32,11 @@
   }
 
   /* ---------------- HTTP ---------------- */
+  /**
+   * http(url, {ms, headers, maxBytes, discardBody}) →
+   *   {status, body, headers, ms, bytes, ttfb, elapsed}
+   * maxBytes 会在读满后断开；discardBody 只回计数，避免二进制过桥。
+   */
   function http(url, opts) {
     opts = opts || {};
     var ms = opts.ms || 6000;
@@ -34,51 +44,78 @@
     var inv = invokeFn();
     var headers = opts.headers || {};
     if (inv) {
-      return inv('make_http_request', {
-        options: {
-          url: url,
-          method: 'GET',
-          headers: headers,
-          timeout_secs: Math.max(3, Math.round(ms / 1000))
-        }
-      }).then(function (r) {
-        var status = r && typeof r.status === 'number' ? r.status : 0;
+      var payload = {
+        url: url,
+        method: 'GET',
+        headers: headers,
+        timeout_secs: Math.max(3, Math.round(ms / 1000))
+      };
+      if (opts.maxBytes) payload.max_bytes = opts.maxBytes;
+      if (opts.discardBody) payload.discard_body = true;
+      return inv('make_http_request', { options: payload }).then(function (r) {
         return {
-          status: status,
+          status: r && typeof r.status === 'number' ? r.status : 0,
           body: r && typeof r.body === 'string' ? r.body : '',
-          ms: Date.now() - t0
+          headers: (r && r.headers) || {},
+          ms: Date.now() - t0,
+          bytes: (r && r.bytes_read) || 0,
+          ttfb: (r && r.ttfb_ms) || 0,
+          elapsed: (r && r.elapsed_ms) || (Date.now() - t0)
         };
       }).catch(function () {
-        return fetchHttp(url, headers, ms, t0);
+        return fetchHttp(url, headers, ms, t0, opts.maxBytes, !!opts.discardBody);
       });
     }
-    return fetchHttp(url, headers, ms, t0);
+    return fetchHttp(url, headers, ms, t0, opts.maxBytes, !!opts.discardBody);
   }
-  function fetchHttp(url, headers, ms, t0) {
+
+  function fetchHttp(url, headers, ms, t0, maxBytes, discard) {
     var ctl = new AbortController();
-    var timer = setTimeout(function () {
-      ctl.abort();
-    }, ms);
-    return fetch(url, {
-      headers: headers,
-      signal: ctl.signal,
-      cache: 'no-store'
-    }).then(function (r) {
-      clearTimeout(timer);
-      return r.text().then(function (txt) {
-        return {
-          status: r.status,
-          body: txt,
-          ms: Date.now() - t0
-        };
-      });
+    var timer = setTimeout(function () { ctl.abort(); }, ms);
+    function done(res) { clearTimeout(timer); return res; }
+    if (!maxBytes && !discard) {
+      return fetch(url, { headers: headers, signal: ctl.signal, cache: 'no-store' })
+        .then(function (r) {
+          return r.text().then(function (txt) {
+            var h = {};
+            try { r.headers.forEach(function (v, k) { h[k] = v; }); } catch (e) {}
+            return done({ status: r.status, body: txt, headers: h, ms: Date.now() - t0, bytes: txt.length, ttfb: 0, elapsed: Date.now() - t0 });
+          });
+        })
+        .catch(function () { return done({ status: 0, body: '', headers: {}, ms: Date.now() - t0, bytes: 0, ttfb: 0, elapsed: Date.now() - t0 }); });
+    }
+    return fetch(url, { headers: headers, signal: ctl.signal, cache: 'no-store' }).then(function (r) {
+      var h = {};
+      try { r.headers.forEach(function (v, k) { h[k] = v; }); } catch (e) {}
+      if (!r.body || !r.body.getReader) {
+        return r.text().then(function (txt) {
+          return done({ status: r.status, body: txt, headers: h, ms: Date.now() - t0, bytes: txt.length, ttfb: 0, elapsed: Date.now() - t0 });
+        });
+      }
+      var reader = r.body.getReader();
+      var bytes = 0, ttfb = 0, body = '';
+      var limit = maxBytes || SPEED_BYTES;
+      function pump() {
+        return reader.read().then(function (res) {
+          if (res.done) return done({ status: r.status, body: body, headers: h, ms: Date.now() - t0, bytes: bytes, ttfb: ttfb, elapsed: Date.now() - t0 });
+          var chunk = res.value;
+          if (!ttfb && chunk && chunk.length) ttfb = Date.now() - t0;
+          if (chunk) {
+            bytes += chunk.length;
+            if (!discard && body.length < 8192 && chunk.length) {
+              try { body += new TextDecoder().decode(chunk.slice(0, 8192)); } catch (e) {}
+            }
+          }
+          if (bytes >= limit) {
+            try { reader.cancel(); } catch (e) {}
+            return done({ status: r.status, body: body, headers: h, ms: Date.now() - t0, bytes: bytes, ttfb: ttfb, elapsed: Date.now() - t0 });
+          }
+          return pump();
+        });
+      }
+      return pump();
     }).catch(function () {
-      clearTimeout(timer);
-      return {
-        status: 0,
-        body: '',
-        ms: Date.now() - t0
-      };
+      return done({ status: 0, body: '', headers: {}, ms: Date.now() - t0, bytes: 0, ttfb: 0, elapsed: Date.now() - t0 });
     });
   }
 
@@ -93,17 +130,9 @@
         var sid = String(id);
         if (sid.indexOf('custom_') === 0) {
           var c = custom[parseInt(sid.slice(7), 10)];
-          if (c && c.url) out.push({
-            id: sid,
-            name: c.name || '自定义源',
-            base: c.url
-          });
+          if (c && c.url) out.push({ id: sid, name: c.name || '自定义源', base: c.url });
         } else if (sites[sid] && sites[sid].api) {
-          out.push({
-            id: sid,
-            name: sites[sid].name || sid,
-            base: sites[sid].api
-          });
+          out.push({ id: sid, name: sites[sid].name || sid, base: sites[sid].api });
         }
       });
     } catch (e) {}
@@ -128,11 +157,7 @@
         if (ii === 0 && parts.length > 1 && parts[0]) label = String(parts[0]).replace(/^第|集$/g, '') || label;
         eps.push(u);
       });
-      if (eps.length) groups.push({
-        i: gi,
-        name: label,
-        eps: eps
-      });
+      if (eps.length) groups.push({ i: gi, name: label, eps: eps });
     });
     return groups;
   }
@@ -144,19 +169,13 @@
         return /\.m3u8(\?|$)/i.test(u);
       });
       var score = m3u8.length * 1000 + g.eps.length;
-      if (!best || score > best.score) best = {
-        g: g,
-        score: score,
-        m3u8: m3u8.length
-      };
+      if (!best || score > best.score) best = { g: g, score: score, m3u8: m3u8.length };
     });
     return best ? best.g : null;
   }
 
   /* ============================================================
    * 分享页/播放页 → 真实 m3u8
-   * 采集站现在普遍只给 /share/<id> 或 /play/<id> 的网页，
-   * 里面用 JS 拼出带 sign 的 m3u8。直接塞给 hls.js 只会拿到 HTML。
    * ============================================================ */
   var RESOLVE_TTL = 5 * 60 * 1000;
   function resolveCacheGet(u) {
@@ -168,13 +187,9 @@
   }
   function resolveCacheSet(u, real) {
     try {
-      sessionStorage.setItem('lvres:' + u, JSON.stringify({
-        at: Date.now(),
-        u: real
-      }));
+      sessionStorage.setItem('lvres:' + u, JSON.stringify({ at: Date.now(), u: real }));
     } catch (e) {}
   }
-  /** 从网页源码里找出 m3u8：优先赋值语句，其次裸链接；支持 \\/ 转义与相对路径 */
   function extractM3u8(html, pageUrl) {
     var txt = String(html || '').replace(/\\\//g, '/').replace(/&amp;/g, '&');
     var cands = [];
@@ -194,16 +209,13 @@
     }
     return '';
   }
-  /** 任何播放地址 → 真正可播的 m3u8；已经是 m3u8 就原样返回 */
   function resolveMedia(url) {
     url = String(url || '');
     if (!url) return Promise.resolve('');
     if (/\.m3u8(\?|$)/i.test(url)) return Promise.resolve(url);
     var hit = resolveCacheGet(url);
     if (hit) return Promise.resolve(hit);
-    return http(url, {
-      ms: 6000
-    }).then(function (r) {
+    return http(url, { ms: 6000 }).then(function (r) {
       if (!r || r.status >= 400 || !r.body) return url;
       if (/^\s*#EXTM3U/i.test(r.body)) return url;
       var real = extractM3u8(r.body, url);
@@ -217,136 +229,93 @@
       }
       log('分享页解析失败', url.slice(0, 80));
       return url;
-    }).catch(function () {
-      return url;
-    });
+    }).catch(function () { return url; });
   }
 
-  /* ---------------- 探针 ---------------- */
-  /** 逐层解析 m3u8 → 首片 Range，返回 {ok, mediaUrl, ms, segMs, code} */
+  /* ---------------- 探针（首开耗时 + 实测速度） ---------------- */
+  /**
+   * probe(url) → {ok, ms, mbps, bytes, mediaUrl, code}
+   * ms   = 从开始到首片第一个字节（真实起播延迟）
+   * mbps = 首片前 512KB 的实测下载速度
+   */
   function probe(url, ms) {
     ms = ms || 6000;
     var t0 = Date.now();
     var mediaUrl = url;
+    function fail(code) {
+      return { ok: false, code: code, ms: Date.now() - t0, mbps: 0, bytes: 0, mediaUrl: mediaUrl };
+    }
     return resolveMedia(url).then(function (real) {
       mediaUrl = real || url;
-      return http(mediaUrl, {
-        ms: ms
-      });
+      return http(mediaUrl, { ms: ms });
     }).then(function (r1) {
-      if (!r1 || r1.status >= 400 || !/^\s*#EXTM3U/i.test(r1.body)) {
-        return {
-          ok: false,
-          code: r1 ? r1.status : 0,
-          ms: Date.now() - t0,
-          mediaUrl: mediaUrl
-        };
-      }
+      if (!r1 || r1.status >= 400 || !/^\s*#EXTM3U/i.test(r1.body || '')) return fail(r1 ? r1.status : 0);
       var text = r1.body;
-      if (/#EXTINF/i.test(text)) return probeSeg(text, mediaUrl, t0);
-      var variant = text.split('\n').map(function (l) {
-        return l.trim();
-      }).filter(function (l) {
+      if (/#EXTINF/i.test(text)) return probeSeg(text, mediaUrl, t0, Date.now());
+      var variant = text.split('\n').map(function (l) { return l.trim(); }).filter(function (l) {
         return l && l.charAt(0) !== '#';
       })[0];
-      if (!variant) return {
-        ok: false,
-        code: -1,
-        ms: Date.now() - t0,
-        mediaUrl: mediaUrl
-      };
+      if (!variant) return fail(-1);
       mediaUrl = abs(variant, mediaUrl);
-      return http(mediaUrl, {
-        ms: ms
-      }).then(function (r2) {
-        if (!r2 || r2.status >= 400 || !/#EXTINF/i.test(r2.body)) {
-          return {
-            ok: false,
-            code: r2 ? r2.status : 0,
-            ms: Date.now() - t0,
-            mediaUrl: mediaUrl
-          };
-        }
-        return probeSeg(r2.body, mediaUrl, t0);
+      return http(mediaUrl, { ms: ms }).then(function (r2) {
+        if (!r2 || r2.status >= 400 || !/#EXTINF/i.test(r2.body || '')) return fail(r2 ? r2.status : 0);
+        return probeSeg(r2.body, mediaUrl, t0, Date.now());
       });
     }).catch(function () {
-      return {
-        ok: false,
-        code: 0,
-        ms: Date.now() - t0,
-        mediaUrl: mediaUrl
-      };
+      return fail(0);
     });
-  }
-  function probeSeg(text, mediaUrl, t0) {
-    var seg = text.split('\n').map(function (l) {
-      return l.trim();
-    }).filter(function (l) {
-      return l && l.charAt(0) !== '#';
-    })[0];
-    if (!seg) return {
-      ok: false,
-      code: -2,
-      ms: Date.now() - t0,
-      mediaUrl: mediaUrl
-    };
-    var segUrl = abs(seg, mediaUrl);
-    return http(segUrl, {
-      ms: 6000,
-      headers: {
-        Range: 'bytes=0-2047'
-      }
-    }).then(function (r3) {
-      var ok = r3 && (r3.status === 200 || r3.status === 206) && r3.body.length > 0;
-      return {
-        ok: !!ok,
-        code: r3 ? r3.status : 0,
-        ms: Date.now() - t0,
-        mediaUrl: mediaUrl
-      };
-    });
+
+    function probeSeg(text, media, t0, tSeg) {
+      var seg = text.split('\n').map(function (l) { return l.trim(); }).filter(function (l) {
+        return l && l.charAt(0) !== '#';
+      })[0];
+      if (!seg) return fail(-2);
+      var segUrl = abs(seg, media);
+      return http(segUrl, {
+        ms: SEG_TIMEOUT,
+        maxBytes: SPEED_BYTES,
+        discardBody: true,
+        headers: { Range: 'bytes=0-' + (SPEED_BYTES - 1) }
+      }).then(function (r3) {
+        var bytes = (r3 && r3.bytes) || 0;
+        var ok = !!r3 && (r3.status === 200 || r3.status === 206) && bytes > 0;
+        var ttfb = (r3 && r3.ttfb) || 0;
+        var elapsed = (r3 && r3.elapsed) || 1;
+        var firstByteAt = (tSeg ? (tSeg - t0) : 0) + ttfb;
+        var mbps = bytes > 0 ? (bytes * 8 / Math.max(elapsed, 1) / 1000) : 0;
+        return {
+          ok: ok,
+          code: r3 ? r3.status : 0,
+          ms: Math.max(1, Math.round(firstByteAt || (Date.now() - t0))),
+          mbps: Math.round(mbps * 10) / 10,
+          bytes: bytes,
+          mediaUrl: media
+        };
+      });
+    }
   }
   function abs(u, base) {
-    try {
-      return new URL(u, base).href;
-    } catch (e) {
-      return u;
-    }
+    try { return new URL(u, base).href; } catch (e) { return u; }
   }
 
   /* ---------------- 搜索 + 建候选 ---------------- */
   function searchSource(src, title) {
     var base = String(src.base || '').replace(/\/+$/, '');
     var url = base + '/api.php/provide/vod/?ac=videolist&wd=' + encodeURIComponent(title);
-    return http(url, {
-      ms: 6000,
-      headers: {
-        Accept: 'application/json'
-      }
-    }).then(function (r) {
+    return http(url, { ms: 6000, headers: { Accept: 'application/json' } }).then(function (r) {
       if (!r || r.status >= 400 || !r.body) return null;
       var j = null;
-      try {
-        j = JSON.parse(String(r.body).replace(/^\uFEFF/, ''));
-      } catch (e) {
-        return null;
-      }
+      try { j = JSON.parse(String(r.body).replace(/^\uFEFF/, '')); } catch (e) { return null; }
       var list = j && j.list || [];
       if (!list.length) return null;
       var t = norm(title);
       var hit = null;
       for (var i = 0; i < list.length; i++) {
-        if (norm(list[i].vod_name) === t) {
-          hit = list[i];
-          break;
-        }
+        if (norm(list[i].vod_name) === t) { hit = list[i]; break; }
       }
       if (!hit) {
         for (var k = 0; k < list.length; k++) {
-          if (norm(list[k].vod_name).indexOf(t) >= 0 || t.indexOf(norm(list[k].vod_name)) >= 0) {
-            hit = list[k];
-            break;
-          }
+          if (norm(list[k].vod_name).indexOf(t) >= 0 || t.indexOf(norm(list[k].vod_name)) >= 0) { hit = list[k]; break; }
         }
       }
       if (!hit || !hit.vod_play_url) return null;
@@ -363,13 +332,9 @@
         eps: g.eps,
         searchMs: r.ms
       };
-    }).catch(function () {
-      return null;
-    });
+    }).catch(function () { return null; });
   }
-  function cacheKey(title) {
-    return CACHE_PREFIX + norm(title);
-  }
+  function cacheKey(title) { return CACHE_PREFIX + norm(title); }
   function cacheGet(title) {
     try {
       var c = JSON.parse(sessionStorage.getItem(cacheKey(title)) || 'null');
@@ -389,56 +354,42 @@
           eps: it.eps.length > 400 ? it.eps.slice(0, 400) : it.eps,
           mediaUrl: it.mediaUrl || '',
           ms: it.ms || 0,
+          mbps: it.mbps || 0,
           ok: !!it.ok,
+          failReason: it.failReason || '',
           probedIndex: it.probedIndex || 0
         };
       });
-      sessionStorage.setItem(cacheKey(title), JSON.stringify({
-        at: Date.now(),
-        items: slim
-      }));
+      sessionStorage.setItem(cacheKey(title), JSON.stringify({ at: Date.now(), items: slim }));
     } catch (e) {}
   }
 
   /* ---------------- 健康度 ---------------- */
   function healthAll() {
-    try {
-      return JSON.parse(localStorage.getItem(HEALTH_KEY) || '{}');
-    } catch (e) {
-      return {};
-    }
+    try { return JSON.parse(localStorage.getItem(HEALTH_KEY) || '{}'); } catch (e) { return {}; }
   }
   function healthOf(id) {
-    return healthAll()[id] || {
-      ok: 0,
-      fail: 0,
-      lastMs: 0,
-      blockedUntil: 0
-    };
+    return healthAll()[id] || { ok: 0, fail: 0, lastMs: 0, lastMbps: 0, blockedUntil: 0 };
   }
-  function markHealth(id, ok, ms) {
+  /** ok=true 会清零失败计数；连续失败 FAIL_DEMOTE 次降权 DEMOTE_MS */
+  function markHealth(id, ok, ms, mbps) {
+    if (!id) return;
     var all = healthAll();
-    var h = all[id] || {
-      ok: 0,
-      fail: 0,
-      lastMs: 0,
-      blockedUntil: 0
-    };
+    var h = all[id] || { ok: 0, fail: 0, lastMs: 0, lastMbps: 0, blockedUntil: 0 };
     if (ok) {
       h.ok = (h.ok || 0) + 1;
       h.fail = 0;
       h.blockedUntil = 0;
       h.lastMs = ms || 0;
+      h.lastMbps = mbps || 0;
       h.lastOkAt = Date.now();
     } else {
       h.fail = (h.fail || 0) + 1;
       h.lastFailAt = Date.now();
-      if (h.fail >= 5) h.blockedUntil = Date.now() + 24 * 3600 * 1000;else if (h.fail >= 2) h.blockedUntil = Date.now() + 30 * 60 * 1000;
+      if (h.fail >= FAIL_DEMOTE) h.blockedUntil = Date.now() + DEMOTE_MS;
     }
     all[id] = h;
-    try {
-      localStorage.setItem(HEALTH_KEY, JSON.stringify(all));
-    } catch (e) {}
+    try { localStorage.setItem(HEALTH_KEY, JSON.stringify(all)); } catch (e) {}
   }
   function isBlocked(id) {
     var h = healthOf(id);
@@ -449,68 +400,44 @@
   function rank(items) {
     return items.slice().sort(function (a, b) {
       if (!!a.ok !== !!b.ok) return a.ok ? -1 : 1;
-      var ha = healthOf(a.sourceId),
-        hb = healthOf(b.sourceId);
-      var ma = a.ok ? a.ms || 99999 : ha.lastMs || 99999;
-      var mb = b.ok ? b.ms || 99999 : hb.lastMs || 99999;
-      if (ma !== mb) return ma - mb;
-      if (a.eps.length !== b.eps.length) return b.eps.length - a.eps.length;
-      return 0;
+      var ba = a.ok && isBlocked(a.sourceId) ? 1 : 0;
+      var bb = b.ok && isBlocked(b.sourceId) ? 1 : 0;
+      if (ba !== bb) return ba - bb;
+      var ma = a.mbps || 0, mb = b.mbps || 0;
+      if (Math.abs(ma - mb) >= 0.1) return mb - ma;
+      var ta = a.ms || 99999, tb = b.ms || 99999;
+      if (ta !== tb) return ta - tb;
+      return (b.eps ? b.eps.length : 0) - (a.eps ? a.eps.length : 0);
     });
   }
+
   function runSource(src, title, need) {
     return searchSource(src, title).then(function (cand) {
       if (!cand) {
         // 这个源没有这部片，不代表源坏了：不计健康度
-        return {
-          sourceId: src.id,
-          sourceName: src.name,
-          eps: [],
-          ok: false,
-          ms: 0,
-          failReason: '无匹配'
-        };
+        return { sourceId: src.id, sourceName: src.name, eps: [], ok: false, ms: 0, mbps: 0, failReason: '无匹配' };
       }
       if (cand.eps.length < need + 1) {
         return {
-          sourceId: src.id,
-          sourceName: src.name,
-          vodName: cand.vodName,
-          groupIndex: cand.groupIndex,
-          groupName: cand.groupName,
-          eps: cand.eps,
-          ok: false,
-          ms: 0,
-          failReason: '集数不足（' + cand.eps.length + '）'
+          sourceId: src.id, sourceName: src.name, vodName: cand.vodName,
+          groupIndex: cand.groupIndex, groupName: cand.groupName, eps: cand.eps,
+          ok: false, ms: 0, mbps: 0, failReason: '集数不足（' + cand.eps.length + '）'
         };
       }
       var target = cand.eps[need] || cand.eps[0];
       return probe(target, 6000).then(function (p) {
-        markHealth(src.id, p.ok, p.ms);
+        markHealth(src.id, p.ok, p.ms, p.mbps);
         return {
-          sourceId: src.id,
-          sourceName: src.name,
-          vodName: cand.vodName,
-          groupIndex: cand.groupIndex,
-          groupName: cand.groupName,
-          eps: cand.eps,
-          ok: !!p.ok,
-          ms: p.ms || 0,
-          probedIndex: need,
-          mediaUrl: p.mediaUrl || target,
+          sourceId: src.id, sourceName: src.name, vodName: cand.vodName,
+          groupIndex: cand.groupIndex, groupName: cand.groupName, eps: cand.eps,
+          ok: !!p.ok, ms: p.ms || 0, mbps: p.mbps || 0,
+          probedIndex: need, mediaUrl: p.mediaUrl || target,
           failReason: p.ok ? '' : '首片 ' + (p.code || '失败')
         };
       });
     }).catch(function () {
-      markHealth(src.id, false, 0);
-      return {
-        sourceId: src.id,
-        sourceName: src.name,
-        eps: [],
-        ok: false,
-        ms: 0,
-        failReason: '异常'
-      };
+      markHealth(src.id, false, 0, 0);
+      return { sourceId: src.id, sourceName: src.name, eps: [], ok: false, ms: 0, mbps: 0, failReason: '异常' };
     });
   }
   function withTimeout(p, ms) {
@@ -536,8 +463,8 @@
   }
 
   /**
-   * build(title, {needIndex, force}) → Promise<ranked[]>
-   * 10 分钟缓存；每个源只打一次搜索（结果自带播放地址）；单源 12s 预算
+   * build(title, {needIndex, force, onProgress}) → Promise<ranked[]>
+   * 10 分钟缓存；每个源一次搜索 + 一次探针；单源 14s 预算
    */
   function build(title, opts) {
     opts = opts || {};
@@ -548,18 +475,18 @@
     var list = sources();
     if (!list.length) return Promise.resolve([]);
     var need = opts.needIndex || 0;
+    var done = 0, total = list.length;
     var jobs = list.map(function (src) {
-      return withTimeout(runSource(src, title, need), 12000).then(function (r) {
-        if (r) return r;
-        markHealth(src.id, false, 0);
-        return {
-          sourceId: src.id,
-          sourceName: src.name,
-          eps: [],
-          ok: false,
-          ms: 0,
-          failReason: '超时'
-        };
+      return withTimeout(runSource(src, title, need), 14000).then(function (r) {
+        if (!r) {
+          markHealth(src.id, false, 0, 0);
+          r = { sourceId: src.id, sourceName: src.name, eps: [], ok: false, ms: 0, mbps: 0, failReason: '超时' };
+        }
+        done++;
+        if (typeof opts.onProgress === 'function') {
+          try { opts.onProgress(done, total, r); } catch (e) {}
+        }
+        return r;
       });
     });
     return Promise.all(jobs).then(function (results) {
@@ -567,6 +494,16 @@
       return rank(results);
     });
   }
+
+  /** 最优：第一个可播、未被降权、有集数的 */
+  function best(items) {
+    var r = rank(items || []);
+    for (var i = 0; i < r.length; i++) {
+      if (r[i].ok && !isBlocked(r[i].sourceId)) return r[i];
+    }
+    return null;
+  }
+
   window.lvResolveMedia = resolveMedia;
   window.LVPlay = {
     http: http,
@@ -579,12 +516,14 @@
     sources: sources,
     searchSource: searchSource,
     build: build,
+    best: best,
     cacheGet: cacheGet,
     cacheSet: cacheSet,
     rank: rank,
     healthOf: healthOf,
     markHealth: markHealth,
-    isBlocked: isBlocked
+    isBlocked: isBlocked,
+    SPEED_BYTES: SPEED_BYTES
   };
-  log('ready');
+  log('ready (speed probe)');
 })();

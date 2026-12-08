@@ -202,6 +202,10 @@
 
   /* ---------------- 换源抽屉 ---------------- */
   function openSourceSheet() {
+    // 3.1：换源面板交给 player_failover.js（测速排序 + 卡死顺延），两端同一套
+    if (window.LVFailover && typeof window.LVFailover.open === 'function') {
+      return window.LVFailover.open();
+    }
     if (document.getElementById('lv-src-mask')) return;
     var sources = cfgSources();
     var mask = document.createElement('div');

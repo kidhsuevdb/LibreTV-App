@@ -221,17 +221,14 @@
     <script src="js/password.js"></script>
     <script src="js/ui.js"></script>
 
-    <!-- Refactored Player Scripts -->
-    <script src="js/player_vars.js"></script>
-    <script src="js/player_ui_helpers.js"></script>
-    <script src="js/player_utils.js"></script>
-    <script src="js/player_navigation.js"></script>
-    <script src="js/player_dplayer_handler.js"></script>
-    <script src="js/player_core_logic.js"></script>
-    <script src="js/player.js"></script>
+    <!-- 选源/测速引擎（两端共用） -->
+    <script src="js/play_sources.js"></script>
 
-    <!-- 增强补丁：换源 + 全屏修复 -->
-    <script src="js/player_extras.js"></script>
+    <!-- 起播分流：auto=1 先测速选最优，否则直接加载播放器模块 -->
+    <script src="js/player_boot.js"></script>
+
+    <!-- 换源面板 + 卡死顺延 -->
+    <script src="js/player_failover.js"></script>
 
     <script>
         // 创建全局环境变量对象

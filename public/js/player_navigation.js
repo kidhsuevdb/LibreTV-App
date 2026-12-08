@@ -64,6 +64,13 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0) {
 // 弹出播放器页面 (修改为标准页面导航)
 function showVideoPlayer(url) {
     console.log('[AppNavigation] Navigating to player URL:', url);
+    // 3.1：首次进播放页先测速选最优源；换集/换源时 URL 自带 auto=0，不会重复测
+    try {
+        if (typeof url === 'string' && url.indexOf('player.html') === 0 && url.indexOf('title=') > 0 &&
+            url.indexOf('auto=') < 0 && url.indexOf('manual=') < 0) {
+            url += (url.indexOf('?') > 0 ? '&' : '?') + 'auto=1';
+        }
+    } catch (e) {}
     window.location.href = url;
 }
 

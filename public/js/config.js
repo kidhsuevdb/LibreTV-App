@@ -121,6 +121,23 @@ const API_SITES = {
         api: 'https://jyzyapi.com',
         name: '金鹰资源'
     },
+    // 3.1 实测补进来的四个：搜索快、切片测速稳定
+    huya: {
+        api: 'https://www.huyaapi.com',
+        name: '虎牙资源'
+    },
+    iqiyi: {
+        api: 'https://iqiyizyapi.com',
+        name: '爱奇艺资源'
+    },
+    subo: {
+        api: 'https://subocj.com',
+        name: '速播资源'
+    },
+    guangsu: {
+        api: 'https://api.guangsuapi.com',
+        name: '光速资源'
+    },
     testSource: {
         api: 'https://www.example.com',
         name: '空内容测试源',

@@ -1,4 +1,5 @@
-// 按变体准备前端：电视用静态样式 + 焦点层 + Chrome 74 降级，手机保持原样。
+// 按变体准备前端：电视用静态样式 + 焦点层 + Chrome 74 降级；手机保持原样。
+// 3.1 起播放页的两套脚本（play_sources / player_failover）两端共用，手机不再剔除。
 // 用法：node ci/prepare.mjs <phone|tv>
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -8,17 +9,23 @@ if (!['phone', 'tv'].includes(variant)) {
   console.error('✗ 用法: node ci/prepare.mjs <phone|tv>');
   process.exit(1);
 }
+
+const SHARED_SCRIPTS = [
+  '    <script src="js/play_sources.js"></script>',
+  '    <script src="js/player_boot.js"></script>'
+].join('\n');
+
 if (variant === 'phone') {
-  for (const f of [
-    'public/js/tv_nav.js',
-    'public/js/play_sources.js',
-    'public/js/player_failover.js',
-    'public/css/tw.css',
-    'public/css/tv-compat.css'
-  ]) {
+  // 手机不加载 TV 焦点层与静态样式；换源/测速引擎两端共用，保留
+  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css']) {
     if (fs.existsSync(f)) fs.unlinkSync(f);
   }
-  console.log('✓ 手机变体：保持原样，已剔除 TV 专属资源');
+  const p = fs.readFileSync('public/player.html', 'utf8');
+  if (!p.includes('js/play_sources.js')) {
+    console.error('✗ public/player.html 缺少 play_sources.js（两端共用，不能删）');
+    process.exit(1);
+  }
+  console.log('✓ 手机变体：保留共有测速引擎，剔除 TV 专属资源');
   process.exit(0);
 }
 
@@ -35,9 +42,7 @@ const TV_SCRIPTS = {
     '    <script src="js/tv_nav.js"></script>'
   ].join('\n'),
   'public/player.html': [
-    '    <!-- TV：选源/换源引擎 + 遥控器焦点层（手机端不加载） -->',
-    '    <script src="js/play_sources.js"></script>',
-    '    <script src="js/player_failover.js"></script>',
+    '    <!-- TV：遥控器焦点层（换源/测速脚本已在共用段落引入） -->',
     '    <script src="js/tv_nav.js"></script>'
   ].join('\n')
 };
@@ -49,7 +54,9 @@ for (const [file, scripts] of Object.entries(TV_SCRIPTS)) {
     process.exit(1);
   }
   s = s.replace(TAILWIND_LIB, STATIC_CSS);
-  s = s.replace('</body>', scripts + '\n</body>');
+  if (!s.includes('js/tv_nav.js')) {
+    s = s.replace('</body>', scripts + '\n</body>');
+  }
   fs.writeFileSync(file, s);
   console.log(`✓ ${file} 已切换为静态样式 + TV 脚本`);
 }

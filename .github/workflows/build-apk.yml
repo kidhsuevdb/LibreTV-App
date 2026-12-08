@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（首版 3.0.0）"
-        default: "3.0.0"
+        description: "版本号（3.1.0 起带测速换源）"
+        default: "3.1.0"
         required: false
 
 permissions:
@@ -142,3 +142,4 @@ jobs:
           body: |
             ${{ matrix.variant }} 变体 · 版本 ${{ github.event.inputs.version }} · 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
+            3.1.0：源测速（ms+Mbps）+ 起播自动选最优 + 卡死 5 秒顺延

@@ -324,6 +324,10 @@ pub struct HttpRequestOptions {
     body: Option<serde_json::Value>,
     timeout_secs: Option<u64>,
     response_as_text: Option<bool>, // New field
+    /// 只读取前 N 字节就断开（测速用）；None 表示读完整 body
+    max_bytes: Option<u64>,
+    /// 丢弃 body 内容，只回字节数与耗时（测速用，避免二进制过桥）
+    discard_body: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -331,6 +335,12 @@ pub struct HttpResponse {
     status: u16,
     headers: HashMap<String, String>,
     body: String,
+    /// 实际读到的字节数（测速时可能被 max_bytes 截断）
+    bytes_read: u64,
+    /// 从发出请求到读完的耗时（毫秒）
+    elapsed_ms: u64,
+    /// 首个数据块到达的耗时（毫秒），即首字节时间
+    ttfb_ms: u64,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -482,7 +492,7 @@ async fn make_http_request(options: HttpRequestOptions) -> Result<HttpResponse, 
     }
     
     match request_builder.send().await {
-        Ok(response) => {
+        Ok(mut response) => {
             let status = response.status().as_u16();
             let mut resp_headers = HashMap::new();
             for (key, value) in response.headers().iter() {
@@ -490,14 +500,67 @@ async fn make_http_request(options: HttpRequestOptions) -> Result<HttpResponse, 
                     resp_headers.insert(key.as_str().to_string(), val_str.to_string());
                 }
             }
-            
+            let started = std::time::Instant::now();
+
+            // 测速/截断模式：流式读到 max_bytes 就断开，只回计数，不把二进制塞进 JSON
+            let max_bytes = options.max_bytes;
+            let discard = options.discard_body.unwrap_or(false);
+            if max_bytes.is_some() || discard {
+                let limit = max_bytes.unwrap_or(u64::MAX);
+                let mut bytes_read: u64 = 0;
+                let mut body = String::new();
+                let mut ttfb_ms: u64 = 0;
+                loop {
+                    match response.chunk().await {
+                        Ok(Some(chunk)) => {
+                            if ttfb_ms == 0 && !chunk.is_empty() {
+                                ttfb_ms = started.elapsed().as_millis() as u64;
+                            }
+                            bytes_read += chunk.len() as u64;
+                            if !discard && body.len() < 8192 {
+                                let raw: &[u8] = chunk.as_ref();
+                                let take = raw.len().min(8192);
+                                body.push_str(&String::from_utf8_lossy(&raw[..take]));
+                            }
+                            if bytes_read >= limit {
+                                break;
+                            }
+                        }
+                        Ok(None) => break,
+                        Err(e) => {
+                            // 已经读到数据但中途被服务器断开：按已读字节算，不当失败
+                            if bytes_read > 0 && discard {
+                                break;
+                            }
+                            log::warn!("[Rust] make_http_request chunk error for URL: {}. Error: {}", options.url, e);
+                            return Err(HttpError { error: "Failed to read response body".to_string(), details: Some(e.to_string()) });
+                        }
+                    }
+                }
+                let elapsed_ms = started.elapsed().as_millis() as u64;
+                log::debug!("[Rust] make_http_request(stream) URL: {} status: {} bytes: {} ttfb: {}ms total: {}ms", options.url, status, bytes_read, ttfb_ms, elapsed_ms);
+                return Ok(HttpResponse {
+                    status,
+                    headers: resp_headers,
+                    body,
+                    bytes_read,
+                    elapsed_ms,
+                    ttfb_ms,
+                });
+            }
+
             match response.text().await {
                 Ok(text_body) => {
                     log::debug!("[Rust] make_http_request successful for URL: {}. Status: {}. Response body (first 100 chars): {:.100}", options.url, status, text_body);
+                    let elapsed_ms = started.elapsed().as_millis() as u64;
+                    let bytes_read = text_body.as_bytes().len() as u64;
                     Ok(HttpResponse {
                         status,
                         headers: resp_headers,
                         body: text_body,
+                        bytes_read,
+                        elapsed_ms,
+                        ttfb_ms: 0,
                     })
                 },
                 Err(e) => {

@@ -17,9 +17,17 @@ const fail = (msg) => {
 const index = read('public/index.html');
 const player = read('public/player.html');
 
+// 两端共用：播放页必须有测速引擎、起播分流与换源面板
+for (const f of ['public/js/play_sources.js', 'public/js/player_boot.js', 'public/js/player_gate.js', 'public/js/player_failover.js']) {
+  if (!fs.existsSync(f)) fail(`缺少共用脚本 ${f}`);
+}
+for (const tag of ['js/play_sources.js', 'js/player_boot.js', 'js/player_failover.js']) {
+  if (!player.includes(tag)) fail(`播放页缺少 ${tag}`);
+}
+
 if (variant === 'phone') {
   if (!index.includes('libs/tailwindcss.min.js')) fail('手机首页丢了 tailwind 运行时');
-  for (const f of ['public/js/tv_nav.js', 'public/js/play_sources.js', 'public/js/player_failover.js', 'public/css/tw.css']) {
+  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css']) {
     if (fs.existsSync(f)) fail(`手机包不应包含 ${f}`);
   }
   for (const f of ['index', 'player']) {
