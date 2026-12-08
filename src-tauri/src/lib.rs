@@ -277,6 +277,8 @@ async fn search_videos(
         body: None,
         timeout_secs: Some(20), // Default timeout
         response_as_text: Some(true), // Get raw body to pass to JS
+        max_bytes: None,
+        discard_body: None,
     };
 
     match make_http_request(http_options).await {

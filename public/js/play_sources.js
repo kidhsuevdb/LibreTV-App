@@ -474,6 +474,9 @@
     }
     var list = sources();
     if (!list.length) return Promise.resolve([]);
+    // 已被降权的源不参与测速（省时间）；如果全被降权就还是测一遍，别把人卡死在空列表
+    var fresh = list.filter(function (s) { return !isBlocked(s.id); });
+    if (fresh.length) list = fresh;
     var need = opts.needIndex || 0;
     var done = 0, total = list.length;
     var jobs = list.map(function (src) {
