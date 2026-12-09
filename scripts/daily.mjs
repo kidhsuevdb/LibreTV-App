@@ -11,6 +11,16 @@ const TAIL = /(短剧|漫剧|综艺|体育|解说)$/;
 const cfg = JSON.parse(fs.readFileSync(new URL('../remote/sources.json', import.meta.url), 'utf8'));
 const sources = (cfg.sources || []).filter(s => s && s.url);
 
+// 源站偶尔给出 Google 缩略图、带 &amp; 的坏地址；这种图在国内必打不开，直接丢掉让前端显示占位
+function cleanPic(u) {
+  let s = String(u || '').trim();
+  if (!s) return '';
+  s = s.replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+  if (!/^https?:\/\//i.test(s)) return '';
+  if (/(gstatic|googleusercontent|google\.com|encrypted-tbn)/i.test(s)) return '';
+  return s;
+}
+
 function normTitle(s) {
   return String(s || '').replace(/\s+/g, ' ').replace(/[|]/g, ' ').trim();
 }
@@ -100,7 +110,7 @@ async function take(rec) {
     title,
     source: rec.source,
     url,
-    pic: v.vod_pic || '',
+    pic: cleanPic(v.vod_pic),
     time: String(v.vod_time || '').slice(0, 16),
     remarks: String(v.vod_remarks || '')
   });

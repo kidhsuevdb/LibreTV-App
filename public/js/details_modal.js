@@ -77,10 +77,11 @@ async function showDetails(id, vod_name, sourceCode) {
         const sourceNameSpan = sourceNameDisplay ? ` <span class="text-sm font-normal text-gray-400">(${(sourceNameDisplay || '').replace(/</g, '<').replace(/>/g, '>')})</span>` : '';
         
         const safeVodName = (vod_name || (videoData ? videoData.vod_name : '未知视频')).replace(/</g, '<').replace(/>/g, '>');
-        modalTitleEl.innerHTML = `<span class="break-words">${safeVodName}</span>${sourceNameSpan}`;
+        modalTitleEl.innerHTML = `<span class="break-words">${safeVodName}</span>${sourceNameSpan} <span id="lv-src-avail" class="text-xs font-normal text-gray-400"></span>`;
         
         // currentVideoTitle from app_globals.js
         currentVideoTitle = vod_name || (videoData ? videoData.vod_name : '未知视频');
+        try { probeSourceAvailability(currentVideoTitle); } catch (e) {}
         
         let episodesRaw = videoData ? videoData.vod_play_url : null;
         let parsedEpisodes = [];
@@ -219,4 +220,38 @@ function toggleEpisodeOrder(sourceCode) {
             arrowIcon.style.transform = episodesReversed ? 'rotate(180deg)' : 'rotate(0deg)';
         }
     }
+}
+
+
+// 3.2.2：打开详情时后台并发搜索各源，显示「N 个源可搜到」（搜到即算，不逐源验 m3u8）
+function probeSourceAvailability(vodName) {
+    var el = document.getElementById('lv-src-avail');
+    if (!el || !window.LVPlay || typeof window.LVPlay.searchSource !== 'function') return;
+    var list = [];
+    try { list = window.LVPlay.sources() || []; } catch (e) { return; }
+    if (!list.length) return;
+    var total = list.length;
+    var done = 0;
+    var hits = 0;
+    var settled = false;
+    el.textContent = '查源中…';
+    list.forEach(function (src) {
+        Promise.resolve()
+            .then(function () { return window.LVPlay.searchSource(src, vodName); })
+            .then(function (r) { if (r) hits++; })
+            .catch(function () {})
+            .then(function () {
+                done++;
+                if (!settled) el.textContent = '查源中… ' + hits + '/' + done;
+                if (done === total) {
+                    settled = true;
+                    el.textContent = hits + ' 个源可搜到';
+                }
+            });
+    });
+    setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        el.textContent = hits + ' 个源可搜到（' + done + '/' + total + '）';
+    }, 6000);
 }

@@ -355,9 +355,21 @@
     var d = new Date();
     return todayISO() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
   function cardHTML(it) {
+    var title = String(it.title || '');
     var pic = it.pic ? ' src="' + String(it.pic).replace(/"/g, '&quot;') + '"' : '';
-    return '' + '<div class="bg-[#111] rounded-lg overflow-hidden cursor-pointer hover:bg-[#1a1a1a] transition"' + ' data-url="' + String(it.url || '').replace(/"/g, '&quot;') + '"' + ' data-title="' + String(it.title || '').replace(/"/g, '&quot;') + '"' + ' data-source="' + String(it.source || '').replace(/"/g, '&quot;') + '">' + '<div class="relative w-full aspect-[2/3] bg-[#0b0b0b] overflow-hidden">' + '<img' + pic + ' alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display=\'none\'">' + '</div>' + '<div class="p-2">' + '<div class="text-xs text-gray-200 truncate">' + String(it.title || '') + '</div>' + '<div class="text-[10px] text-pink-400 truncate">' + String(it.source || '') + (it.time ? ' · ' + String(it.time).slice(5, 10) : '') + '</div>' + '</div></div>';
+    var initial = esc(title.trim().charAt(0) || '?');
+    // 封面挂了就露出片名首字占位，不再留一块黑
+    var phStyle = it.pic ? 'display:none' : 'display:flex';
+    var img = it.pic
+      ? '<img' + pic + ' alt="" loading="lazy" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="this.style.display=\'none\';var p=this.parentNode.querySelector(\'.lv-ph\');if(p)p.style.display=\'flex\'">'
+      : '';
+    return '' + '<div class="bg-[#111] rounded-lg overflow-hidden cursor-pointer hover:bg-[#1a1a1a] transition"' + ' data-url="' + String(it.url || '').replace(/"/g, '&quot;') + '"' + ' data-title="' + String(it.title || '').replace(/"/g, '&quot;') + '"' + ' data-source="' + String(it.source || '').replace(/"/g, '&quot;') + '">' + '<div class="relative w-full aspect-[2/3] bg-[#0b0b0b] overflow-hidden">' + img + '<div class="lv-ph absolute inset-0 items-center justify-center bg-gradient-to-br from-[#1b1b1b] to-[#262626] text-3xl font-bold text-gray-500" style="' + phStyle + '">' + initial + '</div>' + '</div>' + '<div class="p-2">' + '<div class="text-xs text-gray-200 truncate">' + esc(title) + '</div>' + '<div class="text-[10px] text-pink-400 truncate">' + esc(it.source) + (it.time ? ' · ' + esc(String(it.time).slice(5, 10)) : '') + '</div>' + '</div></div>';
   }
   var dailyData = null;
   var dailyFetching = null;
