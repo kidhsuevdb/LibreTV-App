@@ -142,4 +142,4 @@ jobs:
           body: |
             ${{ matrix.variant }} 变体 · 版本 ${{ github.event.inputs.version }} · 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            3.2.2：封面兜底 + 筛选六组真评分 + 详情可搜源数
+            3.2.5：搜索清空按钮 + 导航互调（筛选/搜索）+ 相关性排序与同名合并
