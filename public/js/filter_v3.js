@@ -128,6 +128,7 @@
         }));
       })(L.genres[g]);
     }
+    genreGroup.box.id = 'lvf-genre-group';
     container.appendChild(genreGroup.box);
 
     // 地区
@@ -174,6 +175,7 @@
     container.appendChild(yearGroup.box);
 
     updateActive();
+    updateGenreLock();
     updateActiveBar();
     updateSortHint();
   }
@@ -213,6 +215,26 @@
   }
 
   /* ---------------- 状态刷新 ---------------- */
+  // 动画是跨载体类目，豆瓣会用题材覆盖掉「动画」，所以选动画时题材不可用
+  function updateGenreLock() {
+    var box = document.getElementById('lvf-genre-group');
+    if (!box) return;
+    var locked = L.content(S.type).lockGenre === true;
+    var btns = box.querySelectorAll('[data-lvf-key="genre"]');
+    for (var i = 0; i < btns.length; i++) {
+      if (locked) {
+        btns[i].setAttribute('disabled', 'disabled');
+        btns[i].classList.add('opacity-40');
+      } else {
+        btns[i].removeAttribute('disabled');
+        btns[i].classList.remove('opacity-40');
+      }
+    }
+    var head = box.querySelector('.lvf-group-head');
+    var label = head ? head.querySelector('span') : null;
+    if (label) label.textContent = locked ? '题材（动画下不可用）' : '题材';
+  }
+
   function updateActive() {
     var btns = document.querySelectorAll('[data-lvf-key]');
     for (var i = 0; i < btns.length; i++) {
@@ -312,6 +334,7 @@
     S.loaded = 0;
     window.noMoreSearchPageFilterItems = false;
     updateActive();
+    updateGenreLock();
     updateActiveBar();
     updateSortHint();
     scheduleApply();
@@ -333,6 +356,7 @@
     S.loaded = 0;
     window.noMoreSearchPageFilterItems = false;
     updateActive();
+    updateGenreLock();
     updateActiveBar();
     updateSortHint();
     scheduleApply();
@@ -353,6 +377,7 @@
     } catch (e) {}
     window.noMoreSearchPageFilterItems = false;
     updateActive();
+    updateGenreLock();
     updateActiveBar();
     updateSortHint();
     scheduleApply();

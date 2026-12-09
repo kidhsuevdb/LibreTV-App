@@ -175,6 +175,9 @@
   /** 找一张卡的容器：先向上找到最近的含图祖先，再在「同宽、更高、图片数 1~2」的范围里继续上探 */
   function cardRoot(el) {
     if (!el || !el.getBoundingClientRect) return el;
+    // 筛选控件区是窄按钮 + 宽分组头混排，按「卡容器」归并会把分组头全吃掉，
+    // 表现就是方向键从筛选项直接跳到结果卡片。这里整块豁免。
+    if (el.closest && el.closest('#douban-filter-controls-area')) return el;
     var baseW = el.getBoundingClientRect().width;
     if (baseW < 80) return el;
     var card = el,
