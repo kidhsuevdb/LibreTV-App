@@ -942,8 +942,12 @@
     if (!t || t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA') return;
     if (t.id === 'searchInput') {
       e.preventDefault();
-      var wrap = t.parentElement;
-      var btn = wrap ? wrap.querySelector('button') : null;
+      // 按 id 找搜索按钮：输入框旁边现在还有「清空」，不能取第一个 button
+      var btn = document.getElementById('searchSubmitBtn');
+      if (!btn) {
+        var wrap = t.parentElement;
+        btn = wrap ? wrap.querySelector('button') : null;
+      }
       if (btn) {
         try {
           btn.click();

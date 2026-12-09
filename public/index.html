@@ -16,6 +16,19 @@
     
     <script src="libs/tailwindcss.min.js"></script>
     <link rel="stylesheet" href="css/styles.css">
+    <style>
+        /* 搜索框清空按钮：只压视觉，不参与 flex 布局 */
+        #searchInput { padding-right: 68px; }
+        .lv-search-clear {
+            position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
+            width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+            border-radius: 999px; border: 0; padding: 0; cursor: pointer;
+            color: #9ca3af; background: transparent; transition: color .15s, background .15s;
+        }
+        .lv-search-clear:hover { color: #fff; background: rgba(255,255,255,.10); }
+        /* Chrome 47+ 都支持：空框时把 × 收起来，有字自动出现，不用 JS 同步 */
+        #searchInput:placeholder-shown ~ #searchClearBtn { display: none; }
+    </style>
 </head>
 <body class="page-bg text-white flex flex-col min-h-screen">
     <!-- Main Content Area -->
@@ -80,17 +93,25 @@
             <div id="searchArea" class="flex flex-col items-center">
                 <div class="w-full max-w-2xl">
                     <div class="flex items-stretch mb-3 h-14 shadow-lg rounded-lg overflow-hidden">
-                        <!-- 首页按钮 (Removed as part of search bar, search is now a tab) -->
-                        <!-- 搜索输入 -->
-                        <input type="text" 
-                               id="searchInput" 
-                               class="flex-1 bg-[#111] border-y border-l border-[#333] text-white px-6 py-0 focus:outline-none transition-colors rounded-l-lg" 
-                               placeholder="搜索你喜欢的视频..." 
-                               autocomplete="off"
-                               aria-label="视频搜索框">
+                        <!-- 搜索输入 + 清空（清空只在有内容时出现，与「搜索」留 16px） -->
+                        <div class="relative flex-1 flex items-stretch min-w-0">
+                            <input type="text"
+                                   id="searchInput"
+                                   class="flex-1 min-w-0 bg-[#111] border-y border-l border-[#333] text-white px-6 py-0 focus:outline-none transition-colors rounded-l-lg"
+                                   placeholder="搜索你喜欢的视频..."
+                                   autocomplete="off"
+                                   aria-label="视频搜索框">
+                            <button type="button"
+                                    id="searchClearBtn"
+                                    class="lv-search-clear"
+                                    onclick="clearSearchInput()"
+                                    aria-label="清空搜索内容">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                            </button>
+                        </div>
                         <!-- 搜索按钮 -->
-                        <button onclick="search()" 
-                                class="w-20 sm:w-24 flex items-center justify-center bg-white text-black font-medium hover:bg-gray-200 transition-colors rounded-r-lg" 
+                        <button id="searchSubmitBtn" type="button" onclick="search()"
+                                class="w-20 sm:w-24 flex items-center justify-center bg-white text-black font-medium hover:bg-gray-200 transition-colors rounded-r-lg"
                                 aria-label="搜索按钮">
                             搜索
                         </button>
@@ -319,13 +340,13 @@
             <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
             <span class="text-xs">首页</span>
         </button>
-        <button data-page="search" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-            <span class="text-xs">搜索</span>
-        </button>
         <button data-page="filter" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
             <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
             <span class="text-xs">筛选</span>
+        </button>
+        <button data-page="search" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
+            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+            <span class="text-xs">搜索</span>
         </button>
         <button data-page="history" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
             <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
@@ -483,9 +504,11 @@
     <script src="js/app_init.js"></script>
     <script src="js/api_management.js"></script>
     <script src="js/app_event_listeners.js"></script>
+    <script src="js/search_rank.js"></script>
     <script src="js/search_logic.js"></script>
     <script src="js/play_sources.js"></script>
     <script src="js/details_modal.js"></script>
+    <script src="js/search_ui.js"></script>
     <script src="js/player_navigation.js"></script>
     <script src="js/config_io.js"></script>
     <script src="js/douban_api.js"></script>

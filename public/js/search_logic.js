@@ -213,64 +213,38 @@ async function search() {
             });
         }
 
-        const safeResults = allResults.map(item => {
-            const safeId = item.vod_id ? item.vod_id.toString().replace(/[^\w-]/g, '') : '';
-            const safeName = (item.vod_name || '').toString()
-                .replace(/</g, '<')
-                .replace(/>/g, '>')
-                .replace(/"/g, '"');
-            const sourceInfo = item.source_name ? 
-                `<span class="bg-[#222] text-xs px-1.5 py-0.5 rounded-full">${item.source_name.replace(/</g, '<').replace(/>/g, '>')}</span>` : '';
-            const sourceCode = item.source_code || '';
-            
-            const apiUrlAttr = item.api_url ? 
-                `data-api-url="${item.api_url.replace(/"/g, '"')}"` : '';
-            
-            const hasCover = item.vod_pic && item.vod_pic.startsWith('http');
-            
-            // showDetails is expected to be in details_modal.js
-            return `
-                <div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md" 
-                     onclick="if(typeof showDetails === 'function') showDetails('${safeId}','${safeName}','${sourceCode}'); else console.error('showDetails not defined')" ${apiUrlAttr}>
-                    <div class="flex h-full">
-                        ${hasCover ? `
-                        <div class="relative flex-shrink-0 search-card-img-container">
-                            <img src="${item.vod_pic}" alt="${safeName}" 
-                                 class="h-full w-full object-cover transition-transform hover:scale-110" 
-                                 onerror="this.onerror=null; this.src='https://via.placeholder.com/300x450?text=无封面'; this.classList.add('object-contain');" 
-                                 loading="lazy">
-                            <div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div>
-                        </div>` : ''}
-                        
-                        <div class="p-2 flex flex-col flex-grow">
-                            <div class="flex-grow">
-                                <h3 class="font-semibold mb-2 break-words line-clamp-2 ${hasCover ? '' : 'text-center'}" title="${safeName}">${safeName}</h3>
-                                
-                                <div class="flex flex-wrap ${hasCover ? '' : 'justify-center'} gap-1 mb-2">
-                                    ${(item.type_name || '').toString().replace(/</g, '<') ? 
-                                      `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-blue-500 text-blue-300">
-                                          ${(item.type_name || '').toString().replace(/</g, '<')}
-                                      </span>` : ''}
-                                    ${(item.vod_year || '') ? 
-                                      `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-purple-500 text-purple-300">
-                                          ${item.vod_year}
-                                      </span>` : ''}
-                                </div>
-                                <p class="text-gray-400 line-clamp-2 overflow-hidden ${hasCover ? '' : 'text-center'} mb-2">
-                                    ${(item.vod_remarks || '暂无介绍').toString().replace(/</g, '<')}
-                                </p>
-                            </div>
-                            
-                            <div class="flex justify-between items-center mt-1 pt-1 border-t border-gray-800">
-                                ${sourceInfo ? `<div>${sourceInfo}</div>` : '<div></div>'}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }).join('');
-        
-        resultsDiv.innerHTML = safeResults;
+        // 3.2.5：相关性排序 + 同名合并（失败则退回原顺序，不影响出结果）
+        var ranked = null;
+        if (window.LVSearchRank) {
+            try {
+                var aliases = await window.LVSearchRank.loadAliases();
+                var canon = window.LVSearchRank.aliasCanonicals(query, aliases);
+                ranked = window.LVSearchRank.rank(query, allResults, canon);
+                if (ranked.topTier >= 3) {
+                    // 本地没有强匹配（如「哪吒2」）→ 问一次豆瓣，拿规范片名再排一次
+                    const sug = await window.LVSearchRank.suggest(query);
+                    if (sug && sug.length) ranked = window.LVSearchRank.rank(query, allResults, canon.concat(sug));
+                }
+            } catch (e) {
+                console.warn('相关性排序失败，退回源顺序:', e && e.message);
+                ranked = null;
+            }
+        }
+        if (!ranked) {
+            ranked = { groups: allResults.map(function (it) {
+                return {
+                    best: it,
+                    items: [it],
+                    cands: [{ code: it.source_code, vod_id: it.vod_id, name: it.vod_name }],
+                    badge: ''
+                };
+            }) };
+            ranked.groups.forEach(function (g, i) { g.__index = i; });
+        }
+
+        window.LVSEARCH_GROUPS = ranked.groups;
+        if (searchResultsCount) searchResultsCount.textContent = ranked.groups.length;
+        resultsDiv.innerHTML = ranked.groups.map(function (g, i) { return lvSearchCard(g, i); }).join('');
     } catch (error) {
         console.error('搜索错误:', error);
         if (error.name === 'AbortError') {
@@ -281,4 +255,109 @@ async function search() {
     } finally {
         if (typeof hideLoading === 'function') hideLoading(); else console.log("Loading complete."); // Assuming hideLoading is global
     }
+}
+
+/* ========== 3.2.5：搜索结果卡片（同名合并 + 相关性排序） ========== */
+function lvSearchEsc(s) {
+    return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function lvSearchCard(g, index) {
+    var item = (g && g.best) || {};
+    var name = lvSearchEsc(item.vod_name || '');
+    var typeName = String(item.type_name || '');
+    var year = String(item.vod_year || '');
+    var remarks = lvSearchEsc(item.vod_remarks || '暂无介绍');
+    var pic = String(item.vod_pic || '');
+    var hasCover = /^https?:/i.test(pic);
+    var sourceCount = (g.items || []).length;
+    var sourceLabel = sourceCount > 1 ? (sourceCount + ' 源') : String(item.source_name || '');
+
+    var infoBadges = '';
+    if (typeName) infoBadges += '<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-blue-500 text-blue-300">' + lvSearchEsc(typeName) + '</span>';
+    if (year) infoBadges += '<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-purple-500 text-purple-300">' + lvSearchEsc(year) + '</span>';
+    if (g.badge) infoBadges += '<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-amber-500 text-amber-300">' + lvSearchEsc(g.badge) + '</span>';
+
+    var srcBadge = sourceLabel
+        ? '<span class="bg-[#222] text-xs px-1.5 py-0.5 rounded-full">' + lvSearchEsc(sourceLabel) + '</span>'
+        : '';
+
+    var cover = hasCover
+        ? '<div class="relative flex-shrink-0 search-card-img-container">'
+            + '<img src="' + lvSearchEsc(pic) + '" alt="' + name + '" class="h-full w-full object-cover transition-transform hover:scale-110" '
+            + 'onerror="this.onerror=null; this.src=\'https://via.placeholder.com/300x450?text=无封面\'; this.classList.add(\'object-contain\');" loading="lazy">'
+            + '<div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div></div>'
+        : '';
+
+    return '<div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md lv-search-card" '
+        + 'onclick="if(typeof lvOpenSearchGroup === \'function\') lvOpenSearchGroup(' + index + ')">'
+        + '<div class="flex h-full">'
+        + cover
+        + '<div class="p-2 flex flex-col flex-grow">'
+        + '<div class="flex-grow">'
+        + '<h3 class="font-semibold mb-2 break-words line-clamp-2 ' + (hasCover ? '' : 'text-center') + '" title="' + name + '">' + name + '</h3>'
+        + '<div class="flex flex-wrap ' + (hasCover ? '' : 'justify-center') + ' gap-1 mb-2">' + infoBadges + '</div>'
+        + '<p class="text-gray-400 line-clamp-2 overflow-hidden ' + (hasCover ? '' : 'text-center') + ' mb-2">' + remarks + '</p>'
+        + '</div>'
+        + '<div class="flex justify-between items-center mt-1 pt-1 border-t border-gray-800">'
+        + '<div>' + srcBadge + '</div><div></div>'
+        + '</div></div></div></div>';
+}
+
+/**
+ * 点开合并卡：并发探同名源，取集数最全的那个源再进详情。
+ * 1.8 秒内没探完就直接用兜底项，不让人干等。
+ */
+function lvOpenSearchGroup(index) {
+    var g = (window.LVSEARCH_GROUPS || [])[index];
+    if (!g || !g.best) return;
+    if (!g.cands || g.cands.length < 2) {
+        var b = g.best;
+        if (typeof showDetails === 'function') showDetails(String(b.vod_id || ''), b.vod_name, String(b.source_code || ''));
+        return;
+    }
+    if (typeof showLoading === 'function') showLoading();
+    lvRichestCandidate(g).then(function (pick) {
+        if (typeof hideLoading === 'function') hideLoading();
+        var c = pick || g.best;
+        if (typeof showDetails === 'function') showDetails(String(c.vod_id || ''), c.vod_name, String(c.source_code || c.code || ''));
+    }).catch(function () {
+        if (typeof hideLoading === 'function') hideLoading();
+    });
+}
+
+function lvRichestCandidate(g) {
+    return new Promise(function (resolve) {
+        var srcMap = {};
+        try { ((window.LVPlay && window.LVPlay.sources()) || []).forEach(function (s) { srcMap[s.id] = s; }); } catch (e) {}
+        var cands = (g.cands || []).slice(0, 8);
+        var best = null, done = 0, settled = false;
+        function finish() {
+            if (settled) return;
+            settled = true;
+            resolve(best ? best.cand : null);
+        }
+        cands.forEach(function (c) {
+            var src = srcMap[c.code];
+            if (!src || !window.LVPlay || typeof window.LVPlay.searchSource !== 'function') {
+                done++;
+                if (done >= cands.length) finish();
+                return;
+            }
+            Promise.resolve()
+                .then(function () { return window.LVPlay.searchSource(src, c.name); })
+                .then(function (r) {
+                    var n = (r && r.eps && r.eps.length) || 0;
+                    if (n && (!best || n > best.eps)) best = { cand: c, eps: n };
+                })
+                .catch(function () {})
+                .then(function () { done++; if (done >= cands.length) finish(); });
+        });
+        setTimeout(finish, 1800);
+    });
 }
