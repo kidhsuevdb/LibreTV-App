@@ -90,7 +90,7 @@
         });
       });
       // 不等最慢的镜像：先到先比，1.6s 后按“谁更新”定稿
-      setTimeout(finish, 2500);
+      setTimeout(finish, opts.wait || 2500);
     });
   }
 

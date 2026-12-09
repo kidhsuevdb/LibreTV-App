@@ -20,14 +20,23 @@ jobs:
           node-version: "20"
       - name: 生成今日新片（逐条验证可播）
         run: node scripts/daily.mjs
+      - name: 生成豆瓣榜单快照（失败沿用旧文件）
+        id: charts
+        continue-on-error: true
+        run: node scripts/charts.mjs
       - name: 提交
         run: |
           git config user.name "libretv-daily"
           git config user.email "daily@users.noreply.github.com"
-          git add remote/daily.json
+          git add remote/daily.json remote/charts.json
           if git diff --cached --quiet; then
             echo "无变化，跳过提交"
           else
-            git commit -m "chore(daily): $(date -u +%F) 今日新片"
+            git commit -m "chore(daily): $(date -u +%F) 今日新片 + 榜单快照"
             git push
           fi
+      - name: 榜单快照失败时让工作流标红
+        if: steps.charts.outcome == 'failure'
+        run: |
+          echo "✗ 榜单快照生成失败，已保留旧 charts.json，请检查豆瓣接口是否风控"
+          exit 1
