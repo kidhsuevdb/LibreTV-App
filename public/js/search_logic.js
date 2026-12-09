@@ -215,6 +215,7 @@ async function search() {
 
         // 3.2.5：相关性排序 + 同名合并（失败则退回原顺序，不影响出结果）
         var ranked = null;
+        var sugItems = null;
         if (window.LVSearchRank) {
             try {
                 var aliases = await window.LVSearchRank.loadAliases();
@@ -222,9 +223,11 @@ async function search() {
                 ranked = window.LVSearchRank.rank(query, allResults, canon);
                 if (ranked.topTier >= 3) {
                     // 本地没有强匹配（如「哪吒2」）→ 问一次豆瓣，拿规范片名再排一次
-                    const sug = await window.LVSearchRank.suggest(query);
-                    if (sug && sug.length) ranked = window.LVSearchRank.rank(query, allResults, canon.concat(sug));
+                    sugItems = await window.LVSearchRank.suggest(query);
+                    if (sugItems && sugItems.length) ranked = window.LVSearchRank.rank(query, allResults, canon.concat(sugItems));
                 }
+                // 有组没封面（量子/魔都这类源常不返回海报）→ 用豆瓣海报补，避免卡片只剩文字
+                try { await lvFillCovers(ranked, query, sugItems); } catch (e2) { console.warn('补封面失败:', e2 && e2.message); }
             } catch (e) {
                 console.warn('相关性排序失败，退回源顺序:', e && e.message);
                 ranked = null;
@@ -273,8 +276,8 @@ function lvSearchCard(g, index) {
     var typeName = String(item.type_name || '');
     var year = String(item.vod_year || '');
     var remarks = lvSearchEsc(item.vod_remarks || '暂无介绍');
-    var pic = String(item.vod_pic || '');
-    var hasCover = /^https?:/i.test(pic);
+    var cover = String(g.cover || item.vod_pic || '');
+    var hasCover = /^https?:/i.test(cover);
     var sourceCount = (g.items || []).length;
     var sourceLabel = sourceCount > 1 ? (sourceCount + ' 源') : String(item.source_name || '');
 
@@ -287,26 +290,70 @@ function lvSearchCard(g, index) {
         ? '<span class="bg-[#222] text-xs px-1.5 py-0.5 rounded-full">' + lvSearchEsc(sourceLabel) + '</span>'
         : '';
 
-    var cover = hasCover
+    // 海报常驻：没有图也给一个 2:3 的占位框，不许退化成「只有名字」
+    var poster = hasCover
         ? '<div class="relative flex-shrink-0 search-card-img-container">'
-            + '<img src="' + lvSearchEsc(pic) + '" alt="' + name + '" class="h-full w-full object-cover transition-transform hover:scale-110" '
-            + 'onerror="this.onerror=null; this.src=\'https://via.placeholder.com/300x450?text=无封面\'; this.classList.add(\'object-contain\');" loading="lazy">'
+            + '<img src="' + lvSearchEsc(cover) + '" data-cover="' + lvSearchEsc(cover) + '" alt="' + name + '" class="w-full h-full object-cover" '
+            + 'onerror="lvPosterFallback(this)" loading="lazy">'
             + '<div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div></div>'
-        : '';
+        : '<div class="relative flex-shrink-0 search-card-img-container">'
+            + '<div class="lv-poster-ph-icon">'
+            + '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#3f4757" stroke-width="1.6">'
+            + '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M10 9.5l5 2.5-5 2.5z" fill="#3f4757" stroke="none"/></svg>'
+            + '</div></div>';
 
     return '<div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md lv-search-card" '
         + 'onclick="if(typeof lvOpenSearchGroup === \'function\') lvOpenSearchGroup(' + index + ')">'
         + '<div class="flex h-full">'
-        + cover
+        + poster
         + '<div class="p-2 flex flex-col flex-grow">'
         + '<div class="flex-grow">'
-        + '<h3 class="font-semibold mb-2 break-words line-clamp-2 ' + (hasCover ? '' : 'text-center') + '" title="' + name + '">' + name + '</h3>'
-        + '<div class="flex flex-wrap ' + (hasCover ? '' : 'justify-center') + ' gap-1 mb-2">' + infoBadges + '</div>'
-        + '<p class="text-gray-400 line-clamp-2 overflow-hidden ' + (hasCover ? '' : 'text-center') + ' mb-2">' + remarks + '</p>'
+        + '<h3 class="font-semibold mb-2 break-words line-clamp-2" title="' + name + '">' + name + '</h3>'
+        + '<div class="flex flex-wrap gap-1 mb-2">' + infoBadges + '</div>'
+        + '<p class="text-gray-400 line-clamp-2 overflow-hidden mb-2">' + remarks + '</p>'
         + '</div>'
         + '<div class="flex justify-between items-center mt-1 pt-1 border-t border-gray-800">'
         + '<div>' + srcBadge + '</div><div></div>'
         + '</div></div></div></div>';
+}
+
+/** 图片加载失败：换成同一个占位框，别留破图标 */
+function lvPosterFallback(img) {
+    if (!img || !img.parentNode) return;
+    var box = img.parentNode;
+    img.style.display = 'none';
+    if (box.querySelector('.lv-poster-ph-icon')) return;
+    var d = document.createElement('div');
+    d.className = 'lv-poster-ph-icon';
+    d.innerHTML = '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#3f4757" stroke-width="1.6">'
+        + '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M10 9.5l5 2.5-5 2.5z" fill="#3f4757" stroke="none"/></svg>';
+    box.appendChild(d);
+    try { img.onerror = null; } catch (e) {}
+}
+
+/**
+ * 给没封面的组补图：先用已拿到的豆瓣结果，没有再问一次（有缓存）。
+ * 只补前 12 组，避免为一张图打一堆请求。
+ */
+async function lvFillCovers(ranked, query, sugItems) {
+    if (!ranked || !ranked.groups || !window.LVSearchRank) return;
+    var need = ranked.groups.slice(0, 12).filter(function (g) { return !g.cover; });
+    if (!need.length) return;
+    var items = sugItems;
+    if (items == null) {
+        // 只有「这轮还没问过豆瓣」时才补一次；问过但空就直接走占位框，别重复打请求
+        try { items = await window.LVSearchRank.suggest(query); } catch (e) { items = null; }
+    }
+    if (!items || !items.length) return;
+    need.forEach(function (g) {
+        var key = window.LVSearchRank.norm(g.best && g.best.vod_name);
+        for (var i = 0; i < items.length; i++) {
+            if (items[i].img && window.LVSearchRank.norm(items[i].title) === key) {
+                g.cover = items[i].img;
+                return;
+            }
+        }
+    });
 }
 
 /**

@@ -28,6 +28,11 @@
         .lv-search-clear:hover { color: #fff; background: rgba(255,255,255,.10); }
         /* Chrome 47+ 都支持：空框时把 × 收起来，有字自动出现，不用 JS 同步 */
         #searchInput:placeholder-shown ~ #searchClearBtn { display: none; }
+        /* 搜索结果：没有海报时也给一个 2:3 的占位框，卡片不会退化成只有文字 */
+        .lv-poster-ph-icon {
+            position: absolute; left: 0; top: 0; right: 0; bottom: 0;
+            display: flex; align-items: center; justify-content: center; background: #191919;
+        }
     </style>
 </head>
 <body class="page-bg text-white flex flex-col min-h-screen">

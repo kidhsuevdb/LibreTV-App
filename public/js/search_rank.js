@@ -198,6 +198,15 @@
         var badge = '';
         if (q.season && g.season !== q.season) badge = '同系列' + (g.season ? ' · 第' + g.season + '季' : '');
         g.badge = badge;
+        // 海报：代表项有就用它的，否则借组内任意一条有图的源
+        g.cover = '';
+        if (/^https?:\/\//i.test(String(g.best && g.best.vod_pic || ''))) {
+          g.cover = String(g.best.vod_pic);
+        } else {
+          for (var ci = 0; ci < g.items.length; ci++) {
+            if (/^https?:\/\//i.test(String(g.items[ci].vod_pic || ''))) { g.cover = String(g.items[ci].vod_pic); break; }
+          }
+        }
         var seen = {};
         g.cands = [];
         g.items.forEach(function (it) {
@@ -262,7 +271,11 @@
     try { arr = JSON.parse(body); } catch (e) { return []; }
     if (!Array.isArray(arr)) return [];
     return arr.slice(0, 8).map(function (o) {
-      return { title: String(o && o.title || ''), year: o && o.year ? String(o.year) : '' };
+      return {
+        title: String(o && o.title || ''),
+        year: o && o.year ? String(o.year) : '',
+        img: o && /^https?:\/\//i.test(String(o.img || '')) ? String(o.img) : ''
+      };
     }).filter(function (o) { return o.title; });
   }
   function suggest(query) {

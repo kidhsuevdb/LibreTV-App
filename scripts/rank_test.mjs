@@ -129,5 +129,15 @@ console.log('7) 别名表：remote/aliases.json 能直接命中');
   check('无关查询不产生别名', c3.length === 0, JSON.stringify(c3));
 }
 
+console.log('8) 海报：代表项没图时借组内其他源，全组没有就留空');
+{
+  const noPic = item('悲惨世界', { source_code: 'a', vod_id: '1', vod_pic: '' });
+  const withPic = item('悲惨世界', { source_code: 'b', vod_id: '2', vod_pic: 'https://x/b.jpg' });
+  const r = R.rank('悲惨世界', [noPic, withPic], []);
+  check('组封面借到有图那条', r.groups[0].cover === 'https://x/b.jpg', r.groups[0].cover);
+  const r2 = R.rank('悲惨世界', [item('悲惨世界', { vod_pic: '' })], []);
+  check('全组无图时封面为空（渲染占位框）', r2.groups[0].cover === '', JSON.stringify(r2.groups[0].cover));
+}
+
 console.log('\n通过 ' + pass + ' · 失败 ' + fail);
 process.exit(fail ? 1 : 0);
