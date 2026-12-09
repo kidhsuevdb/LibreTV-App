@@ -5,7 +5,7 @@ on:
     inputs:
       version:
         description: "版本号（3.1.0 起带测速换源）"
-        default: "3.2.0"
+        default: "3.2.1"
         required: false
 
 permissions:
@@ -142,4 +142,4 @@ jobs:
           body: |
             ${{ matrix.variant }} 变体 · 版本 ${{ github.event.inputs.version }} · 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            3.2.0：首页每日轮换 + 榜单快照 + 分类页三档排序
+            3.2.1：修复首页保存状态超配额导致导航/卡片全部点不动

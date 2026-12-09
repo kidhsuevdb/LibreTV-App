@@ -525,6 +525,28 @@ function subjectsFromSnapshot(key) {
     return out.length ? out : null;
 }
 
+// 从 sessionStorage 恢复首页 HTML 后，按钮的事件监听会丢，重新绑一次
+function rebindHomeSectionButtons() {
+    const container = document.getElementById('douban-recommendations-container');
+    const tags = window.homePageActiveTags || [];
+    if (!container || !tags.length) return;
+    const sections = container.querySelectorAll('.home-tag-section');
+    for (let i = 0; i < sections.length; i++) {
+        const titleEl = sections[i].querySelector('h2');
+        const btn = sections[i].querySelector('button');
+        if (!titleEl || !btn) continue;
+        const title = titleEl.textContent;
+        let cfg = null;
+        for (let j = 0; j < tags.length; j++) {
+            if (tags[j].title === title) { cfg = tags[j]; break; }
+        }
+        if (!cfg) continue;
+        btn.onclick = function () {
+            navigateToCategoryView(cfg.title, cfg.typeForCatView || cfg.type, cfg);
+        };
+    }
+}
+
 function dedupeHomeSubjects(subjects) {
     const seen = window.homeSeenIds || (window.homeSeenIds = {});
     const out = [];

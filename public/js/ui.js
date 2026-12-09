@@ -646,6 +646,44 @@ function getCurrentPageId() {
     return activeNavItem ? activeNavItem.dataset.page : null;
 }
 
+// 首页现在有 8 个板块，封面会被替换成 base64 data URL；
+// 直接整段 innerHTML 存进 sessionStorage 会超过配额并抛异常，导致导航被中断。
+function slimHTMLForState(root) {
+    if (!root) return '';
+    try {
+        const clone = root.cloneNode(true);
+        const imgs = clone.querySelectorAll ? clone.querySelectorAll('img') : [];
+        for (let i = 0; i < imgs.length; i++) {
+            const img = imgs[i];
+            const dataCover = img.getAttribute('data-cover');
+            const src = img.getAttribute('src') || '';
+            if (dataCover) img.setAttribute('src', dataCover);
+            else if (src.indexOf('data:') === 0) img.removeAttribute('src');
+        }
+        return clone.innerHTML;
+    } catch (e) {
+        return String(root.innerHTML || '').replace(/src="data:[^"]*"/g, 'src=""');
+    }
+}
+
+function saveSessionState(key, state) {
+    try {
+        sessionStorage.setItem(key, JSON.stringify(state));
+        return true;
+    } catch (e) {
+        console.warn('sessionStorage 保存失败，降级为精简状态:', key, e && e.name);
+        try {
+            sessionStorage.setItem(key, JSON.stringify({
+                scrollTop: state.scrollTop,
+                viewMode: state.viewMode || 'main'
+            }));
+        } catch (e2) {
+            try { sessionStorage.removeItem(key); } catch (e3) {}
+        }
+        return false;
+    }
+}
+
 function saveHomePageState() {
     // This function is called when the logical current tab is 'home'.
     // It needs to determine if the main home page or the category view is active.
@@ -665,19 +703,19 @@ function saveHomePageState() {
         state.categorySourceConfig = window.currentCategorySourceConfig || null;
         state.categoryPageStart = window.currentCategoryPageStart || 0;
         const categoryGrid = document.getElementById('category-items-grid');
-        state.categoryGridHTML = categoryGrid ? categoryGrid.innerHTML : '';
+        state.categoryGridHTML = slimHTMLForState(categoryGrid);
         state.categoryTitle = document.getElementById('category-view-title') ? document.getElementById('category-view-title').textContent : '';
         // scrollTop is already window.pageYOffset, which applies to category view too
     } else {
         state.viewMode = 'main';
         const recommendationsContainer = document.getElementById('douban-recommendations-container');
-        state.homePageHTML = recommendationsContainer ? recommendationsContainer.innerHTML : '';
+        state.homePageHTML = slimHTMLForState(recommendationsContainer);
         state.homePageCurrentTagIndex = window.homePageCurrentTagIndex || 0;
         state.homePageActiveTags = window.homePageActiveTags || []; // Ensure this is populated in douban_logic.js
         state.noMoreHomePageTags = window.noMoreHomePageTags || false;
     }
-    console.log('Saving Home Page State:', state);
-    sessionStorage.setItem(HOME_PAGE_STATE_KEY, JSON.stringify(state));
+    console.log('Saving Home Page State:', state.viewMode, 'html:', (state.homePageHTML || state.categoryGridHTML || '').length);
+    saveSessionState(HOME_PAGE_STATE_KEY, state);
 }
 
 function restoreHomePageState() {
@@ -765,6 +803,7 @@ function restoreHomePageState() {
                 window.homePageActiveTags = state.homePageActiveTags;
                 window.noMoreHomePageTags = state.noMoreHomePageTags;
                 window.isLoadingHomePageItems = false;
+                if (typeof rebindHomeSectionButtons === 'function') rebindHomeSectionButtons();
 
                 // Restore spinner if it was there and not "no more"
                 let bottomSpinner = document.getElementById('home-page-bottom-spinner');
@@ -820,7 +859,7 @@ function saveFilterPageState() {
         stateToSave = {
             scrollTop: window.pageYOffset,
             filters: JSON.parse(JSON.stringify(window.currentOldApiFilters)),
-            resultsHTML: document.getElementById('douban-filter-items-grid') ? document.getElementById('douban-filter-items-grid').innerHTML : '',
+            resultsHTML: slimHTMLForState(document.getElementById('douban-filter-items-grid')),
             resultsCount: document.getElementById('doubanFilterResultsCount') ? document.getElementById('doubanFilterResultsCount').textContent : '0',
             noMoreItems: window.noMoreSearchPageFilterItems || false,
             mode: 'oldApi' // Indicate this state is for old API mode
@@ -834,14 +873,14 @@ function saveFilterPageState() {
         stateToSave = {
             scrollTop: window.pageYOffset,
             filters: JSON.parse(JSON.stringify(window.currentSearchPageFilters)),
-            resultsHTML: document.getElementById('douban-filter-items-grid') ? document.getElementById('douban-filter-items-grid').innerHTML : '',
+            resultsHTML: slimHTMLForState(document.getElementById('douban-filter-items-grid')),
             resultsCount: document.getElementById('doubanFilterResultsCount') ? document.getElementById('doubanFilterResultsCount').textContent : '0',
             noMoreItems: window.noMoreSearchPageFilterItems || false,
             mode: 'newApi' // Indicate this state is for new API mode
         };
         console.log('Saving New API Filter Page State:', stateToSave);
     }
-    sessionStorage.setItem(FILTER_PAGE_STATE_KEY, JSON.stringify(stateToSave));
+    saveSessionState(FILTER_PAGE_STATE_KEY, stateToSave);
 }
 
 function restoreFilterPageState() {
@@ -940,7 +979,11 @@ function restoreNewPageState(pageId) {
 function navigateToTab(pageId) {
     const previousPageId = getCurrentPageId(); // Get current page ID before changing anything
     if (previousPageId && previousPageId !== pageId) { // Only save if navigating away
-        saveCurrentPageState(previousPageId);
+        try {
+            saveCurrentPageState(previousPageId);
+        } catch (e) {
+            console.warn('保存页面状态失败，继续切换:', previousPageId, e);
+        }
     }
 
     // Hide all page content
