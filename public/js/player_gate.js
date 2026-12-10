@@ -10,6 +10,9 @@
   var IDX = parseInt(qs.get('index') || '0', 10) || 0;
   var POS = qs.get('position') || '0';
   var RETURN_URL = qs.get('returnUrl') || '';
+  /* 3.4.2：跳转不能把封面和 source_code 弄丢，否则历史存不住图、换源也认不回来源 */
+  var PIC = qs.get('pic') || '';
+  var SRC_CODE = qs.get('source_code') || '';
 
   window.__lvGateActive = true;
   if (!window.LVPlay || !TITLE) { fallbackCurrent(''); return; }
@@ -63,6 +66,8 @@
       'auto=0',
       picked ? 'picked=1' : 'manual=1'
     ];
+    if (PIC) q.push('pic=' + encodeURIComponent(PIC));
+    if (SRC_CODE) q.push('source_code=' + encodeURIComponent(SRC_CODE));
     if (RETURN_URL) q.push('returnUrl=' + encodeURIComponent(RETURN_URL));
     return 'player.html?' + q.join('&');
   }

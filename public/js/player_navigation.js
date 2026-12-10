@@ -44,24 +44,28 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
     /* 封面随片走：详情/搜索/首页把海报传进来，历史里才留得住图 */
     const cover = pic || window.__lvPlayPic || '';
     if (cover && window.LVCover) window.LVCover.remember(videoTitleForHistory, cover);
+    const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(videoTitleForHistory)}&index=${episodeIndex}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}` + (cover ? `&pic=${encodeURIComponent(cover)}` : '') + '&auto=0';
+    /* 3.4.2：点集数这一刻就把「直链 + 播放页地址」一起写进记录。
+       以前只写裸地址，全靠播放页 3 秒后的那一次补全；那次没落地，
+       记录就永远残着，首页续看只能退化成搜索。 */
     const videoInfo = {
         title: videoTitleForHistory,
-        url: url,
-        episodeIndex: episodeIndex,
         sourceName: sourceName,
-        timestamp: Date.now(),
+        sourceCode: sourceCode,
         cover: cover,
-        episodes: currentEpisodes && currentEpisodes.length > 0 ? [...currentEpisodes] : [] // Use global currentEpisodes
+        directVideoUrl: url,
+        playerUrl: playerUrl,
+        episodeIndex: episodeIndex,
+        episodes: currentEpisodes && currentEpisodes.length > 0 ? [...currentEpisodes] : []
     };
-    
+
     // addToViewingHistory is assumed to be global or in another module (e.g., history.js)
     if (typeof addToViewingHistory === 'function') {
         addToViewingHistory(videoInfo);
-    } else {
-        console.warn("addToViewingHistory function not found.");
+    } else if (window.LVHist) {
+        window.LVHist.push(videoInfo);
     }
-    
-    const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(videoTitleForHistory)}&index=${episodeIndex}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}` + (cover ? `&pic=${encodeURIComponent(cover)}` : '');
+
     showVideoPlayer(playerUrl);
 }
 

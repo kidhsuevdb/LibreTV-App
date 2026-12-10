@@ -304,6 +304,13 @@
                     </div>
                 </div>
 
+                <!-- 播放记录状态（3.4.2：续看/历史落库自查） -->
+                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
+                    <label class="block text-sm font-medium text-gray-400 mb-2 border-b border-[#333] pb-1">播放记录</label>
+                    <div id="lvSaveStatus" class="text-xs text-gray-500">还没有记录</div>
+                    <p class="text-xs text-gray-600 mt-1">首页「继续看」和历史页都读这条记录，这里显示最近一次保存结果。</p>
+                </div>
+
                 <!-- 一般功能区域 -->
                 <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
                     <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">一般功能</label>
@@ -498,6 +505,9 @@
         window._jsSha256 = window.sha256;
     </script>
     <script src="js/config.js"></script>
+    <!-- 3.4.2：观看记录/续看唯一数据层；首次启动把 3.4.1 之前的坏记录整份清掉 -->
+    <script src="js/resume_core.js"></script>
+    <script>try { window.LVHist && window.LVHist.migrate(); } catch (e) {}</script>
     <script src="js/ui.js"></script>
     <script src="js/apiUtils.js"></script>
     <script src="js/apiRequestCore.js"></script>

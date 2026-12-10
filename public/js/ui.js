@@ -326,8 +326,9 @@ function formatTimestamp(timestamp) {
     return `${year}-${month}-${day} ${hour}:${minute}`;
 }
 
-// 获取观看历史记录
+// 获取观看历史记录（3.4.2 起统一走 LVHist，老版本字段仍能读）
 function getViewingHistory() {
+    if (window.LVHist) return window.LVHist.read();
     try {
         const data = localStorage.getItem('viewingHistory');
         return data ? JSON.parse(data) : [];
@@ -337,97 +338,121 @@ function getViewingHistory() {
     }
 }
 
-// 加载观看历史并渲染
+// 历史页点一行：有地址就续播，没地址才去搜索
+function lvOpenHistoryRow(el) {
+    if (!el) return;
+    var key = el.getAttribute('data-key') || '';
+    if (typeof window.lvOpenResume === 'function') window.lvOpenResume(key);
+}
+
+// 删除一条记录（按 key）
+function lvDeleteHistoryRow(ev, el) {
+    if (ev) {
+        ev.stopPropagation();
+        ev.preventDefault && ev.preventDefault();
+    }
+    var key = el && el.getAttribute ? el.getAttribute('data-key') : '';
+    if (!key || !window.LVHist) return;
+    var list = window.LVHist.read().filter(function (r) {
+        return window.LVHist.keyOf(r.title, r.sourceName) !== key;
+    });
+    window.LVHist.writeList(list);
+    loadViewingHistory();
+    showToast('已删除该记录', 'success');
+}
+
+// 设置页「播放记录」状态：最近一次落库是否成功（排查续看问题用）
+function renderSaveStatus() {
+    const box = document.getElementById('lvSaveStatus');
+    if (!box) return;
+    const s = window.LVHist ? window.LVHist.lastStatus() : null;
+    if (!s) {
+        box.textContent = '还没有记录';
+        return;
+    }
+    const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const H = window.LVHist;
+    const when = formatTimestamp(s.at || Date.now());
+    const pos = H ? H.fmt(s.pos) : '';
+    const total = s.total ? ' / ' + H.fmt(s.total) : '';
+    box.innerHTML = '<span style="color:' + (s.ok ? '#63d471' : '#ff6b6b') + '">' +
+        (s.ok ? '已保存' : '保存失败') + '</span> · ' + esc(s.title || '') +
+        ' 第' + ((s.ep || 0) + 1) + '集 · ' + pos + total +
+        '<span style="color:#555"> · ' + when + '</span>';
+}
+
+// 加载观看历史并渲染（3.4.2：带真实进度、已看完标记，点一行就续播）
 function loadViewingHistory() {
     const historyList = document.getElementById('historyList');
     if (!historyList) return;
-    
+
     const history = getViewingHistory();
-    
-    if (history.length === 0) {
-        historyList.innerHTML = `<div class="text-center text-gray-500 py-8">暂无观看记录</div>`;
+    if (!history.length) {
+        historyList.innerHTML = '<div class="text-center text-gray-500 py-8">暂无观看记录' +
+            '<div style="font-size:12px;color:#555;margin-top:6px">看过的片会出现在这里，点一下就接着上次</div></div>';
         return;
     }
-    
-    // 渲染历史记录
-    historyList.innerHTML = history.map(item => {
-        // 防止XSS
-        const safeTitle = item.title
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-        
-        const safeSource = item.sourceName ? 
-            item.sourceName.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : 
-            '未知来源';
-            
-        const episodeText = item.episodeIndex !== undefined ? 
-            `第${item.episodeIndex + 1}集` : '';
-        
-        // 格式化进度信息
-        let progressHtml = '';
-        if (item.playbackPosition && item.duration && item.playbackPosition > 10 && item.playbackPosition < item.duration * 0.95) {
-            const percent = Math.round((item.playbackPosition / item.duration) * 100);
-            const formattedTime = formatPlaybackTime(item.playbackPosition);
-            const formattedDuration = formatPlaybackTime(item.duration);
-            
-            progressHtml = `
-                <div class="history-progress">
-                    <div class="progress-bar">
-                        <div class="progress-filled" style="width:${percent}%"></div>
-                    </div>
-                    <div class="progress-text">${formattedTime} / ${formattedDuration}</div>
-                </div>
-            `;
-        }
-        
-        // 为防止XSS，使用encodeURIComponent编码URL
-        const safeURL = encodeURIComponent(item.url);
-        
-        // 海报：历史里存了就用，没存就先用占位，随后按片名补一次
-        const cover = item.cover || (window.LVCover ? window.LVCover.coverForTitle(item.title) : '') || '';
-        const coverAttr = String(cover).replace(/"/g, '&quot;');
-        const initial = (String(item.title || '?').trim().charAt(0) || '?')
-            .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&/g, '&amp;');
-        const posterHtml = `
-            <div class="history-poster" data-hist-title="${String(item.title || '').replace(/"/g, '&quot;')}"
-                 style="position:relative;flex:0 0 56px;width:56px;height:84px;border-radius:6px;overflow:hidden;background:#242424">
-                <span class="lvf-ph" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#4a4a52;font-weight:700;font-size:20px">${initial}</span>
-                <img src="${cover ? coverAttr : (window.LVCover ? window.LVCover.placeholder : '')}" ${cover ? 'data-cover="' + coverAttr + '"' : ''}
-                     alt="" loading="lazy" referrerpolicy="no-referrer"
-                     style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"
-                     onerror="this.style.display='none'">
-            </div>`;
 
-        // 构建历史记录项HTML，添加删除按钮，需要放在position:relative的容器中
-        return `
-            <div class="history-item cursor-pointer relative group" style="display:flex;align-items:center;gap:12px" onclick="playFromHistory('${item.url}', '${safeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
-                <button onclick="event.stopPropagation(); deleteHistoryItem('${safeURL}')" 
-                        class="absolute right-2 top-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-gray-400 hover:text-red-400 p-1 rounded-full hover:bg-gray-800 z-10"
-                        title="删除记录">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-                    </svg>
-                </button>
-                ${posterHtml}
-                <div class="history-info" style="flex:1 1 auto;min-width:0">
-                    <div class="history-title">${safeTitle}</div>
-                    <div class="history-meta">
-                        <span class="history-episode">${episodeText}</span>
-                        ${episodeText ? '<span class="history-separator mx-1">·</span>' : ''}
-                        <span class="history-source">${safeSource}</span>
-                    </div>
-                    ${progressHtml}
-                    <div class="history-time">${formatTimestamp(item.timestamp)}</div>
-                </div>
-            </div>
-        `;
-    }).join('');
-    
-    // 检查是否存在较多历史记录，添加底部边距确保底部按钮不会挡住内容
-    if (history.length > 5) {
-        historyList.classList.add('pb-4');
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
+
+    const list = history.map(function (item) {
+        const H = window.LVHist;
+        const t = H ? H.targetOf(item) : { index: item.episodeIndex || 0, position: item.playbackPosition || 0, finished: false, fromNext: false };
+        const key = H ? H.keyOf(item.title, item.sourceName) : (item.title || '');
+        const safeTitle = esc(item.title);
+        const safeSource = esc(item.sourceName || '未知来源');
+        const multi = item.episodes && item.episodes.length > 1;
+        const epText = multi ? '第' + (t.index + 1) + '集' : '';
+
+        const pos = Number(item.playbackPosition) || 0;
+        const dur = Number(item.duration) || 0;
+        const fmt = (H && H.fmt) ? H.fmt : formatPlaybackTime;
+        let progressHtml = '';
+        if (!t.finished && pos > 10 && dur > 0) {
+            const percent = Math.max(1, Math.min(100, Math.round((pos / dur) * 100)));
+            progressHtml =
+                '<div class="history-progress">' +
+                '<div class="progress-bar"><div class="progress-filled" style="width:' + percent + '%"></div></div>' +
+                '<div class="progress-text">看到 ' + fmt(pos) + ' / ' + fmt(dur) + '</div>' +
+                '</div>';
+        } else if (t.fromNext) {
+            progressHtml = '<div class="progress-text" style="color:#63d471;margin-top:4px">上一集看完了，点开从第' + (t.index + 1) + '集开始</div>';
+        }
+
+        let badge = '';
+        if (t.finished) badge = '<span style="margin-left:8px;font-size:11px;color:#8b8b8b;border:1px solid #333;border-radius:4px;padding:0 5px">已看完</span>';
+        else if (t.fromNext) badge = '<span style="margin-left:8px;font-size:11px;color:#63d471;border:1px solid rgba(99,212,113,.4);border-radius:4px;padding:0 5px">接着看</span>';
+
+        const cover = item.cover || (window.LVCover ? window.LVCover.coverForTitle(item.title) : '') || '';
+        const initial = esc((String(item.title || '?').trim().charAt(0) || '?'));
+        const posterHtml = '<div class="history-poster" data-hist-title="' + esc(item.title) + '" ' +
+            'style="position:relative;flex:0 0 56px;width:56px;height:84px;border-radius:6px;overflow:hidden;background:#242424">' +
+            '<span class="lvf-ph" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#4a4a52;font-weight:700;font-size:20px">' + initial + '</span>' +
+            (cover ? '<img src="' + esc(cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1" onerror="this.style.display=\'none\'">' : '') +
+            '</div>';
+
+        return '<div class="history-item cursor-pointer" data-key="' + esc(key) + '" onclick="lvOpenHistoryRow(this)" ' +
+            'style="display:flex;align-items:center;gap:12px;position:relative;padding:8px 0">' +
+            '<button data-key="' + esc(key) + '" onclick="lvDeleteHistoryRow(event,this)" ' +
+            'style="position:absolute;right:0;top:6px;z-index:2;background:transparent;border:0;color:#555;font-size:16px;line-height:1;padding:4px 6px" title="删除记录">×</button>' +
+            posterHtml +
+            '<div class="history-info" style="flex:1 1 auto;min-width:0;padding-right:18px">' +
+            '<div class="history-title">' + safeTitle + '</div>' +
+            '<div class="history-meta"><span class="history-episode">' + epText + '</span>' +
+            (epText ? '<span class="history-separator"> · </span>' : '') +
+            '<span class="history-source">' + safeSource + '</span>' + badge + '</div>' +
+            progressHtml +
+            '<div class="history-time">' + formatTimestamp(item.updatedAt || item.timestamp || Date.now()) + '</div>' +
+            '</div>' +
+            '</div>';
+    });
+    historyList.innerHTML = list.join('');
+
+    if (history.length > 5) historyList.classList.add('pb-4');
 
     // 没有封面的旧记录：按片名补一次，补到就换图并写回
     if (window.LVCover) {
@@ -487,157 +512,69 @@ function deleteHistoryItem(encodedUrl) {
     }
 }
 
-// 从历史记录播放
-function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
+// 3.4.2：首页「继续看」和历史页共用这一个入口（实现在 resume_core.js）
+window.lvOpenResume = function (key) {
+    return window.LVHist ? window.LVHist.open(key) : false;
+};
+
+// 兼容：老代码/老链接可能还在按 (url, title, index, pos) 调用
+function playFromHistory(url, title, episodeIndex, playbackPosition) {
+    const H = window.LVHist;
+    if (H && title) {
+        const rec = H.find(H.keyOf(title, ''));
+        if (rec && window.lvOpenResume(H.keyOf(rec.title, rec.sourceName))) return;
+        const recs = H.read();
+        for (let i = 0; i < recs.length; i++) {
+            if (recs[i].title === title && window.lvOpenResume(H.keyOf(recs[i].title, recs[i].sourceName))) return;
+        }
+    }
+    if (!url) return;
     let picParam = '';
     try {
-        // 尝试从localStorage获取当前视频的集数信息
-        let episodesList = [];
-        
-        // 检查viewingHistory，查找匹配的项以获取其集数数据
-        const historyRaw = localStorage.getItem('viewingHistory');
-        if (historyRaw) {
-            const history = JSON.parse(historyRaw);
-            // 根据标题查找匹配的历史记录
-            const historyItem = history.find(item => item.title === title);
-            
-            // 如果找到了匹配的历史记录，尝试获取该条目的集数数据
-            if (historyItem && historyItem.episodes && Array.isArray(historyItem.episodes)) {
-                episodesList = historyItem.episodes;
-                console.log(`从历史记录找到视频 ${title} 的集数数据:`, episodesList.length);
-            }
-        }
-        
-        // 如果在历史记录中没找到，尝试使用上一个会话的集数数据
-        if (episodesList.length === 0) {
-            try {
-                const storedEpisodes = JSON.parse(localStorage.getItem('currentEpisodes') || '[]');
-                if (storedEpisodes.length > 0) {
-                    episodesList = storedEpisodes;
-                    console.log(`使用localStorage中的集数数据:`, episodesList.length);
-                }
-            } catch (e) {
-                console.error('解析currentEpisodes失败:', e);
-            }
-        }
-        
-        // 将剧集列表保存到localStorage，避免过长的URL
-        if (episodesList.length > 0) {
-            localStorage.setItem('currentEpisodes', JSON.stringify(episodesList));
-            console.log(`已将剧集列表保存到localStorage，共 ${episodesList.length} 集`);
-        }
-        // 构造带播放进度参数的URL
-        const positionParam = playbackPosition > 10 ? `&position=${Math.floor(playbackPosition)}` : '';
         const pic = window.LVCover ? window.LVCover.coverForTitle(title) : '';
         picParam = pic ? `&pic=${encodeURIComponent(pic)}` : '';
-        
-        if (url.includes('?')) {
-            // URL已有参数，添加索引和位置参数
-            const playUrl = new URL(url);
-            if (!playUrl.searchParams.has('index') && episodeIndex > 0) {
-                playUrl.searchParams.set('index', episodeIndex);
-            }
-            if (playbackPosition > 10) {
-                playUrl.searchParams.set('position', Math.floor(playbackPosition).toString());
-            }
-            if (pic) playUrl.searchParams.set('pic', pic);
-            showVideoPlayer(playUrl.toString());
+        const positionParam = playbackPosition > 10 ? `&position=${Math.floor(playbackPosition)}` : '';
+        if (url.indexOf('player.html?') === 0) {
+            const u = new URL(url, window.location.href);
+            u.searchParams.set('index', String(episodeIndex || 0));
+            if (playbackPosition > 10) u.searchParams.set('position', String(Math.floor(playbackPosition)));
+            u.searchParams.set('auto', '0');
+            showVideoPlayer(u.pathname.replace(/^\//, '') + u.search);
         } else {
-            // 原始URL，构造player页面链接
-            const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}${positionParam}${picParam}`;
-            showVideoPlayer(playerUrl);
+            showVideoPlayer(`player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex || 0}${positionParam}${picParam}&auto=0`);
         }
     } catch (e) {
         console.error('从历史记录播放失败:', e);
-        // 回退到原始简单URL
-        const simpleUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}${picParam}`;
-        showVideoPlayer(simpleUrl);
     }
 }
 
-// 添加观看历史 - 确保每个视频标题只有一条记录
+// 添加/更新观看记录：合并交给 LVHist（进度只升不降、地址只补不覆盖）
 function addToViewingHistory(videoInfo) {
-    // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
             showPasswordModal && showPasswordModal();
             return;
         }
     }
+    if (!videoInfo || !videoInfo.title) return;
     try {
+        if (window.LVHist) {
+            window.LVHist.push(videoInfo);
+            return;
+        }
         const history = getViewingHistory();
-        
-        // 检查是否已经存在相同标题的记录（同一视频的不同集数）
-        const existingIndex = history.findIndex(item => item.title === videoInfo.title);
-        if (existingIndex !== -1) {
-            // 存在则更新现有记录的集数和时间戳
-            const existingItem = history[existingIndex];
-            existingItem.episodeIndex = videoInfo.episodeIndex;
-            existingItem.timestamp = Date.now();
-            
-            // 确保来源信息保留
-            if (videoInfo.sourceName && !existingItem.sourceName) {
-                existingItem.sourceName = videoInfo.sourceName;
-            }
-            
-            // 更新播放进度信息，仅当新进度有效且大于10秒时
-            if (videoInfo.playbackPosition && videoInfo.playbackPosition > 10) {
-                existingItem.playbackPosition = videoInfo.playbackPosition;
-                existingItem.duration = videoInfo.duration || existingItem.duration;
-            }
-            
-            // 更新URL，确保能够跳转到正确的集数
-            existingItem.url = videoInfo.url;
-            // 续看封面：老记录没有就补上，有了就别覆盖
-            if (!existingItem.cover) {
-                existingItem.cover = videoInfo.cover || (window.LVCover ? window.LVCover.coverForTitle(videoInfo.title) : '') || '';
-            }
-            
-            // 重要：确保episodes数据与当前视频匹配
-            // 只有当videoInfo中包含有效的episodes数据时才更新
-            if (videoInfo.episodes && Array.isArray(videoInfo.episodes) && videoInfo.episodes.length > 0) {
-                // 如果传入的集数数据与当前保存的不同，则更新
-                if (!existingItem.episodes || 
-                    !Array.isArray(existingItem.episodes) || 
-                    existingItem.episodes.length !== videoInfo.episodes.length) {
-                    console.log(`更新 "${videoInfo.title}" 的剧集数据: ${videoInfo.episodes.length}集`);
-                    existingItem.episodes = [...videoInfo.episodes]; // 使用深拷贝
-                }
-            }
-            
-            // 移到最前面
-            history.splice(existingIndex, 1);
-            history.unshift(existingItem);
+        const idx = history.findIndex(item => item.title === videoInfo.title);
+        if (idx !== -1) {
+            history[idx].episodeIndex = typeof videoInfo.episodeIndex === 'number' ? videoInfo.episodeIndex : history[idx].episodeIndex;
+            history[idx].updatedAt = Date.now();
+            if (videoInfo.directVideoUrl) history[idx].directVideoUrl = videoInfo.directVideoUrl;
+            if (videoInfo.playerUrl) history[idx].playerUrl = videoInfo.playerUrl;
+            if (!history[idx].cover && videoInfo.cover) history[idx].cover = videoInfo.cover;
+            history.unshift(history.splice(idx, 1)[0]);
         } else {
-            // 添加新记录到最前面，确保包含剧集数据
-            const newItem = {
-                ...videoInfo,
-                timestamp: Date.now()
-            };
-            if (!newItem.cover) {
-                newItem.cover = window.LVCover ? window.LVCover.coverForTitle(newItem.title) : '';
-            }
-            
-            // 确保episodes字段是一个数组
-            if (videoInfo.episodes && Array.isArray(videoInfo.episodes)) {
-                newItem.episodes = [...videoInfo.episodes]; // 使用深拷贝
-                console.log(`保存新视频 "${videoInfo.title}" 的剧集数据: ${videoInfo.episodes.length}集`);
-            } else {
-                // 如果没有提供episodes，初始化为空数组
-                newItem.episodes = [];
-            }
-            
-            history.unshift(newItem);
+            history.unshift({ ...videoInfo, updatedAt: Date.now(), episodes: videoInfo.episodes || [] });
         }
-        
-        // 限制历史记录数量为50条
-        const maxHistoryItems = 50;
-        if (history.length > maxHistoryItems) {
-            history.splice(maxHistoryItems);
-        }
-        
-        // 保存到本地存储
-        localStorage.setItem('viewingHistory', JSON.stringify(history));
+        localStorage.setItem('viewingHistory', JSON.stringify(history.slice(0, 50)));
     } catch (e) {
         console.error('保存观看历史失败:', e);
     }
@@ -646,8 +583,9 @@ function addToViewingHistory(videoInfo) {
 // 清空观看历史
 function clearViewingHistory() {
     try {
-        localStorage.removeItem('viewingHistory');
-        loadViewingHistory(); // 重新加载空的历史记录
+        if (window.LVHist) window.LVHist.writeList([]);
+        else localStorage.removeItem('viewingHistory');
+        loadViewingHistory();
         showToast('观看历史已清空', 'success');
     } catch (e) {
         console.error('清除观看历史失败:', e);
@@ -1083,6 +1021,8 @@ function navigateToTab(pageId) {
     // Special handling for certain tabs AFTER state restoration attempt
     if (pageId === 'history') {
         loadViewingHistory(); 
+    } else if (pageId === 'settings') {
+        renderSaveStatus();
     } else if (pageId === 'filter' && !restorationResult.scrollHandled) { 
         // If filter state wasn't restored (scrollHandled would be false)
         if (typeof initDoubanFilterControls === 'function') {

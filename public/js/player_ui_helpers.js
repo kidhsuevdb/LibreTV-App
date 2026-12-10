@@ -113,8 +113,12 @@ function showPositionRestoreHint(position) {
     if (!position || position < 10) return;
     const hint = document.createElement('div');
     hint.className = 'position-restore-hint';
-    hint.innerHTML = `<div class="hint-content">已从 ${formatTime(position)} 继续播放</div>`;
-    
+    hint.innerHTML =
+        '<div class="hint-content" style="display:flex;align-items:center;gap:10px">' +
+        '<span>已续播 ' + formatTime(position) + '</span>' +
+        '<button id="lvFromStart" type="button" style="background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.34);color:#fff;border-radius:999px;font-size:12px;line-height:1;padding:6px 12px">从头播</button>' +
+        '</div>';
+
     const playerContainer = document.querySelector('.player-container'); 
     if (playerContainer) { 
         playerContainer.appendChild(hint);
@@ -122,13 +126,25 @@ function showPositionRestoreHint(position) {
         console.warn("Player container not found for position hint.");
         return; 
     }
+
+    const btn = hint.querySelector('#lvFromStart');
+    if (btn) {
+        btn.addEventListener('click', function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            try { if (dp && dp.seek) dp.seek(0); } catch (e) {}
+            try { if (dp && dp.play) dp.play(); } catch (e) {}
+            hint.remove();
+            if (typeof showToast === 'function') showToast('已从头播放', 'info');
+        });
+    }
     
     setTimeout(() => {
         hint.classList.add('show');
         setTimeout(() => {
             hint.classList.remove('show');
             setTimeout(() => hint.remove(), 300);
-        }, 3000);
+        }, 5000);
     }, 100);
 }
 

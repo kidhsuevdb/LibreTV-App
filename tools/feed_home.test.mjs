@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const SRC = new URL('../public/js/feed_home.js', import.meta.url);
+const CORE = new URL('../public/js/resume_core.js', import.meta.url);
 const FEED = new URL('../remote/feed.json', import.meta.url);
 
 let pass = 0;
@@ -135,6 +136,7 @@ function makeDom(feed) {
 
 const feedJSON = JSON.parse(fs.readFileSync(FEED, 'utf8'));
 const code = fs.readFileSync(SRC, 'utf8');
+const coreCode = fs.readFileSync(CORE, 'utf8');
 
 /* ---------------- 用例 1：正常渲染 ---------------- */
 {
@@ -197,14 +199,17 @@ const code = fs.readFileSync(SRC, 'utf8');
 {
   const hist = [
     {
+      schema: 2,
       title: '悲惨世界',
-      url: 'player.html?url=https%3A%2F%2Fv.example%2Fa.m3u8&title=x&source=%E6%91%A9%E9%83%BD&source_code=custom&index=0&position=3900',
+      sourceName: '魔都资源',
+      sourceCode: 'custom',
+      playerUrl: 'player.html?url=https%3A%2F%2Fv.example%2Fa.m3u8&title=x&source=%E6%91%A9%E9%83%BD&source_code=custom&index=0&position=3900',
       directVideoUrl: 'https://v.example/a.m3u8',
       episodeIndex: 0,
       playbackPosition: 3900,
       duration: 7200,
-      sourceName: '魔都资源',
-      episodes: ['https://v.example/a.m3u8', 'https://v.example/b.m3u8']
+      episodes: ['https://v.example/a.m3u8', 'https://v.example/b.m3u8'],
+      updatedAt: Date.now()
     }
   ];
   const { sandbox, store } = makeDom(feedJSON);
@@ -213,31 +218,70 @@ const code = fs.readFileSync(SRC, 'utf8');
   sandbox.showVideoPlayer = (u) => {
     target = u;
   };
+  vm.runInContext(coreCode, sandbox);
   vm.runInContext(code, sandbox);
   await new Promise((r) => setTimeout(r, 60));
 
-  ok(Array.isArray(sandbox.LV_FEED_HOME.items) && sandbox.LV_FEED_HOME.items[0].resume === true, '续看项带 resume 标记');
+  const item = sandbox.LV_FEED_HOME.items[0];
+  ok(item && item.resume === true, '续看项带 resume 标记');
+  ok(item && item.reason[0] === '看到 1:05:00', '卡片显示真实进度（' + (item && item.reason[0]) + '）');
   sandbox.__lvfOpen(0);
   ok(target.indexOf('position=3900') >= 0, '续看带着上次看到的位置（' + (target.match(/position=\d+/) || ['无'])[0] + '）');
   ok(target.indexOf('index=0') >= 0, '续看带着集数');
   ok(target.indexOf('auto=0') >= 0, '续看不再重复测速');
-  ok(store['viewingHistory'] === JSON.stringify(hist), '续看不改写历史（不再降级进度）');
+  ok(JSON.parse(store['viewingHistory'])[0].playbackPosition === 3900, '续看不改写历史（不再降级进度）');
 }
 
-/* ---------------- 用例 5：没有播放页地址的老记录 → 用裸地址拼 ---------------- */
+/* ---------------- 用例 5：没有播放页地址的老记录 → 用直链拼 ---------------- */
 {
-  const hist = [{ title: '剧院魅影', directVideoUrl: 'https://v.example/p.m3u8', episodeIndex: 2, playbackPosition: 0, sourceName: '360资源' }];
+  const hist = [
+    {
+      title: '剧院魅影',
+      sourceName: '360资源',
+      directVideoUrl: 'https://v.example/p.m3u8',
+      episodeIndex: 2,
+      playbackPosition: 0,
+      episodes: ['a', 'b', 'c'],
+      updatedAt: Date.now()
+    }
+  ];
   const { sandbox, store } = makeDom(feedJSON);
   store['viewingHistory'] = JSON.stringify(hist);
   let target = '';
   sandbox.showVideoPlayer = (u) => {
     target = u;
   };
+  vm.runInContext(coreCode, sandbox);
   vm.runInContext(code, sandbox);
   await new Promise((r) => setTimeout(r, 60));
   sandbox.__lvfOpen(0);
-  ok(target.indexOf('index=2') >= 0, '老记录也带集数（index=2）');
+  ok(target.indexOf('index=2') >= 0, '只有直链的老记录也带集数（index=2）');
   ok(target.indexOf('url=https%3A%2F%2Fv.example%2Fp.m3u8') >= 0, '老记录用直链拼播放页');
+}
+
+/* ---------------- 用例 6：看完上一集 → 接着看下一集；完结的不出现 ---------------- */
+{
+  const now = Date.now();
+  const hist = [
+    { title: '完结片', sourceName: 's', directVideoUrl: 'https://v.example/fin.m3u8', episodeIndex: 0, playbackPosition: 2700, duration: 2700, episodes: ['a'], updatedAt: now },
+    { title: '连载片', sourceName: 's', directVideoUrl: 'https://v.example/ser.m3u8', episodeIndex: 0, playbackPosition: 2690, duration: 2700, episodes: ['a', 'b', 'c'], updatedAt: now - 10 }
+  ];
+  const { sandbox, store } = makeDom(feedJSON);
+  store['viewingHistory'] = JSON.stringify(hist);
+  let target = '';
+  sandbox.showVideoPlayer = (u) => {
+    target = u;
+  };
+  vm.runInContext(coreCode, sandbox);
+  vm.runInContext(code, sandbox);
+  await new Promise((r) => setTimeout(r, 60));
+
+  const items = sandbox.LV_FEED_HOME.items.filter((x) => x.resume);
+  ok(items.length === 1 && items[0].title === '连载片', '完结片不进继续看，连载片在');
+  ok(items[0].reason[0] === '接着看第2集', '看完上一集：卡片写「接着看第2集」');
+  sandbox.__lvfOpen(0);
+  ok(target.indexOf('index=1') >= 0, '点开直接指到第 2 集');
+  ok(target.indexOf('position=') < 0, '下一集从 0 开始（不带 position）');
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

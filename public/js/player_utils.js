@@ -24,63 +24,40 @@ function handleKeyboardShortcuts(e) {
     }
 }
 
-function saveToHistory() {
-    // Assumes currentEpisodes, currentVideoUrl, currentVideoTitle, currentEpisodeIndex are global
-    // Assumes dp is global (for dp.video.currentTime, dp.video.duration)
-    if (!currentEpisodes || currentEpisodes.length === 0 || !currentVideoUrl) {
-        console.warn('没有可用的剧集列表或视频URL，无法保存完整的历史记录');
-        return;
-    }
-    const urlParams = new URLSearchParams(window.location.search);
-    const sourceName = urlParams.get('source') || '';
-    const sourceCode = urlParams.get('source_code') || '';
-    const picParam = urlParams.get('pic') || '';
-    let currentPosition = 0;
-    let videoDuration = 0;
-    if (dp && dp.video) {
-        currentPosition = dp.video.currentTime;
-        videoDuration = dp.video.duration;
-    }
-    const videoInfo = {
-        title: currentVideoTitle,
-        cover: (picParam || window.__lvPlayPic || lvCoverFor(currentVideoTitle) || ''),
-        directVideoUrl: currentVideoUrl,
-        url: `player.html?url=${encodeURIComponent(currentVideoUrl)}&title=${encodeURIComponent(currentVideoTitle)}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}&index=${currentEpisodeIndex}&position=${Math.floor(currentPosition || 0)}`,
-        episodeIndex: currentEpisodeIndex,
-        sourceName: sourceName,
-        timestamp: Date.now(),
-        playbackPosition: currentPosition,
-        duration: videoDuration,
-        episodes: currentEpisodes && currentEpisodes.length > 0 ? [...currentEpisodes] : []
-    };
+/* 规范化的播放页地址：只保留「怎么找回这一集」，进度单独存在记录里 */
+function lvPlayerUrl() {
     try {
-        const history = JSON.parse(localStorage.getItem('viewingHistory') || '[]');
-        const existingIndex = history.findIndex(item => item.title === videoInfo.title);
-        if (existingIndex !== -1) {
-            history[existingIndex].episodeIndex = currentEpisodeIndex;
-            history[existingIndex].timestamp = Date.now();
-            history[existingIndex].sourceName = sourceName;
-            history[existingIndex].directVideoUrl = currentVideoUrl;
-            history[existingIndex].playbackPosition = currentPosition > 10 ? currentPosition : history[existingIndex].playbackPosition;
-            history[existingIndex].duration = videoDuration || history[existingIndex].duration;
-            history[existingIndex].url = videoInfo.url;
-            if (videoInfo.cover && !history[existingIndex].cover) history[existingIndex].cover = videoInfo.cover;
-            if (currentEpisodes && currentEpisodes.length > 0) {
-                if (!history[existingIndex].episodes || !Array.isArray(history[existingIndex].episodes) || history[existingIndex].episodes.length !== currentEpisodes.length) {
-                    history[existingIndex].episodes = [...currentEpisodes];
-                }
-            }
-            const updatedItem = history.splice(existingIndex, 1)[0];
-            history.unshift(updatedItem);
-        } else {
-            history.unshift(videoInfo);
-        }
-        if (history.length > 50) history.splice(50);
-        localStorage.setItem('viewingHistory', JSON.stringify(history));
-        console.log('成功保存历史记录');
+        var q = new URLSearchParams(window.location.search);
+        q.set('url', currentVideoUrl);
+        q.set('title', currentVideoTitle);
+        q.set('index', String(currentEpisodeIndex));
+        q.delete('position');
+        q.delete('picked');
+        q.set('auto', '0');
+        return 'player.html?' + q.toString();
     } catch (e) {
-        console.error('保存观看历史失败:', e);
+        return '';
     }
+}
+
+/* 3.4.2：不再要求「必须有剧集列表」才写——以前这一条让整条链路直接 return，
+   记录永远停在首页建的那条裸地址上，续看只能退回搜索。 */
+function saveToHistory() {
+    if (!currentVideoUrl || !currentVideoTitle) return;
+    var qs = new URLSearchParams(window.location.search);
+    var rec = {
+        title: currentVideoTitle,
+        sourceName: qs.get('source') || '',
+        sourceCode: qs.get('source_code') || '',
+        cover: qs.get('pic') || window.__lvPlayPic || lvCoverFor(currentVideoTitle) || '',
+        directVideoUrl: currentVideoUrl,
+        playerUrl: lvPlayerUrl(),
+        episodeIndex: currentEpisodeIndex,
+        playbackPosition: dp && dp.video ? dp.video.currentTime : 0,
+        duration: dp && dp.video ? dp.video.duration : 0,
+        episodes: currentEpisodes && currentEpisodes.length ? currentEpisodes : []
+    };
+    if (window.LVHist) window.LVHist.push(rec);
 }
 
 function startProgressSaveInterval() {
@@ -90,6 +67,7 @@ function startProgressSaveInterval() {
     progressSaveInterval = setInterval(saveCurrentProgress, 30000);
 }
 
+var lvLastSavedPos = -1;
 function saveCurrentProgress() {
     // Assumes dp, currentVideoTitle, currentEpisodeIndex, currentVideoUrl are global
     // Assumes getVideoId is global or imported
@@ -102,20 +80,24 @@ function saveCurrentProgress() {
     const progressData = { position: currentTime, duration: duration, timestamp: Date.now() };
     try {
         localStorage.setItem(progressKey, JSON.stringify(progressData));
-        const historyRaw = localStorage.getItem('viewingHistory');
-        if (historyRaw) {
-            const history = JSON.parse(historyRaw);
-            const idx = history.findIndex(item => item.title === currentVideoTitle && (item.episodeIndex === undefined || item.episodeIndex === currentEpisodeIndex));
-            if (idx !== -1) {
-                if (Math.abs((history[idx].playbackPosition || 0) - currentTime) > 2 || Math.abs((history[idx].duration || 0) - duration) > 2) {
-                    history[idx].playbackPosition = currentTime;
-                    history[idx].duration = duration;
-                    history[idx].timestamp = Date.now();
-                    localStorage.setItem('viewingHistory', JSON.stringify(history));
-                }
-            }
-        }
     } catch (e) { console.error('保存播放进度失败', e); }
+
+    /* 记录层：每 10 秒或有明显变化才写，避免电视上每 5 秒序列化一次大数据 */
+    if (!window.LVHist || !currentVideoUrl || !currentVideoTitle) return;
+    if (lvLastSavedPos >= 0 && Math.abs(currentTime - lvLastSavedPos) < 10) return;
+    lvLastSavedPos = currentTime;
+    window.LVHist.push({
+        title: currentVideoTitle,
+        sourceName: new URLSearchParams(window.location.search).get('source') || '',
+        sourceCode: new URLSearchParams(window.location.search).get('source_code') || '',
+        cover: new URLSearchParams(window.location.search).get('pic') || window.__lvPlayPic || lvCoverFor(currentVideoTitle) || '',
+        directVideoUrl: currentVideoUrl,
+        playerUrl: lvPlayerUrl(),
+        episodeIndex: currentEpisodeIndex,
+        playbackPosition: currentTime,
+        duration: duration,
+        episodes: currentEpisodes && currentEpisodes.length ? currentEpisodes : []
+    });
 }
 
 function clearVideoProgress() {

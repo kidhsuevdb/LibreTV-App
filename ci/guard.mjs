@@ -24,6 +24,13 @@ for (const f of ['public/js/play_sources.js', 'public/js/player_boot.js', 'publi
 for (const tag of ['js/play_sources.js', 'js/player_boot.js', 'js/player_failover.js']) {
   if (!player.includes(tag)) fail(`播放页缺少 ${tag}`);
 }
+// 3.4.2：观看记录层两端都要有，缺了续看/历史直接失效
+for (const f of ['public/js/resume_core.js']) {
+  if (!fs.existsSync(f)) fail(`缺少记录层 ${f}`);
+}
+for (const name of ['index', 'player']) {
+  if (!read(`public/${name}.html`).includes('js/resume_core.js')) fail(`${name}.html 没引入 resume_core.js`);
+}
 
 if (variant === 'phone') {
   if (!index.includes('libs/tailwindcss.min.js')) fail('手机首页丢了 tailwind 运行时');

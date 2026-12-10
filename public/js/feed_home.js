@@ -238,36 +238,31 @@
     return '<section class="lvf-sec lvf-sec-' + esc(sec.id) + '">' + head + body + '</section>';
   }
 
-  /* 续看：只读本地历史，不进 feed.json（规格 §3.1 注） */
+  /* 续看：数据来自 LVHist（记录层），这里只管怎么显示 */
   function resumeSection() {
+    var H = window.LVHist;
+    if (!H) return null;
     try {
-      var h = JSON.parse(lsGet('viewingHistory') || '[]');
-      if (!Array.isArray(h) || !h.length) return null;
-      var items = [];
-      for (var i = 0; i < h.length && items.length < 6; i++) {
-        var it = h[i];
-        if (!it || !it.title) continue;
-        var mins = it.playbackPosition > 10 ? Math.round(it.playbackPosition / 60) : 0;
-        var ep = typeof it.episodeIndex === 'number' && it.episodes && it.episodes.length > 1 ? '第' + (it.episodeIndex + 1) + '集' : '';
-        var r = [mins ? '看到 ' + mins + ' 分钟' : '上次看到一半'];
-        if (ep) r.push(ep);
-        items.push({
-          title: it.title,
-          cover: it.cover || it.vod_pic || (window.LVCover ? window.LVCover.coverForTitle(it.title) : ''),
+      var recs = H.resumeList(6);
+      if (!recs.length) return null;
+      var items = recs.map(function (rec) {
+        var t = H.targetOf(rec);
+        var multi = rec.episodes && rec.episodes.length > 1;
+        var line = '';
+        if (t.fromNext) line = '接着看第' + (t.index + 1) + '集';
+        else if (t.position > 10) line = '看到 ' + H.fmt(t.position);
+        else if (multi) line = '第' + (t.index + 1) + '集 · 上次看到一半';
+        else line = '上次看到一半';
+        return {
+          title: rec.title,
+          cover: rec.cover || (window.LVCover ? window.LVCover.coverForTitle(rec.title) : ''),
           rate: '',
           playable: true,
-          reason: r,
+          reason: [line],
           resume: true,
-          rurl: it.url || '',
-          directUrl: it.directVideoUrl || '',
-          episodeIndex: typeof it.episodeIndex === 'number' ? it.episodeIndex : 0,
-          playbackPosition: it.playbackPosition || 0,
-          episodes: Array.isArray(it.episodes) ? it.episodes : [],
-          sourceName: it.sourceName || '',
-          url: it.directVideoUrl || ''
-        });
-      }
-      if (!items.length) return null;
+          recKey: H.keyOf(rec.title, rec.sourceName)
+        };
+      });
       return { id: 'resume', kind: 'rail', title: '继续看', why: items.length + ' 部没看完', items: items };
     } catch (e) {
       return null;
@@ -347,46 +342,6 @@
   }
 
   /* ---------------- 点击 ---------------- */
-  /* 续看：直接回到上次那一集、那个时间点。
-     以前走 playVideo(裸 m3u8, 0)，既丢进度又会把历史记录改坏。 */
-  function resumePlay(it) {
-    var cover = it.cover || (window.LVCover ? window.LVCover.coverForTitle(it.title) : '');
-    var pos = it.playbackPosition > 10 ? Math.floor(it.playbackPosition) : 0;
-    var idx = it.episodeIndex || 0;
-    var target = '';
-
-    if (it.rurl && it.rurl.indexOf('player.html?') === 0) {
-      /* 老记录里存的就是播放页地址，参数最全（含 source_code），只改 index/position */
-      var q = new URLSearchParams(it.rurl.split('?')[1] || '');
-      q.set('index', String(idx));
-      if (pos) q.set('position', String(pos));
-      else q.delete('position');
-      if (cover) q.set('pic', cover);
-      q.set('auto', '0');
-      target = 'player.html?' + q.toString();
-    } else if (it.directUrl) {
-      target =
-        'player.html?url=' + encodeURIComponent(it.directUrl) +
-        '&title=' + encodeURIComponent(it.title) +
-        '&index=' + idx +
-        (it.sourceName ? '&source=' + encodeURIComponent(it.sourceName) : '') +
-        (pos ? '&position=' + pos : '') +
-        (cover ? '&pic=' + encodeURIComponent(cover) : '') +
-        '&auto=0';
-    }
-
-    if (!target) {
-      if (typeof window.fillAndSearchWithDouban === 'function') window.fillAndSearchWithDouban(it.title);
-      return;
-    }
-    try {
-      localStorage.setItem('currentEpisodes', JSON.stringify(it.episodes || []));
-      localStorage.setItem('currentVideoTitle', it.title);
-    } catch (e) {}
-    if (typeof window.showVideoPlayer === 'function') window.showVideoPlayer(target);
-    else location.href = target;
-  }
-
   /* 老记录没有封面：按片名补一次（有缓存、失败不重试），补到就换图并写回历史 */
   function backfillResume() {
     if (!window.LVCover) return;
@@ -423,7 +378,8 @@
       window.__lvPlayPic = it.cover || '';
     }
     if (it.resume) {
-      resumePlay(it);
+      if (it.recKey && window.LVHist) window.LVHist.open(it.recKey);
+      else if (typeof window.lvOpenResume === 'function') window.lvOpenResume(it.recKey);
       return;
     }
     if (it.url && typeof window.playVideo === 'function') {

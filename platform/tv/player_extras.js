@@ -20,6 +20,9 @@
   var TITLE = (qs.get('title') || '').trim();
   var CUR_URL = qs.get('url') || '';
   var CUR_SRC = qs.get('source') || '';
+  /* 3.4.2：换源也别把封面和 source_code 弄丢 */
+  var PIC = qs.get('pic') || '';
+  var SRC_CODE = qs.get('source_code') || '';
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return {
@@ -368,7 +371,10 @@
     } catch (e) {}
     var title = TITLE || curTitle();
     closeSheet(document.getElementById('lv-src-mask'));
-    location.href = 'player.html?url=' + encodeURIComponent(eps[idx]) + '&title=' + encodeURIComponent(title) + '&index=' + idx + '&position=' + pos + '&source=' + encodeURIComponent(item.name);
+    location.href = 'player.html?url=' + encodeURIComponent(eps[idx]) + '&title=' + encodeURIComponent(title) + '&index=' + idx + '&position=' + pos + '&source=' + encodeURIComponent(item.name) +
+      (SRC_CODE ? '&source_code=' + encodeURIComponent(SRC_CODE) : '') +
+      (PIC ? '&pic=' + encodeURIComponent(PIC) : '') +
+      '&auto=0&manual=1';
   }
 
   /* ---------------- 全屏：唯一入口 = DPlayer 的 web 全屏 ---------------- */
