@@ -5,7 +5,7 @@ on:
     inputs:
       version:
         description: "版本号（3.1.0 起带测速换源）"
-        default: "3.3.1"
+        default: "3.4.0"
         required: false
 
 permissions:
@@ -142,4 +142,6 @@ jobs:
           body: |
             ${{ matrix.variant }} 变体 · 版本 ${{ github.event.inputs.version }} · 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            3.3.1：首页每段横滑大卡 + 溢出修复；剧集改名电视剧；锁定缩放
+            3.4.0：封面解析层（豆瓣图带 Referer 转码 / 占位统一 / contract 校验）；
+            今日上线文案按数据年龄降级；续看存封面；筛选「有资源」精确匹配；
+            首装 6 个实测可用源；状态栏改深色。
