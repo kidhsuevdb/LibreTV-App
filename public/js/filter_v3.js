@@ -119,16 +119,11 @@
     }
     container.appendChild(listRow);
 
-    // 题材
+    // 题材（电影 / 剧集两张表，随内容类型切换）
     var genreGroup = mkGroup('题材', 'genre');
-    for (var g = 0; g < L.genres.length; g++) {
-      (function (name) {
-        genreGroup.body.appendChild(mkBtn(name, 'genre', name, function () {
-          pick('genre', name);
-        }));
-      })(L.genres[g]);
-    }
     genreGroup.box.id = 'lvf-genre-group';
+    genreGroup.body.id = 'lvf-genre-body';
+    fillGenres(genreGroup.body);
     container.appendChild(genreGroup.box);
 
     // 地区
@@ -178,6 +173,76 @@
     updateGenreLock();
     updateActiveBar();
     updateSortHint();
+  }
+
+  function fillGenres(body) {
+    if (!body) return;
+    var list = L.genresFor(S.type);
+    body.innerHTML = '';
+    for (var i = 0; i < list.length; i++) {
+      (function (name) {
+        body.appendChild(mkBtn(name, 'genre', name, function () {
+          pick('genre', name);
+        }));
+      })(list[i]);
+    }
+  }
+
+  // 切内容类型时题材表要跟着换；旧题材不在新表里就清掉
+  function refreshGenres() {
+    var list = L.genresFor(S.type);
+    if (S.genre && list.indexOf(S.genre) < 0) S.genre = '';
+    fillGenres(document.getElementById('lvf-genre-body'));
+    updateActive();
+  }
+
+  /* 有资源：只认 feed.json 里 playable=true 的片（当日已验证），其它不猜 */
+  var K_FEED = 'lvFeedCache';
+  function playableTitles() {
+    try {
+      var c = JSON.parse(localStorage.getItem(K_FEED) || 'null');
+      if (!c || !c.sections) return [];
+      var out = [];
+      for (var i = 0; i < c.sections.length; i++) {
+        var items = c.sections[i].items || [];
+        for (var j = 0; j < items.length; j++) {
+          if (items[j] && items[j].playable !== false && items[j].title) out.push(String(items[j].title));
+        }
+      }
+      return out;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // 给结果卡打「有资源」角标，返回命中数
+  function markPlayable(grid) {
+    var list = playableTitles();
+    if (!list.length || !grid) return 0;
+    var hit = 0;
+    var cards = grid.children || [];
+    for (var i = 0; i < cards.length; i++) {
+      var el = cards[i];
+      var txt = el.textContent || '';
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].length >= 2 && txt.indexOf(list[j]) >= 0) {
+          el.setAttribute('data-lv-play', '1');
+          if (!el.querySelector('.lvf-play-dot')) {
+            if (el.style && el.style.position !== 'relative') el.style.position = 'relative';
+            var dot = document.createElement('span');
+            dot.className = 'lvf-play-dot';
+            dot.style.cssText =
+              'position:absolute;top:6px;right:6px;background:rgba(22,163,74,.92);color:#fff;' +
+              'font-size:10px;line-height:16px;padding:0 5px;border-radius:4px;z-index:2';
+            dot.textContent = '有资源';
+            el.appendChild(dot);
+          }
+          hit++;
+          break;
+        }
+      }
+    }
+    return hit;
   }
 
   function mkGroup(title, openKey) {
@@ -333,6 +398,7 @@
     S.start = 0;
     S.loaded = 0;
     window.noMoreSearchPageFilterItems = false;
+    if (key === 'type' || key === 'list' || key === 'genre') refreshGenres();
     updateActive();
     updateGenreLock();
     updateActiveBar();
@@ -352,6 +418,7 @@
     } else {
       S[key] = '';
     }
+    if (key === 'type' || key === 'genre') refreshGenres();
     S.start = 0;
     S.loaded = 0;
     window.noMoreSearchPageFilterItems = false;
@@ -376,6 +443,7 @@
       localStorage.removeItem('lvfSortValue');
     } catch (e) {}
     window.noMoreSearchPageFilterItems = false;
+    refreshGenres();
     updateActive();
     updateGenreLock();
     updateActiveBar();
@@ -472,7 +540,8 @@
         renderCategoryGridCards({ subjects: list }, grid);
       }
       S.loaded += list.length;
-      countEl.textContent = String(S.loaded);
+      var playable = markPlayable(grid);
+      countEl.textContent = playable ? String(S.loaded) + ' 个 · ' + playable + ' 个有资源' : String(S.loaded);
       if (r.short) window.noMoreSearchPageFilterItems = true;
     }).catch(function (e) {
       console.warn('筛选失败', e);

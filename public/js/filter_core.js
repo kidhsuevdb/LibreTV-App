@@ -11,12 +11,15 @@
   LVF.ITEMS_PER_PAGE = 20;
 
   // 内容类型：选中值即标签。全部 = 电影 ∪ 剧集（两次请求合并）
+  // 六类：电影 / 剧集 / 综艺 / 动画 / 纪录片 / 短片（纪录片、短片从「题材」提上来）
   LVF.contentTypes = [
     { label: '全部', tags: ['电影', '电视剧'] },
     { label: '电影', tags: ['电影'] },
     { label: '剧集', tags: ['电视剧'] },
     { label: '综艺', tags: ['综艺'] },
-    { label: '动画', tags: ['动画'], lockGenre: true }
+    { label: '动画', tags: ['动画'], lockGenre: true },
+    { label: '纪录片', tags: ['纪录片'], lockGenre: true },
+    { label: '短片', tags: ['短片'], lockGenre: true }
   ];
 
   // 排序：只留热度 / 评分。「最新」实测是未上映无评分片，已移除
@@ -31,12 +34,22 @@
     { label: '冷门佳片', tag: '冷门佳片', sort: 'recommend' }
   ];
 
-  // 题材：豆瓣 movie genres 白名单（动画已独立成内容类型，故移除）
-  LVF.genres = [
+  // 题材分两张表：电影的 genres 和剧集的根本不是一套
+  LVF.genresMovie = [
     '喜剧', '爱情', '动作', '科幻', '悬疑', '犯罪', '惊悚', '冒险',
     '音乐', '历史', '奇幻', '恐怖', '战争', '传记', '歌舞', '武侠',
-    '灾难', '西部', '家庭', '剧情', '纪录片', '短片'
+    '灾难', '西部', '家庭', '剧情'
   ];
+  LVF.genresTv = [
+    '剧情', '爱情', '悬疑', '古装', '家庭', '喜剧', '犯罪', '历史',
+    '战争', '奇幻', '武侠', '科幻', '青春', '都市', '年代', '谍战',
+    '职场', '传记', '灾难', '西部'
+  ];
+  // 兼容旧引用：默认电影表
+  LVF.genres = LVF.genresMovie;
+  LVF.genresFor = function (typeLabel) {
+    return typeLabel === '剧集' ? LVF.genresTv : LVF.genresMovie;
+  };
 
   // 地区：label 是界面显示名，value 是豆瓣实际请求值
   LVF.countries = [
@@ -52,7 +65,14 @@
     { label: '意大利', value: '意大利' },
     { label: '西班牙', value: '西班牙' },
     { label: '印度', value: '印度' },
-    { label: '泰国', value: '泰国' }
+    { label: '泰国', value: '泰国' },
+    { label: '俄罗斯', value: '俄罗斯' },
+    { label: '加拿大', value: '加拿大' },
+    { label: '澳大利亚', value: '澳大利亚' },
+    { label: '瑞典', value: '瑞典' },
+    { label: '丹麦', value: '丹麦' },
+    { label: '巴西', value: '巴西' },
+    { label: '伊朗', value: '伊朗' }
   ];
 
   // 年份：近 10 年横排，「更早」再展开到 1980
@@ -133,9 +153,11 @@
     for (var j = 0; j < ct.tags.length; j++) {
       var tags = ct.tags[j];
       if (state.year) tags = tags + ',' + state.year;
+      var allow = LVF.genresFor(ct.label);
+      var genre = !ct.lockGenre && state.genre && allow.indexOf(state.genre) >= 0 ? state.genre : '';
       reqs.push({
         tags: tags,
-        genres: ct.lockGenre ? '' : (state.genre || ''),
+        genres: ct.lockGenre ? '' : genre,
         countries: LVF.countryValue(state.country),
         sort: sort
       });

@@ -1,0 +1,5 @@
+{
+  "version": "2026-12-10.1",
+  "note": "热搜词 → 豆瓣 id 的人工兜底。自动匹配靠「热搜词里出现片名」，漏掉的手写在这里；doubanId 必须能在 charts.json 的 subjects 里找到。",
+  "items": []
+}

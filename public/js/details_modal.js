@@ -59,6 +59,13 @@ async function showDetails(id, vod_name, sourceCode) {
         const modal = document.getElementById('modal');
         const modalTitleEl = document.getElementById('modalTitle'); // Renamed to avoid conflict
         const modalContent = document.getElementById('modalContent');
+        // 首页 feed 里有这部片时，详情顶部给一句结论（规格 §6）
+        var lvVerdictHtml = '';
+        try {
+            if (typeof window.lvVerdict === 'function') {
+                lvVerdictHtml = window.lvVerdict(vod_name || (videoData ? videoData.vod_name : '')) || '';
+            }
+        } catch (e) {}
         
         const videoData = data.list && data.list.length > 0 ? data.list[0] : null;
 
@@ -111,7 +118,7 @@ async function showDetails(id, vod_name, sourceCode) {
         if (parsedEpisodes.length > 0) {
             currentEpisodes = parsedEpisodes.map(ep => ep.url); // currentEpisodes from app_globals.js
             episodesReversed = false; // episodesReversed from app_globals.js
-            modalContent.innerHTML = `
+            modalContent.innerHTML = lvVerdictHtml + `
                 <div class="flex justify-end mb-2">
                     <button onclick="toggleEpisodeOrder('${sourceCode}')" class="px-4 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">

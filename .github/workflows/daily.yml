@@ -24,11 +24,18 @@ jobs:
         id: charts
         continue-on-error: true
         run: node scripts/charts.mjs
+      - name: 生成首页 feed 快照（评分/理由/在聊）
+        id: feed
+        continue-on-error: true
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: node scripts/feed.mjs
       - name: 提交
         run: |
           git config user.name "libretv-daily"
           git config user.email "daily@users.noreply.github.com"
           git add remote/daily.json remote/charts.json
+          git add remote/feed.json 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "无变化，跳过提交"
           else

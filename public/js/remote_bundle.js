@@ -443,6 +443,7 @@
     } catch (e) {}
   }
   function ensureDailySkeleton() {
+    if (window.LV_FEED_HOME && window.LV_FEED_HOME.enabled) return;
     if (document.getElementById('dailySection')) return;
     var h = dailyHost();
     if (!h.host) return;
@@ -607,6 +608,7 @@
     }, 90000);
   }
   function renderDaily(force) {
+    if (window.LV_FEED_HOME && window.LV_FEED_HOME.enabled) return;
     ensureDailySkeleton();
     var cached = readCache();
     if (cached) {

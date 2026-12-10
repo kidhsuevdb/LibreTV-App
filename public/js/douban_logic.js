@@ -299,6 +299,8 @@ async function loadNextBatchOfHomePageTags() {
 }
 
 function initHomePageDoubanContent() {
+    // 首页信号流接管时不渲染旧的 tag 分栏（见 maintenance/60-首页与筛选错位-规格.md）
+    if (window.LV_FEED_HOME && window.LV_FEED_HOME.enabled) return;
     const recommendationsContainer = document.getElementById('douban-recommendations-container');
     if (!recommendationsContainer) return;
     recommendationsContainer.innerHTML = ''; 

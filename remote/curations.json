@@ -1,0 +1,34 @@
+{
+  "version": "2026-12-10.1",
+  "note": "首页「主题策展」段。list 取 charts.json 里的榜单 key；按日期轮换。改完下次打开 App 生效。",
+  "weeks": [
+    {
+      "id": "cold_gem",
+      "title": "没人安利，但看完会谢它",
+      "intro": "豆瓣不低、看的人不多，今晚捡一部试试",
+      "list": "cold_gem",
+      "note": "冷门佳片 · 每周一换"
+    },
+    {
+      "id": "classic",
+      "title": "十年前的片子，还是最好那批",
+      "intro": "这些片不用介绍，但值得再看一遍",
+      "list": "classic",
+      "note": "经典重看 · 每周一换"
+    },
+    {
+      "id": "chinese_tv",
+      "title": "国产剧里最能熬夜的几部",
+      "intro": "一集接一集，第二天上班别怪我",
+      "list": "chinese_tv",
+      "note": "国产剧 · 每周一换"
+    },
+    {
+      "id": "american_tv",
+      "title": "美剧入坑，不用从头追",
+      "intro": "随便点一集就能看懂的几部",
+      "list": "american_tv",
+      "note": "美剧 · 每周一换"
+    }
+  ]
+}
