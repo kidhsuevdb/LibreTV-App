@@ -257,6 +257,17 @@
       '.lv-src-item.lv-ok .lv-src-state{color:#63d471}',
       '.lv-src-item.lv-ok.lv-slow .lv-src-state{color:#f5c518}',
       '.lv-src-item.lv-risky .lv-src-state{color:#ff7b72}',
+      '.lv-src-item.v-ok{border-color:rgba(99,212,113,.30)}',
+      '.lv-src-item.v-warn{border-color:rgba(245,197,24,.32)}',
+      '.lv-src-item.v-bad{border-color:rgba(255,123,114,.30)}',
+      '.lv-vd{display:inline-block;padding:1px 7px;border-radius:6px;font-size:11px;font-weight:700;margin-right:7px;vertical-align:2px}',
+      '.v-ok .lv-vd{background:rgba(99,212,113,.16);color:#63d471}',
+      '.v-warn .lv-vd{background:rgba(245,197,24,.16);color:#f5c518}',
+      '.v-bad .lv-vd{background:rgba(255,123,114,.16);color:#ff7b72}',
+      '.v-ok .lv-src-state{color:#9fe0a8}',
+      '.v-warn .lv-src-state{color:#f5c518}',
+      '.v-bad .lv-src-state{color:#ff9c94}',
+      '.lv-cur-dot{font-size:11px;color:#00ccff;margin-right:7px;border:1px solid rgba(0,204,255,.5);border-radius:6px;padding:1px 6px}',
       '.lv-src-family{width:100%;margin:-2px 0 8px;padding:8px 12px;border-radius:8px;background:#171717;border:1px dashed #2f2f2f;color:#8b8b8b;font:inherit;font-size:11px;text-align:left}',
       '.lv-src-family:active{background:#1f1f1f}',
       '.lv-src-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#777;font-size:11px;padding-top:8px;border-top:1px solid #262626}',
@@ -296,6 +307,16 @@
     return (it && it.ok && it.bitrate > 0 && it.mbps > 0) ? (it.mbps / it.bitrate) : 0;
   }
 
+  /** 一句话结论：流畅 / 一般 / 拥堵（余量为主，起播为辅） */
+  function verdictOf(it) {
+    if (!it || !it.ok) return { key: 'bad', text: '拥堵', cls: 'v-bad' };
+    var mg = marginOf(it);
+    var slowStart = (it.ms || 0) > 1500;
+    if (mg >= 1.5 && !slowStart) return { key: 'ok', text: '流畅', cls: 'v-ok' };
+    if (mg >= 1.2) return { key: 'warn', text: '一般', cls: 'v-warn' };
+    return { key: 'bad', text: '拥堵', cls: 'v-bad' };
+  }
+
   function rowFor(item, opts) {
     opts = opts || {};
     var b = document.createElement('button');
@@ -303,6 +324,7 @@
     b.className = 'lv-src-item';
     var name = item.sourceName || item.source_name || '源';
     var mg = marginOf(item);
+    var v = verdictOf(item);
     var stateText = '', subText = '';
     if (item.ok) {
       var meta = [];
@@ -315,16 +337,14 @@
       if (item.segDur) sub.push(item.segDur + 's/片');
       if (item.ms) sub.push(fmtMs(item.ms) + ' 起播');
       subText = sub.join(' · ');
-      if (opts.current) stateText = '正在用 · ' + stateText;
-      if (mg >= 1.5) b.classList.add('lv-ok');
-      else if (mg >= 1.2) b.classList.add('lv-ok', 'lv-slow');
-      else b.classList.add('lv-ok', 'lv-risky');
     } else {
       stateText = item.failReason || '不可用';
-      b.classList.add('lv-bad');
     }
     if (item.blocked) stateText += ' · 已降权';
-    b.innerHTML = '<span style="min-width:0"><b>' + esc(name) + '</b>' +
+    b.classList.add(v.cls);
+    b.innerHTML = '<span style="min-width:0"><span class="lv-vd">' + v.text + '</span>' +
+      (opts.current ? '<span class="lv-cur-dot">正在用</span>' : '') +
+      '<b>' + esc(name) + '</b>' +
       (subText ? '<div class="lv-src-sub">' + esc(subText) + '</div>' : '') + '</span>' +
       '<span class="lv-src-state">' + esc(stateText) + '</span>';
     if (opts.current) b.classList.add('lv-current');
@@ -414,8 +434,10 @@
     panel.innerHTML = '<div class="lv-src-head"><span>换源 · ' + esc(curTitle() || '当前视频') +
       '（第 ' + (curIndex() + 1) + ' 集）</span>' +
       '<button class="lv-sheet-x" type="button">关闭</button></div>' +
-      '<div class="lv-src-title">看「余量」＝谷值 ÷ 码率：≥1.5× 能稳住，1.2–1.5× 勉强，&lt;1.2× 会卡。' +
-      '换源停在当前集、当前进度。</div>' +
+      '<div class="lv-src-title"><span style="color:#63d471">流畅</span> ＝ 余量≥1.5× 且起播≤1.5s；' +
+      '<span style="color:#f5c518">一般</span> ＝ 余量 1.2–1.5×；' +
+      '<span style="color:#ff7b72">拥堵</span> ＝ 余量&lt;1.2× 或拉不动。' +
+      '余量 = 谷值 ÷ 码率。换源停在当前集、当前进度。</div>' +
       '<div class="lv-src-auto" id="lv-src-auto"></div>' +
       '<div class="lv-src-list" id="lv-src-list"></div>' +
       '<div class="lv-src-foot"><span id="lv-src-ft">当前：' + esc(CUR_SRC || '未知') + '</span>' +
