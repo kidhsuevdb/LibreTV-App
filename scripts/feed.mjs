@@ -27,6 +27,41 @@ const readJSON = (name, fallback) => {
   }
 };
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+
+/* 封面归一化：只允许 https 字符串，去掉 &amp;、协议相对、必死的图床。
+   2026-12-10 之前这里直接透传，导致 feed 里出现 {large,normal} 对象和 gstatic 图。 */
+const BLOCK_COVER_HOSTS = new Set([
+  'encrypted-tbn0.gstatic.com',
+  'encrypted-tbn1.gstatic.com',
+  'encrypted-tbn2.gstatic.com',
+  'encrypted-tbn3.gstatic.com',
+  'tbn0.gstatic.com',
+  'tbn1.gstatic.com',
+  'tbn2.gstatic.com',
+  'tbn3.gstatic.com',
+  'www.gstatic.com',
+  'ssl.gstatic.com',
+  'lh3.googleusercontent.com'
+]);
+const COVER_HOST_RE = /^https?:\/\/([^/?#]+)/i;
+function coverHost(u) {
+  const m = COVER_HOST_RE.exec(u || '');
+  return m ? m[1].toLowerCase() : '';
+}
+function normalizeCover(raw) {
+  let v = raw;
+  if (v && typeof v === 'object') v = v.normal || v.large || v.cover || v.url || v.pic || v.small || '';
+  let s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  s = s.replace(/&amp;/gi, '&').replace(/&#0*38;/gi, '&');
+  if (s.startsWith('//')) s = 'https:' + s;
+  if (!/^https?:\/\//i.test(s)) return '';
+  const host = coverHost(s);
+  if (BLOCK_COVER_HOSTS.has(host)) return '';
+  if (/^http:\/\//i.test(s) && /(^|\.)doubanio\.com$/.test(host)) s = 'https:' + s.slice(7);
+  return s;
+}
+
 const bj = () => new Date(Date.now() + 8 * 3600 * 1000);
 const bjDate = () => bj().toISOString().slice(0, 10);
 const bjStamp = () => bj().toISOString().replace('T', ' ').slice(0, 16) + ' +08';
@@ -214,7 +249,7 @@ function reasonFor(item, extra) {
   else if (/恐怖|惊悚/.test(g)) out.push('胆子大的深夜看');
   else if (/家庭|儿童/.test(g)) out.push('适合全家一起');
 
-  if (source) out.push(`${source}${episode ? '·' + episode : '·已验可播'}`);
+  if (source && !(extra && extra.hideSource)) out.push(`${source}${episode ? '·' + episode : '·已验可播'}`);
   return out.filter(Boolean).slice(0, 3).map((s) => clip(s, 26));
 }
 
@@ -249,7 +284,7 @@ function makeItem({ id, title, cover, rate, extra }) {
   return {
     doubanId: id || '',
     title: String(title || ''),
-    cover: cover || '',
+    cover: normalizeCover(cover),
     rate: String(rate || ''),
     playable: playableTitles.has(norm(title)),
     source: (extra && extra.source) || '',
@@ -323,7 +358,7 @@ if (top) {
     extra: { source: top.daily.source, episode: top.daily.remarks, url: top.daily.url }
   });
   it.enrich = top.enrich;
-  it.reason = reasonFor(it, { source: top.daily.source, episode: top.daily.remarks });
+  it.reason = reasonFor(it, { source: top.daily.source, episode: top.daily.remarks, hideSource: true });
   if (!top.enrich) it.reason.unshift('今天刚上架，豆瓣还没出分');
   const day = String(top.daily.time || '').slice(5, 10);
   sections.push({
@@ -355,11 +390,19 @@ for (const r of resolved) {
   newItems.push(item);
 }
 if (newItems.length) {
+  /* 「实时」必须是算出来的事实：daily.json 超过 6 小时就不再这么写 */
+  const stamp = String(daily.updated || daily.date || '').replace(/\s*\+08$/, '');
+  const upMs = Date.parse(stamp.replace(/-/g, '/'));
+  const ageH = isFinite(upMs) ? Math.max(0, (Date.now() - upMs) / 3600000) : 999;
+  const whyNew =
+    ageH <= 6
+      ? `实时 · ${stamp.slice(11) || '刚刚'} 已验可播`
+      : `截至 ${stamp.slice(5, 16)} · ${Math.round(ageH)} 小时前`;
   sections.push({
     id: 'today_new',
     kind: 'grid',
     title: '今日上线',
-    why: `实时 · ${String(daily.updated || daily.date || '').replace(/\s*\+08$/, '')} 实测可播`,
+    why: whyNew,
     items: newItems.map(strip)
   });
 }
@@ -372,7 +415,7 @@ for (const hw of hotwords.items || []) {
   const s = subjects[id];
   if (!id || !s || used.has(id) || seenHot.has(id)) continue;
   seenHot.add(id);
-  hotHits.push({ id, title: s.t, cover: s.c, rate: s.r, hot: 1e6, from: 'weibo', word: hw.word || s.t });
+  hotHits.push({ id, title: s.t, cover: normalizeCover(s.c), rate: s.r, hot: 1e6, from: 'weibo', word: hw.word || s.t });
 }
 
 if (hotWords.length) {
@@ -381,7 +424,7 @@ if (hotWords.length) {
     const s = subjects[id];
     const n = norm(s.t);
     if (!n || n.length < 2 || !s.r) continue;
-    pool.push({ id, title: s.t, cover: s.c, rate: s.r, n });
+    pool.push({ id, title: s.t, cover: normalizeCover(s.c), rate: s.r, n });
   }
   for (const w of hotWords) {
     const wn = norm(w.word);
@@ -415,7 +458,7 @@ if (hotHits.length) {
     else dbCount++;
     const item = makeItem({ id: h.id, title: h.title, cover: h.cover || h.cover_url, rate: h.rate || (h.rating && h.rating.value) || '' });
     item.playable = false;
-    item.cover = h.cover || h.cover_url || '';
+    item.cover = normalizeCover(h.cover || h.cover_url);
     item.reason = h.from === 'weibo' ? [clip('热搜：' + h.word, 24)] : ['豆瓣实时热门'];
     const play = resolved.find((r) => r.daily.title && norm(r.daily.title) === norm(h.title));
     if (play) {
@@ -547,7 +590,7 @@ async function fetchRealtimeHot() {
     .map((x) => ({
       id: String(x.id || ''),
       title: x.title || '',
-      cover: x.cover_url || x.pic || '',
+      cover: normalizeCover(x.cover_url || x.pic || ''),
       rating: x.rating || null
     }))
     .filter((x) => x.id && x.title);

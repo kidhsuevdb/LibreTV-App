@@ -116,10 +116,10 @@
       '.lvf-card{flex:0 0 144px;width:144px;min-width:0;max-width:100%;outline:none}',
       '.lvf-card:focus{outline:2px solid #ff4f9a;border-radius:10px}',
       '.lvf-poster{position:relative;width:100%;padding-top:150%;border-radius:8px;overflow:hidden;background:#151515}',
-      '.lvf-poster img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block}',
-      '.lvf-ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#3a3a42;background:linear-gradient(135deg,#1b1b1b,#262626)}',
-      '.lvf-badge{position:absolute;left:6px;bottom:6px;background:rgba(0,0,0,.66);border-radius:4px;font-size:11px;line-height:16px;padding:0 5px;color:#ffd43b}',
-      '.lvf-flag{position:absolute;right:6px;top:6px;z-index:2;background:rgba(0,0,0,.62);border:1px solid #383838;border-radius:4px;font-size:10px;line-height:15px;padding:0 5px;color:#bdbdbd}',
+      '.lvf-poster img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1}',
+      '.lvf-ph{position:absolute;inset:0;z-index:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#3a3a42;background:linear-gradient(135deg,#1b1b1b,#262626)}',
+      '.lvf-badge{position:absolute;left:6px;bottom:6px;z-index:2;background:rgba(0,0,0,.66);border-radius:4px;font-size:11px;line-height:16px;padding:0 5px;color:#ffd43b}',
+      '.lvf-flag{position:absolute;right:6px;top:6px;z-index:2;background:rgba(0,0,0,.72);border:1px solid #4a4a52;border-radius:4px;font-size:11px;line-height:16px;padding:0 5px;color:#e8e8e8}',
       '.lvf-name{font-size:12.5px;margin-top:6px;color:#ececec;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.lvf-r1{font-size:11px;color:#8b8b8b;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.lvf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 2px}',
@@ -153,17 +153,21 @@
     return '';
   }
   function posterHTML(it) {
-    var img = it.cover
-      ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(it.cover) + '" alt="">'
-      : '';
-    var ph = it.cover
-      ? ''
-      : '<span class="lvf-ph">' + esc(String(it.title || '?').trim().charAt(0) || '?') + '</span>';
+    var C = window.LVCover;
+    var cover = C ? C.normalize(it.cover) : it.cover;
+    if (C) C.remember(it.title, cover);
+    var img = C
+      ? C.img(cover, it.title)
+      : cover
+        ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(cover) + '" alt="">'
+        : '';
+    /* 占位常驻在底层：图加载成功会盖住它，失败/无图时露出片名首字 */
+    var ph = '<span class="lvf-ph">' + esc(String(it.title || '?').trim().charAt(0) || '?') + '</span>';
     var badge = badgeOf(it);
     return (
       '<div class="lvf-poster">' +
-      img +
       ph +
+      img +
       (badge ? '<span class="lvf-badge">' + badge + '</span>' : '') +
       (!isPlayable(it) ? '<span class="lvf-flag">未上架</span>' : '') +
       '</div>'
@@ -249,7 +253,7 @@
         if (ep) r.push(ep);
         items.push({
           title: it.title,
-          cover: it.cover || it.vod_pic || '',
+          cover: it.cover || it.vod_pic || (window.LVCover ? window.LVCover.coverForTitle(it.title) : ''),
           rate: '',
           playable: true,
           reason: r,
@@ -338,6 +342,10 @@
   window.__lvfOpen = function (i) {
     var it = LF.items[i];
     if (!it) return;
+    if (window.LVCover) {
+      window.LVCover.remember(it.title, it.cover);
+      window.__lvPlayPic = it.cover || '';
+    }
     if (it.url && typeof window.playVideo === 'function') {
       window.playVideo(it.url, it.title, it.source || '', 0);
       return;

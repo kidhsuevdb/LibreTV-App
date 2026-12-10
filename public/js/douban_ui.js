@@ -9,6 +9,14 @@
 
 console.log('douban_ui.js loaded');
 
+// 标题/评分要进 HTML 与 onclick 属性，必须真转义（历史上这里被误改成 no-op，
+// 片名带 ' 或 & 时点击会失效）
+function lvEscHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+
 function fillSearchInput(title) {
     if (!title) return;
     const safeTitle = title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
@@ -248,8 +256,9 @@ function renderDoubanCardsAsCarousel(data, carouselTrackElement, type, tagForCon
     data.subjects.forEach(item => { 
         const card = document.createElement("div");
         card.className = "flex-shrink-0 w-36 sm:w-40 bg-[#111] hover:bg-[#222] transition-all duration-300 rounded-lg overflow-hidden flex flex-col transform hover:scale-105 shadow-md hover:shadow-lg";
-        const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
-        const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
+        card.setAttribute('data-title', String(item.title || ''));
+        const safeTitle = lvEscHtml(item.title);
+        const safeRate = lvEscHtml(item.rate || '暂无');
         let originalCoverUrl = item.cover || LV_COVER_FALLBACK;
         if (originalCoverUrl && originalCoverUrl.includes('doubanio.com')) {
             originalCoverUrl = originalCoverUrl.replace(/@.*?$/, '');
@@ -296,8 +305,9 @@ function renderCategoryGridCards(data, gridContainer) {
     data.subjects.forEach(item => { 
         const card = document.createElement("div");
         card.className = "card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md flex flex-col";
-        const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
-        const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
+        card.setAttribute('data-title', String(item.title || ''));
+        const safeTitle = lvEscHtml(item.title);
+        const safeRate = lvEscHtml(item.rate || '暂无');
         // Use item.cover_url if available (from chart API), otherwise use item.cover
         let coverImage = item.cover_url || item.cover || LV_COVER_FALLBACK;
         if (coverImage && coverImage.includes('doubanio.com')) {
@@ -344,8 +354,9 @@ function renderDoubanSearchResultsGrid(data, gridContainer) {
     data.subjects.forEach(item => {
         const card = document.createElement("div");
         card.className = "card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md flex flex-col";
-        const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
-        const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
+        card.setAttribute('data-title', String(item.title || ''));
+        const safeTitle = lvEscHtml(item.title);
+        const safeRate = lvEscHtml(item.rate || '暂无');
         // Use item.cover_url if available (from chart API), otherwise use item.cover
         let coverImage = item.cover_url || item.cover || LV_COVER_FALLBACK;
         if (coverImage && coverImage.includes('doubanio.com')) {
