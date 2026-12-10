@@ -338,27 +338,80 @@ function getViewingHistory() {
     }
 }
 
-// 历史页点一行：有地址就续播，没地址才去搜索
-function lvOpenHistoryRow(el) {
-    if (!el) return;
-    var key = el.getAttribute('data-key') || '';
-    if (typeof window.lvOpenResume === 'function') window.lvOpenResume(key);
+/* ================= 历史页：按片聚合 + 多选删除（3.4.3） ================= */
+var lvSelectMode = false;
+var lvSelected = {};
+var lvDoneOpen = false;
+var lvUndoRecords = null;
+var lvUndoTimer = null;
+var lvSkipClick = false;
+var lvLongPressTimer = null;
+
+function lvHistGroups() {
+    return window.LVHist ? window.LVHist.groups() : [];
 }
 
-// 删除一条记录（按 key）
-function lvDeleteHistoryRow(ev, el) {
-    if (ev) {
-        ev.stopPropagation();
-        ev.preventDefault && ev.preventDefault();
+/* 一行 HTML */
+function lvHistRow(g) {
+    const H = window.LVHist;
+    const esc = lvEsc;
+    const main = g.main || {};
+    const t = g.target || { index: 0, position: 0, finished: false, fromNext: false };
+    const multi = main.episodes && main.episodes.length > 1;
+    const epText = multi ? '第' + (t.index + 1) + '集' : '';
+    const pos = Number(main.playbackPosition) || 0;
+    const dur = Number(main.duration) || 0;
+    const fmt = (H && H.fmt) ? H.fmt : formatPlaybackTime;
+
+    let meta = [];
+    if (epText) meta.push(epText);
+    meta.push(esc(g.sourceName || '未知来源'));
+    if (g.multiSource) meta.push(g.items.length + ' 个源');
+
+    let progressHtml = '';
+    let badge = '';
+    if (g.finished) {
+        badge = '<span style="margin-left:8px;font-size:11px;color:#8b8b8b;border:1px solid #333;border-radius:4px;padding:0 5px">已看完</span>';
+    } else if (t.fromNext) {
+        badge = '<span style="margin-left:8px;font-size:11px;color:#63d471;border:1px solid rgba(99,212,113,.4);border-radius:4px;padding:0 5px">接着看</span>';
+        progressHtml = '<div class="progress-text" style="color:#63d471;margin-top:4px">上一集看完了，点开从第' + (t.index + 1) + '集开始</div>';
+    } else if (pos > 10 && dur > 0) {
+        const percent = Math.max(1, Math.min(100, Math.round((pos / dur) * 100)));
+        progressHtml = '<div class="history-progress">' +
+            '<div class="progress-bar"><div class="progress-filled" style="width:' + percent + '%"></div></div>' +
+            '<div class="progress-text">看到 ' + fmt(pos) + ' / ' + fmt(dur) + '</div>' +
+            '</div>';
     }
-    var key = el && el.getAttribute ? el.getAttribute('data-key') : '';
-    if (!key || !window.LVHist) return;
-    var list = window.LVHist.read().filter(function (r) {
-        return window.LVHist.keyOf(r.title, r.sourceName) !== key;
-    });
-    window.LVHist.writeList(list);
-    loadViewingHistory();
-    showToast('已删除该记录', 'success');
+
+    const cover = g.cover || (window.LVCover ? window.LVCover.coverForTitle(g.title) : '') || '';
+    const initial = esc((String(g.title || '?').trim().charAt(0) || '?'));
+    const gk = esc(g.key);
+    const on = !!lvSelected[g.key];
+    const check = lvSelectMode
+        ? '<span style="flex:0 0 22px;width:22px;height:22px;border-radius:50%;border:2px solid ' + (on ? '#ff4f9a' : '#4a4a52') + ';background:' + (on ? '#ff4f9a' : 'transparent') + ';display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;line-height:1">' + (on ? '✓' : '') + '</span>'
+        : '';
+
+    return '<div class="history-item cursor-pointer" data-gkey="' + gk + '" onclick="lvOpenHistoryRow(this)" ' +
+        'style="display:flex;align-items:center;gap:12px;position:relative;padding:8px 0' + (g.finished ? ';opacity:.55' : '') + '">' +
+        check +
+        '<div class="history-poster" data-hist-title="' + esc(g.title) + '" ' +
+        'style="position:relative;flex:0 0 56px;width:56px;height:84px;border-radius:6px;overflow:hidden;background:#242424">' +
+        '<span class="lvf-ph" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#4a4a52;font-weight:700;font-size:20px">' + initial + '</span>' +
+        (cover ? '<img src="' + esc(cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1" onerror="this.style.display=\'none\'">' : '') +
+        '</div>' +
+        '<div class="history-info" style="flex:1 1 auto;min-width:0;padding-right:8px">' +
+        '<div class="history-title">' + esc(g.title) + '</div>' +
+        '<div class="history-meta">' + meta.join(' · ') + badge + '</div>' +
+        progressHtml +
+        '<div class="history-time">' + formatTimestamp(g.updatedAt || Date.now()) + '</div>' +
+        '</div>' +
+        '</div>';
+}
+
+function lvEsc(v) {
+    return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // 设置页「播放记录」状态：最近一次落库是否成功（排查续看问题用）
@@ -370,100 +423,86 @@ function renderSaveStatus() {
         box.textContent = '还没有记录';
         return;
     }
-    const esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const H = window.LVHist;
     const when = formatTimestamp(s.at || Date.now());
     const pos = H ? H.fmt(s.pos) : '';
     const total = s.total ? ' / ' + H.fmt(s.total) : '';
     box.innerHTML = '<span style="color:' + (s.ok ? '#63d471' : '#ff6b6b') + '">' +
-        (s.ok ? '已保存' : '保存失败') + '</span> · ' + esc(s.title || '') +
+        (s.ok ? '已保存' : '保存失败') + '</span> · ' + lvEsc(s.title || '') +
         ' 第' + ((s.ep || 0) + 1) + '集 · ' + pos + total +
         '<span style="color:#555"> · ' + when + '</span>';
 }
 
-// 加载观看历史并渲染（3.4.2：带真实进度、已看完标记，点一行就续播）
+/* 顶部工具条（管理 / 已选 N / 全选 / 删除 / 取消） */
+function lvHistToolbar(count) {
+    const box = document.getElementById('lvHistBar');
+    if (!box) return;
+    if (!lvSelectMode) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+    }
+    box.style.display = 'flex';
+    box.innerHTML =
+        '<span style="flex:1 1 auto;font-size:13px;color:#ddd">已选 ' + count + ' 项</span>' +
+        '<button onclick="lvHistSelectAll()" style="background:#2a2a30;border:1px solid #3a3a40;color:#ddd;border-radius:8px;font-size:12px;padding:6px 12px">全选</button>' +
+        '<button onclick="lvHistDeleteSelected()" style="background:#ff4f9a;border:0;color:#fff;border-radius:8px;font-size:12px;padding:6px 12px;margin-left:8px">删除</button>' +
+        '<button onclick="lvHistExitSelect()" style="background:transparent;border:1px solid #3a3a40;color:#aaa;border-radius:8px;font-size:12px;padding:6px 12px;margin-left:8px">取消</button>';
+}
+
+/* 加载观看历史并渲染（按片聚合；手机长按/电视「管理」进多选） */
 function loadViewingHistory() {
     const historyList = document.getElementById('historyList');
     if (!historyList) return;
 
-    const history = getViewingHistory();
-    if (!history.length) {
+    const gs = lvHistGroups();
+    const btnManage = document.getElementById('lvHistManage');
+    const btnClear = document.getElementById('lvHistClear');
+
+    if (!gs.length) {
         historyList.innerHTML = '<div class="text-center text-gray-500 py-8">暂无观看记录' +
             '<div style="font-size:12px;color:#555;margin-top:6px">看过的片会出现在这里，点一下就接着上次</div></div>';
+        if (btnManage) btnManage.style.display = 'none';
+        if (btnClear) btnClear.style.display = 'none';
+        lvSelectMode = false;
+        lvSelected = {};
+        lvHistToolbar(0);
         return;
     }
-
-    function esc(s) {
-        return String(s == null ? '' : s)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    if (btnManage) {
+        btnManage.style.display = '';
+        btnManage.textContent = lvSelectMode ? '完成' : '管理';
     }
+    if (btnClear) btnClear.style.display = lvSelectMode ? 'none' : '';
 
-    const list = history.map(function (item) {
-        const H = window.LVHist;
-        const t = H ? H.targetOf(item) : { index: item.episodeIndex || 0, position: item.playbackPosition || 0, finished: false, fromNext: false };
-        const key = H ? H.keyOf(item.title, item.sourceName) : (item.title || '');
-        const safeTitle = esc(item.title);
-        const safeSource = esc(item.sourceName || '未知来源');
-        const multi = item.episodes && item.episodes.length > 1;
-        const epText = multi ? '第' + (t.index + 1) + '集' : '';
+    const active = gs.filter((g) => !g.finished);
+    const done = gs.filter((g) => g.finished);
+    const parts = [];
 
-        const pos = Number(item.playbackPosition) || 0;
-        const dur = Number(item.duration) || 0;
-        const fmt = (H && H.fmt) ? H.fmt : formatPlaybackTime;
-        let progressHtml = '';
-        if (!t.finished && pos > 10 && dur > 0) {
-            const percent = Math.max(1, Math.min(100, Math.round((pos / dur) * 100)));
-            progressHtml =
-                '<div class="history-progress">' +
-                '<div class="progress-bar"><div class="progress-filled" style="width:' + percent + '%"></div></div>' +
-                '<div class="progress-text">看到 ' + fmt(pos) + ' / ' + fmt(dur) + '</div>' +
-                '</div>';
-        } else if (t.fromNext) {
-            progressHtml = '<div class="progress-text" style="color:#63d471;margin-top:4px">上一集看完了，点开从第' + (t.index + 1) + '集开始</div>';
-        }
+    if (active.length) {
+        parts.push('<div style="font-size:12px;color:#666;padding:2px 0 6px">看了一半 · ' + active.length + ' 部</div>');
+        parts.push(active.map(lvHistRow).join(''));
+    }
+    if (done.length) {
+        parts.push('<div onclick="lvHistToggleDone()" class="cursor-pointer" style="display:flex;align-items:center;gap:6px;padding:14px 2px 8px;font-size:12px;color:#777">' +
+            '<span>已看完 · ' + done.length + ' 部</span><span style="font-size:11px">' + (lvDoneOpen ? '▴' : '▾') + '</span></div>');
+        if (lvDoneOpen) parts.push(done.map(lvHistRow).join(''));
+    }
+    historyList.innerHTML = parts.join('');
 
-        let badge = '';
-        if (t.finished) badge = '<span style="margin-left:8px;font-size:11px;color:#8b8b8b;border:1px solid #333;border-radius:4px;padding:0 5px">已看完</span>';
-        else if (t.fromNext) badge = '<span style="margin-left:8px;font-size:11px;color:#63d471;border:1px solid rgba(99,212,113,.4);border-radius:4px;padding:0 5px">接着看</span>';
-
-        const cover = item.cover || (window.LVCover ? window.LVCover.coverForTitle(item.title) : '') || '';
-        const initial = esc((String(item.title || '?').trim().charAt(0) || '?'));
-        const posterHtml = '<div class="history-poster" data-hist-title="' + esc(item.title) + '" ' +
-            'style="position:relative;flex:0 0 56px;width:56px;height:84px;border-radius:6px;overflow:hidden;background:#242424">' +
-            '<span class="lvf-ph" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#4a4a52;font-weight:700;font-size:20px">' + initial + '</span>' +
-            (cover ? '<img src="' + esc(cover) + '" alt="" loading="lazy" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1" onerror="this.style.display=\'none\'">' : '') +
-            '</div>';
-
-        return '<div class="history-item cursor-pointer" data-key="' + esc(key) + '" onclick="lvOpenHistoryRow(this)" ' +
-            'style="display:flex;align-items:center;gap:12px;position:relative;padding:8px 0">' +
-            '<button data-key="' + esc(key) + '" onclick="lvDeleteHistoryRow(event,this)" ' +
-            'style="position:absolute;right:0;top:6px;z-index:2;background:transparent;border:0;color:#555;font-size:16px;line-height:1;padding:4px 6px" title="删除记录">×</button>' +
-            posterHtml +
-            '<div class="history-info" style="flex:1 1 auto;min-width:0;padding-right:18px">' +
-            '<div class="history-title">' + safeTitle + '</div>' +
-            '<div class="history-meta"><span class="history-episode">' + epText + '</span>' +
-            (epText ? '<span class="history-separator"> · </span>' : '') +
-            '<span class="history-source">' + safeSource + '</span>' + badge + '</div>' +
-            progressHtml +
-            '<div class="history-time">' + formatTimestamp(item.updatedAt || item.timestamp || Date.now()) + '</div>' +
-            '</div>' +
-            '</div>';
-    });
-    historyList.innerHTML = list.join('');
-
-    if (history.length > 5) historyList.classList.add('pb-4');
+    if (gs.length > 4) historyList.classList.add('pb-4');
+    lvHistToolbar(Object.keys(lvSelected).length);
 
     // 没有封面的旧记录：按片名补一次，补到就换图并写回
     if (window.LVCover) {
-        history.forEach(function (item) {
-            if (!item || !item.title || item.cover) return;
-            window.LVCover.backfill(item.title, function (url) {
+        gs.forEach(function (g) {
+            if (!g.title || g.cover) return;
+            window.LVCover.backfill(g.title, function (url) {
                 if (!url) return;
-                window.LVCover.saveHistoryCover(item.title, url);
+                window.LVCover.saveHistoryCover(g.title, url);
                 const boxes = historyList.querySelectorAll('.history-poster');
                 for (let i = 0; i < boxes.length; i++) {
-                    if (boxes[i].getAttribute('data-hist-title') !== item.title) continue;
+                    if (boxes[i].getAttribute('data-hist-title') !== g.title) continue;
                     const img = boxes[i].querySelector('img');
                     if (img) {
                         img.setAttribute('data-cover', url);
@@ -475,6 +514,123 @@ function loadViewingHistory() {
         });
     }
 }
+
+function lvHistToggleDone() {
+    lvDoneOpen = !lvDoneOpen;
+    loadViewingHistory();
+}
+
+/* 点一行：多选时勾选；已看完从头重看；其余续播 */
+function lvOpenHistoryRow(el) {
+    if (!el || lvSkipClick) return;
+    const gk = el.getAttribute('data-gkey') || '';
+    if (!gk || !window.LVHist) return;
+    if (lvSelectMode) {
+        if (lvSelected[gk]) delete lvSelected[gk];
+        else lvSelected[gk] = true;
+        loadViewingHistory();
+        return;
+    }
+    const g = window.LVHist.findGroup(gk);
+    window.LVHist.openGroup(gk, !!(g && g.finished));
+}
+
+function lvHistEnterSelect(gkey) {
+    lvSelectMode = true;
+    lvSelected = {};
+    if (gkey) lvSelected[gkey] = true;
+    lvSkipClick = true;
+    setTimeout(function () { lvSkipClick = false; }, 600);
+    loadViewingHistory();
+}
+
+function lvHistExitSelect() {
+    lvSelectMode = false;
+    lvSelected = {};
+    loadViewingHistory();
+}
+
+function lvHistManage() {
+    if (lvSelectMode) lvHistExitSelect();
+    else lvHistEnterSelect('');
+}
+
+function lvHistSelectAll() {
+    const gs = lvHistGroups();
+    const all = gs.every((g) => lvSelected[g.key]);
+    lvSelected = {};
+    if (!all) gs.forEach((g) => { lvSelected[g.key] = true; });
+    loadViewingHistory();
+}
+
+function lvHistDeleteSelected() {
+    const keys = Object.keys(lvSelected);
+    if (!keys.length || !window.LVHist) return;
+    let removed = [];
+    keys.forEach(function (k) { removed = removed.concat(window.LVHist.removeGroup(k)); });
+    lvSelectMode = false;
+    lvSelected = {};
+    loadViewingHistory();
+    lvHistShowUndo(removed);
+}
+
+/* 5 秒撤销条 */
+function lvHistShowUndo(records) {
+    const bar = document.getElementById('lvUndoBar');
+    if (!bar || !records || !records.length) return;
+    lvUndoRecords = records;
+    clearTimeout(lvUndoTimer);
+    bar.style.display = 'flex';
+    bar.innerHTML = '<span style="flex:1 1 auto;font-size:13px;color:#ddd">已删除 ' + records.length + ' 条记录</span>' +
+        '<button onclick="lvHistUndo()" style="background:#ff4f9a;border:0;color:#fff;border-radius:8px;font-size:12px;padding:6px 14px">撤销</button>';
+    lvUndoTimer = setTimeout(function () {
+        bar.style.display = 'none';
+        lvUndoRecords = null;
+    }, 5000);
+}
+
+function lvHistUndo() {
+    if (lvUndoRecords && window.LVHist) window.LVHist.restore(lvUndoRecords);
+    lvUndoRecords = null;
+    clearTimeout(lvUndoTimer);
+    const bar = document.getElementById('lvUndoBar');
+    if (bar) bar.style.display = 'none';
+    loadViewingHistory();
+    showToast('已撤销', 'success');
+}
+
+/* 手机：长按一行进多选（500ms） */
+(function () {
+    function rowOf(e) {
+        let el = e.target;
+        while (el && el !== document.body) {
+            if (el.classList && el.classList.contains('history-item')) return el;
+            el = el.parentNode;
+        }
+        return null;
+    }
+    document.addEventListener('touchstart', function (e) {
+        if (lvSelectMode) return;
+        const row = rowOf(e);
+        if (!row) return;
+        const gk = row.getAttribute('data-gkey');
+        clearTimeout(lvLongPressTimer);
+        lvLongPressTimer = setTimeout(function () { lvHistEnterSelect(gk); }, 500);
+    }, { passive: true });
+    function clear() { clearTimeout(lvLongPressTimer); }
+    document.addEventListener('touchend', clear);
+    document.addEventListener('touchmove', clear);
+    document.addEventListener('touchcancel', clear);
+})();
+
+/* 电视返回键：多选时先退多选（tv_nav 会调） */
+window.lvHistoryBack = function () {
+    if (lvSelectMode) {
+        lvHistExitSelect();
+        return true;
+    }
+    return false;
+};
 
 // 格式化播放时间为 mm:ss 格式
 function formatPlaybackTime(seconds) {
@@ -585,6 +741,8 @@ function clearViewingHistory() {
     try {
         if (window.LVHist) window.LVHist.writeList([]);
         else localStorage.removeItem('viewingHistory');
+        lvSelectMode = false;
+        lvSelected = {};
         loadViewingHistory();
         showToast('观看历史已清空', 'success');
     } catch (e) {

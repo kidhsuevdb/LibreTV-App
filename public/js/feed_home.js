@@ -238,29 +238,29 @@
     return '<section class="lvf-sec lvf-sec-' + esc(sec.id) + '">' + head + body + '</section>';
   }
 
-  /* 续看：数据来自 LVHist（记录层），这里只管怎么显示 */
+  /* 续看：数据来自 LVHist（按片聚合），这里只管怎么显示 */
   function resumeSection() {
     var H = window.LVHist;
     if (!H) return null;
     try {
-      var recs = H.resumeList(6);
-      if (!recs.length) return null;
-      var items = recs.map(function (rec) {
-        var t = H.targetOf(rec);
-        var multi = rec.episodes && rec.episodes.length > 1;
+      var gs = H.resumeGroups(10);
+      if (!gs.length) return null;
+      var items = gs.map(function (grp) {
+        var t = grp.target;
+        var multi = grp.main && grp.main.episodes && grp.main.episodes.length > 1;
         var line = '';
         if (t.fromNext) line = '接着看第' + (t.index + 1) + '集';
         else if (t.position > 10) line = '看到 ' + H.fmt(t.position);
         else if (multi) line = '第' + (t.index + 1) + '集 · 上次看到一半';
         else line = '上次看到一半';
         return {
-          title: rec.title,
-          cover: rec.cover || (window.LVCover ? window.LVCover.coverForTitle(rec.title) : ''),
+          title: grp.title,
+          cover: grp.cover || (window.LVCover ? window.LVCover.coverForTitle(grp.title) : ''),
           rate: '',
           playable: true,
           reason: [line],
           resume: true,
-          recKey: H.keyOf(rec.title, rec.sourceName)
+          recKey: grp.key
         };
       });
       return { id: 'resume', kind: 'rail', title: '继续看', why: items.length + ' 部没看完', items: items };
@@ -378,7 +378,7 @@
       window.__lvPlayPic = it.cover || '';
     }
     if (it.resume) {
-      if (it.recKey && window.LVHist) window.LVHist.open(it.recKey);
+      if (it.recKey && window.LVHist) window.LVHist.openGroup(it.recKey);
       else if (typeof window.lvOpenResume === 'function') window.lvOpenResume(it.recKey);
       return;
     }

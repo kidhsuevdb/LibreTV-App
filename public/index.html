@@ -172,12 +172,14 @@
 
         <!-- Tab Content: History -->
         <div id="page-history" class="page-content hidden container mx-auto px-4 py-8">
-            <div class="flex justify-between items-center mb-6">
+            <div class="flex justify-between items-center mb-4">
                 <h3 class="text-2xl font-bold gradient-text">观看历史</h3>
-                <button onclick="clearViewingHistory()" class="px-4 py-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">
-                    清空历史记录
-                </button>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <button id="lvHistManage" onclick="lvHistManage()" style="display:none;padding:6px 14px;background:#242428;border:1px solid #3a3a40;color:#ddd;border-radius:8px;font-size:13px">管理</button>
+                    <button id="lvHistClear" onclick="clearViewingHistory()" style="padding:6px 14px;background:#242428;border:1px solid #3a3a40;color:#ddd;border-radius:8px;font-size:13px">清空</button>
+                </div>
             </div>
+            <div id="lvHistBar" style="display:none;align-items:center;gap:8px;padding:8px 0 10px"></div>
             <div id="historyList" class="pb-4">
                 <!-- 历史记录将在这里动态显示 -->
                 <div class="text-center text-gray-500 py-8">暂无观看记录</div>
@@ -345,6 +347,9 @@
             </div>
         </div>
     </main>
+
+    <!-- 删除撤销条（3.4.3） -->
+    <div id="lvUndoBar" style="display:none;position:fixed;left:12px;right:12px;bottom:76px;z-index:60;align-items:center;gap:10px;background:#1c1c22;border:1px solid #333;border-radius:12px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.5)"></div>
 
     <!-- Bottom Navigation Bar -->
     <nav id="bottomNav" class="fixed bottom-0 left-0 right-0 bg-[#111] border-t border-[#333] flex justify-around items-center h-16 z-50">

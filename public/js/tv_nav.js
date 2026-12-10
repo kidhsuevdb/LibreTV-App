@@ -792,6 +792,8 @@
   }
   function homeBack() {
     if (closeTopModal()) return 'handled';
+    /* 3.4.3：历史页多选时，返回先退多选，不要直接回首页 */
+    if (typeof window.lvHistoryBack === 'function' && window.lvHistoryBack()) return 'handled';
     var id = currentPageId();
     if (id && id !== 'page-home') {
       if (typeof window.navigateToTab === 'function') {

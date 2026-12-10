@@ -269,6 +269,120 @@
     return true;
   }
 
+  /* ---------------- 按片聚合（3.4.3） ---------------- */
+  /* 片名归一化：剥掉 [解说] / （国语）/ 年份 / 第N季，再去标点空格。
+     和封面回填同一套思路，只为了让「同一部片的不同叫法」合成一条。 */
+  function normTitle(t) {
+    var s = String(t == null ? '' : t).toLowerCase();
+    s = s.replace(/\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）/g, ' ');
+    s = s.replace(/(19|20)\d{2}/g, ' ');
+    s = s.replace(/第[0-9一二三四五六七八九十百零]+季/g, ' ');
+    s = s.replace(/[\s\p{P}\p{S}]/gu, '');
+    return s || String(t == null ? '' : t);
+  }
+
+  function groups() {
+    var list = read();
+    var map = {};
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      var g = normTitle(r.title);
+      if (!map[g]) {
+        map[g] = { key: g, title: r.title, items: [], updatedAt: 0 };
+        out.push(map[g]);
+      }
+      map[g].items.push(r);
+      if (toNum(r.updatedAt) >= map[g].updatedAt) {
+        map[g].updatedAt = toNum(r.updatedAt);
+        map[g].title = r.title;
+      }
+    }
+    for (var j = 0; j < out.length; j++) {
+      var g2 = out[j];
+      g2.items.sort(function (a, b) {
+        return toNum(b.updatedAt) - toNum(a.updatedAt);
+      });
+      var main = g2.items[0];
+      g2.main = main;
+      g2.target = targetOf(main);
+      g2.finished = g2.target.finished;
+      g2.cover = main.cover || '';
+      g2.sourceName = main.sourceName || '';
+      g2.multiSource = g2.items.length > 1;
+      g2.resumable = !!playerUrlOf(main, g2.target);
+    }
+    out.sort(function (a, b) {
+      return b.updatedAt - a.updatedAt;
+    });
+    return out;
+  }
+
+  function findGroup(key) {
+    var gs = groups();
+    for (var i = 0; i < gs.length; i++) {
+      if (gs[i].key === key) return gs[i];
+    }
+    return null;
+  }
+
+  /* 首页继续看：未看完、可续、最多 max 条 */
+  function resumeGroups(max) {
+    var gs = groups();
+    var out = [];
+    for (var i = 0; i < gs.length && out.length < (max || 10); i++) {
+      if (gs[i].finished || !gs[i].resumable) continue;
+      out.push(gs[i]);
+    }
+    return out;
+  }
+
+  /* 打开一个聚合组；fromStart=true 时忽略上次进度，从第 1 集开头 */
+  function openGroup(key, fromStart) {
+    var grp = findGroup(key);
+    if (!grp) return false;
+    var t = fromStart ? { index: 0, position: 0, finished: false, fromNext: false } : grp.target;
+    var target = playerUrlOf(grp.main, t);
+    if (!target) {
+      try {
+        if (typeof g.fillAndSearchWithDouban === 'function') g.fillAndSearchWithDouban(grp.main.title);
+      } catch (e) {}
+      return false;
+    }
+    try {
+      g.localStorage.setItem('currentEpisodes', JSON.stringify(grp.main.episodes || []));
+      g.localStorage.setItem('currentVideoTitle', grp.main.title);
+      g.localStorage.setItem('currentEpisodeIndex', String(t.index));
+    } catch (e) {}
+    try {
+      if (grp.main.cover && g.LVCover) g.LVCover.remember(grp.main.title, grp.main.cover);
+    } catch (e) {}
+    if (typeof g.showVideoPlayer === 'function') g.showVideoPlayer(target);
+    else g.location.href = target;
+    return true;
+  }
+
+  /* 删除整部（组内所有源）；返回被删的记录，供撤销 */
+  function removeGroup(key) {
+    if (!findGroup(key)) return [];
+    var list = read();
+    var removed = [];
+    var keep = [];
+    for (var i = 0; i < list.length; i++) {
+      if (normTitle(list[i].title) === key) removed.push(list[i]);
+      else keep.push(list[i]);
+    }
+    writeList(keep);
+    return removed;
+  }
+
+  function restore(records) {
+    if (!records || !records.length) return;
+    var list = read();
+    for (var i = records.length - 1; i >= 0; i--) list.unshift(records[i]);
+    writeList(list);
+  }
+
   /* ---------------- 状态行（设置页展示用） ---------------- */
   function writeStatus(rec, ok, raw) {
     var s = ls();
@@ -334,6 +448,13 @@
     resumeList: resumeList,
     lastStatus: lastStatus,
     open: open,
+    normTitle: normTitle,
+    groups: groups,
+    findGroup: findGroup,
+    resumeGroups: resumeGroups,
+    openGroup: openGroup,
+    removeGroup: removeGroup,
+    restore: restore,
     migrate: migrate,
     fmt: fmt
   };
