@@ -547,6 +547,10 @@ function addToViewingHistory(videoInfo) {
             
             // 更新URL，确保能够跳转到正确的集数
             existingItem.url = videoInfo.url;
+            // 续看封面：老记录没有就补上，有了就别覆盖
+            if (!existingItem.cover) {
+                existingItem.cover = videoInfo.cover || (typeof lvCoverFor === 'function' ? lvCoverFor(videoInfo.title) : '') || '';
+            }
             
             // 重要：确保episodes数据与当前视频匹配
             // 只有当videoInfo中包含有效的episodes数据时才更新
@@ -569,6 +573,9 @@ function addToViewingHistory(videoInfo) {
                 ...videoInfo,
                 timestamp: Date.now()
             };
+            if (!newItem.cover) {
+                newItem.cover = typeof lvCoverFor === 'function' ? lvCoverFor(newItem.title) : '';
+            }
             
             // 确保episodes字段是一个数组
             if (videoInfo.episodes && Array.isArray(videoInfo.episodes)) {

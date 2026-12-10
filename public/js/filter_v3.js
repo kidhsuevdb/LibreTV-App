@@ -215,7 +215,15 @@
     }
   }
 
+  function normTitle(v) {
+    return String(v == null ? '' : v)
+      .replace(/[\s\p{P}\p{S}]/gu, '')
+      .toLowerCase();
+  }
+
   // 给结果卡打「有资源」角标，返回命中数
+  // 只认卡片自带的 data-title 做整名比对：以前用 textContent 子串，
+  // 会把「沙丘」（可播）误标到「沙丘3」上。
   function markPlayable(grid) {
     var list = playableTitles();
     if (!list.length || !grid) return 0;
@@ -223,9 +231,11 @@
     var cards = grid.children || [];
     for (var i = 0; i < cards.length; i++) {
       var el = cards[i];
-      var txt = el.textContent || '';
+      var own = el.getAttribute ? el.getAttribute('data-title') : '';
+      if (!own) continue;
+      var key = normTitle(own);
       for (var j = 0; j < list.length; j++) {
-        if (list[j].length >= 2 && txt.indexOf(list[j]) >= 0) {
+        if (list[j].length >= 2 && key && key === normTitle(list[j])) {
           el.setAttribute('data-lv-play', '1');
           if (!el.querySelector('.lvf-play-dot')) {
             if (el.style && el.style.position !== 'relative') el.style.position = 'relative';

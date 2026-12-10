@@ -1,5 +1,17 @@
 // Player Utility Functions
 
+/* 续看封面：首页/搜索渲染时会把「片名 → 封面」写进 lvCoverIndex，这里只读查找。
+   播放页是独立文档，拿不到 LVCover，所以直接读 localStorage。 */
+function lvCoverFor(title) {
+    try {
+        const idx = JSON.parse(localStorage.getItem('lvCoverIndex') || '{}') || {};
+        const key = String(title || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+        return key ? idx[key] || '' : '';
+    } catch (e) {
+        return '';
+    }
+}
+
 function handleKeyboardShortcuts(e) {
     // Assumes currentEpisodeIndex, currentEpisodes are global (player_vars.js)
     // Assumes playPreviousEpisode, playNextEpisode, showShortcutHint are global or imported
@@ -30,6 +42,7 @@ function saveToHistory() {
     }
     const videoInfo = {
         title: currentVideoTitle,
+        cover: (window.__lvPlayPic || lvCoverFor(currentVideoTitle) || ''),
         directVideoUrl: currentVideoUrl,
         url: `player.html?url=${encodeURIComponent(currentVideoUrl)}&title=${encodeURIComponent(currentVideoTitle)}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}&index=${currentEpisodeIndex}&position=${Math.floor(currentPosition || 0)}`,
         episodeIndex: currentEpisodeIndex,
@@ -50,6 +63,7 @@ function saveToHistory() {
             history[existingIndex].playbackPosition = currentPosition > 10 ? currentPosition : history[existingIndex].playbackPosition;
             history[existingIndex].duration = videoDuration || history[existingIndex].duration;
             history[existingIndex].url = videoInfo.url;
+            if (videoInfo.cover && !history[existingIndex].cover) history[existingIndex].cover = videoInfo.cover;
             if (currentEpisodes && currentEpisodes.length > 0) {
                 if (!history[existingIndex].episodes || !Array.isArray(history[existingIndex].episodes) || history[existingIndex].episodes.length !== currentEpisodes.length) {
                     history[existingIndex].episodes = [...currentEpisodes];
