@@ -58,8 +58,18 @@ function initializeApp() {
     
     // 设置默认API选择（如果是第一次加载）
     if (!localStorage.getItem('hasInitializedDefaults')) {
-        // 仅选择天涯资源、暴风资源和如意资源
-        selectedAPIs = ["tyyszy","xiaomaomi", "bfzy","dyttzy", "ruyi"];
+        // 首装兜底源：与 remote/sources.json 一致的 6 个实测可用源。
+        // 旧的 天涯/小猫咪/暴风/电影天堂/如意 实测全部连不上，不能再当默认。
+        var FALLBACK_SOURCES = [
+            { name: '360资源', url: 'https://360zy.com' },
+            { name: '魔都资源', url: 'https://www.mdzyapi.com' },
+            { name: '非凡资源', url: 'https://ffzy.tv' },
+            { name: '量子资源', url: 'https://lzizy1.com' },
+            { name: '红牛资源', url: 'https://www.hongniuzy2.com' },
+            { name: '火狐资源', url: 'https://hhzyapi.com' }
+        ];
+        localStorage.setItem('customAPIs', JSON.stringify(FALLBACK_SOURCES));
+        selectedAPIs = FALLBACK_SOURCES.map(function (s, i) { return 'custom_' + i; });
         localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
         
         // 默认选中过滤开关

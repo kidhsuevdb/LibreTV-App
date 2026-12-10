@@ -72,6 +72,31 @@ if (TV) {
   if (bad) process.exit(1);
 }
 
+// ---- 系统栏配色：Tauri 模板默认用 Material 的紫色 colorPrimaryDark，
+// 真机上就是状态栏那条 #3700B3 紫带，和深色 UI 断层。init 之后再改一次。
+const THEME_FILES = [`${MAIN}/res/values/themes.xml`, `${MAIN}/res/values-night/themes.xml`];
+for (const f of THEME_FILES) {
+  if (!fs.existsSync(f)) continue;
+  let t = fs.readFileSync(f, 'utf8');
+  const bar = '#FF0B0B0B';
+  t = t.replace(/<item name="android:statusBarColor">[^<]*<\/item>/g, `<item name="android:statusBarColor">${bar}</item>`);
+  t = t.replace(/<item name="android:navigationBarColor">[^<]*<\/item>/g, `<item name="android:navigationBarColor">${bar}</item>`);
+  if (!t.includes('android:windowBackground')) {
+    t = t.replace(
+      /(<style name="Theme\.app"[^>]*>)/,
+      `$1\n        <item name="android:windowBackground">${bar}</item>`
+    );
+  }
+  if (!t.includes('android:windowLightStatusBar')) {
+    t = t.replace(
+      /(<style name="Theme\.app"[^>]*>)/,
+      `$1\n        <item name="android:windowLightStatusBar" tools:targetApi="m">false</item>`
+    );
+  }
+  fs.writeFileSync(f, t);
+  console.log('✓ 系统栏配色已改为 #0B0B0B：' + f);
+}
+
 // 包名与清单一致
 const appId = fs.readFileSync(MANIFEST, 'utf8').match(/package="([^"]+)"/);
 if (appId && appId[1] !== PKG) {
