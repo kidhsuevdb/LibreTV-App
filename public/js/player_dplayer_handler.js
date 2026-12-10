@@ -93,15 +93,20 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
         loadingDivInit.innerHTML = `<div class="loading-spinner"></div>`; 
     }
 
+    /* 3.5.0 缓冲与重试口径：
+       - 采集站普遍是 6–10s 的片，20s 缓冲只装得下 2 片，掉一次速就吃穿；45s = 4–7 片。
+       - maxMaxBufferLength 120：短剧/回看时不至于无限涨内存。
+       - 重试 2 次 ×20s：卡死检测 5 秒会提示换源，别在一个坏片上磕 40 秒。
+       - abrEwmaDefaultEstimate 抬到 1.5Mbps：单码率源用不上，多码率源起播不至于从最低档爬。 */
     const hlsConfig = {
         debug: false,
         loader: adFilteringEnabled ? CustomHlsJsLoader : LvHlsLoader,
-        enableWorker: true, lowLatencyMode: false, backBufferLength: 90,
-        maxBufferLength: 20, maxMaxBufferLength: 40, maxBufferSize: 24 * 1000 * 1000,
-        maxBufferHole: 0.5, fragLoadingMaxRetry: 6, fragLoadingMaxRetryTimeout: 64000,
-        fragLoadingRetryDelay: 1000, manifestLoadingMaxRetry: 3, manifestLoadingRetryDelay: 1000,
+        enableWorker: true, lowLatencyMode: false, backBufferLength: 45,
+        maxBufferLength: 45, maxMaxBufferLength: 120, maxBufferSize: 64 * 1000 * 1000,
+        maxBufferHole: 0.5, fragLoadingMaxRetry: 2, fragLoadingMaxRetryTimeout: 20000,
+        fragLoadingRetryDelay: 800, manifestLoadingMaxRetry: 3, manifestLoadingRetryDelay: 1000,
         levelLoadingMaxRetry: 4, levelLoadingRetryDelay: 1000, startLevel: -1,
-        abrEwmaDefaultEstimate: 500000, abrBandWidthFactor: 0.95, abrBandWidthUpFactor: 0.7,
+        abrEwmaDefaultEstimate: 1500000, abrBandWidthFactor: 0.95, abrBandWidthUpFactor: 0.7,
         abrMaxWithRealBitrate: true, stretchShortVideoTrack: true, appendErrorMaxRetry: 5,
         liveSyncDurationCount: 3, liveDurationInfinity: false
     };

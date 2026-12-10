@@ -85,13 +85,27 @@
   }
 
   var t0 = Date.now();
+  var settled = false;
+  /* 3.5.0：3 秒软超时——测不完就先用当前源起播，别让人对着"正在测速"干等 14 秒。
+     代价是这一次没走自动选源；10 分钟缓存在，下一次打开就是秒开。 */
+  var softTimer = setTimeout(function () {
+    if (settled) return;
+    settled = true;
+    say('测速还没完，先用当前源开播…');
+    fallbackCurrent('soft-timeout');
+  }, 3000);
+
   window.LVPlay.build(TITLE, {
     needIndex: IDX,
+    concurrency: 4,
     onProgress: function (done, total) {
       progress(done, total);
       say('正在测速 ' + done + '/' + total + '（' + ((Date.now() - t0) / 1000).toFixed(1) + 's）');
     }
   }).then(function (items) {
+    if (settled) return;
+    settled = true;
+    clearTimeout(softTimer);
     var best = window.LVPlay.best(items);
     if (!best) { say('全部源都不可用，先用当前源试播…'); setTimeout(function () { fallbackCurrent('none'); }, 400); return; }
     var wasCurrent = CUR_SRC && best.sourceName === CUR_SRC;

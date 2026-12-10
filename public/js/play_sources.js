@@ -8,12 +8,13 @@
   'use strict';
 
   if (window.LVPlay) return;
-  var CACHE_PREFIX = 'lvplay:v3:';
+  var CACHE_PREFIX = 'lvplay:v4:';
   var HEALTH_KEY = 'lvSrcHealth';
   var CACHE_TTL = 10 * 60 * 1000;
   var FAIL_DEMOTE = 3;              // 连续失败几次降权
   var DEMOTE_MS = 6 * 3600 * 1000;  // 降权时长
-  var SPEED_BYTES = 512 * 1024;     // 测速取样大小
+  var SPEED_BYTES = 1024 * 1024;    // 单次取样 1MB：太短会被突发速度骗
+  var PROBE_SEGS = 3;               // 连测 3 片，取谷值
   var SEG_TIMEOUT = 9000;
 
   function log() {
@@ -238,12 +239,19 @@
    * ms   = 从开始到首片第一个字节（真实起播延迟）
    * mbps = 首片前 512KB 的实测下载速度
    */
+  /**
+   * probe(url, ms) → {ok, ms, mbps(谷值), avgMbps, bitrate, segDur, sig, bytes, code, mediaUrl}
+   * 口径（3.5.0 起）：
+   *  - 连测前 PROBE_SEGS 片、各取 SPEED_BYTES，取「最差一片」当谷值 —— 抗抖动用谷值，不用均值；
+   *  - 码率 = 首片字节数 ÷ #EXTINF 时长，比 m3u8 里的 BANDWIDTH 可信（很多源不写）；
+   *  - sig = 分片路径尾两段，用来识别"同一套切片的镜像源"。
+   */
   function probe(url, ms) {
-    ms = ms || 6000;
+    ms = ms || 8000;
     var t0 = Date.now();
     var mediaUrl = url;
     function fail(code) {
-      return { ok: false, code: code, ms: Date.now() - t0, mbps: 0, bytes: 0, mediaUrl: mediaUrl };
+      return { ok: false, code: code, ms: Date.now() - t0, mbps: 0, avgMbps: 0, bitrate: 0, segDur: 0, sig: '', bytes: 0, probes: [], mediaUrl: mediaUrl };
     }
     return resolveMedia(url).then(function (real) {
       mediaUrl = real || url;
@@ -251,48 +259,88 @@
     }).then(function (r1) {
       if (!r1 || r1.status >= 400 || !/^\s*#EXTM3U/i.test(r1.body || '')) return fail(r1 ? r1.status : 0);
       var text = r1.body;
-      if (/#EXTINF/i.test(text)) return probeSeg(text, mediaUrl, t0, Date.now());
-      var variant = text.split('\n').map(function (l) { return l.trim(); }).filter(function (l) {
-        return l && l.charAt(0) !== '#';
-      })[0];
+      var m3u8Ms = Date.now() - t0;
+      if (/#EXTINF/i.test(text)) return measure(text, mediaUrl, m3u8Ms);
+      var variant = firstUri(text);
       if (!variant) return fail(-1);
       mediaUrl = abs(variant, mediaUrl);
       return http(mediaUrl, { ms: ms }).then(function (r2) {
         if (!r2 || r2.status >= 400 || !/#EXTINF/i.test(r2.body || '')) return fail(r2 ? r2.status : 0);
-        return probeSeg(r2.body, mediaUrl, t0, Date.now());
+        return measure(r2.body, mediaUrl, Date.now() - t0);
       });
     }).catch(function () {
       return fail(0);
     });
 
-    function probeSeg(text, media, t0, tSeg) {
-      var seg = text.split('\n').map(function (l) { return l.trim(); }).filter(function (l) {
+    function firstUri(text) {
+      return String(text || '').split('\n').map(function (l) { return l.trim(); }).filter(function (l) {
         return l && l.charAt(0) !== '#';
-      })[0];
-      if (!seg) return fail(-2);
-      var segUrl = abs(seg, media);
-      return http(segUrl, {
-        ms: SEG_TIMEOUT,
-        maxBytes: SPEED_BYTES,
-        discardBody: true,
-        headers: { Range: 'bytes=0-' + (SPEED_BYTES - 1) }
-      }).then(function (r3) {
-        var bytes = (r3 && r3.bytes) || 0;
-        var ok = !!r3 && (r3.status === 200 || r3.status === 206) && bytes > 0;
-        var ttfb = (r3 && r3.ttfb) || 0;
-        var elapsed = (r3 && r3.elapsed) || 1;
-        var firstByteAt = (tSeg ? (tSeg - t0) : 0) + ttfb;
-        var mbps = bytes > 0 ? (bytes * 8 / Math.max(elapsed, 1) / 1000) : 0;
+      })[0] || '';
+    }
+
+    /** 顺序测前 N 片（串行，避免自己抢自己），取谷值 + 首片码率 */
+    function measure(text, media, m3u8Ms) {
+      var lines = String(text || '').split('\n');
+      var segs = [], d = 0;
+      for (var i = 0; i < lines.length && segs.length < PROBE_SEGS; i++) {
+        var l = lines[i].trim();
+        var m = /^#EXTINF:([\d.]+)/.exec(l);
+        if (m) { d = parseFloat(m[1]) || 0; continue; }
+        if (l && l.charAt(0) !== '#' && d > 0) { segs.push({ u: abs(l, media), d: d }); d = 0; }
+      }
+      if (!segs.length) return fail(-2);
+      var sig = '';
+      try { sig = new URL(segs[0].u).pathname.split('/').slice(-2).join('/'); } catch (e) {}
+      var speeds = [], firstBytes = 0, firstTtfb = 0;
+      var chain = Promise.resolve();
+      segs.forEach(function (sg, idx) {
+        chain = chain.then(function () {
+          return http(sg.u, {
+            ms: SEG_TIMEOUT,
+            maxBytes: SPEED_BYTES,
+            discardBody: true,
+            headers: { Range: 'bytes=0-' + (SPEED_BYTES - 1) }
+          }).then(function (r) {
+            if (!r || (r.status !== 200 && r.status !== 206) || !r.bytes) { speeds.push(0); return; }
+            speeds.push(Math.round(r.bytes * 8 / Math.max(r.elapsed || 1, 1) / 10) / 100);
+            if (idx === 0) {
+              firstTtfb = r.ttfb || 0;
+              firstBytes = totalBytes(r.headers) || r.bytes;
+            }
+          });
+        });
+      });
+      return chain.then(function () {
+        var good = speeds.filter(function (x) { return x > 0; });
+        if (!good.length) return fail(0);
+        var worst = Math.min.apply(null, good);
+        var avg = good.reduce(function (a, b) { return a + b; }, 0) / good.length;
+        var br = (firstBytes && segs[0].d) ? (firstBytes * 8 / segs[0].d / 1e6) : 0;
         return {
-          ok: ok,
-          code: r3 ? r3.status : 0,
-          ms: Math.max(1, Math.round(firstByteAt || (Date.now() - t0))),
-          mbps: Math.round(mbps * 10) / 10,
-          bytes: bytes,
+          ok: true,
+          code: 206,
+          ms: Math.max(1, Math.round(m3u8Ms + firstTtfb)),
+          mbps: Math.round(worst * 10) / 10,
+          avgMbps: Math.round(avg * 10) / 10,
+          bitrate: Math.round(br * 100) / 100,
+          segDur: Math.round(segs[0].d * 10) / 10,
+          sig: sig,
+          bytes: firstBytes,
+          probes: speeds,
           mediaUrl: media
         };
       });
     }
+  }
+
+  /** 从响应头拿分片总大小：content-range 的 /TOTAL 优先，其次 content-length */
+  function totalBytes(h) {
+    if (!h) return 0;
+    var cr = h['content-range'] || h['Content-Range'] || '';
+    var m = /\/(\d+)\s*$/.exec(cr);
+    if (m) return parseInt(m[1], 10) || 0;
+    var cl = h['content-length'] || h['Content-Length'] || '';
+    return parseInt(cl, 10) || 0;
   }
   function abs(u, base) {
     try { return new URL(u, base).href; } catch (e) { return u; }
@@ -342,6 +390,13 @@
     } catch (e) {}
     return null;
   }
+  function cacheAge(title) {
+    try {
+      var c = JSON.parse(sessionStorage.getItem(cacheKey(title)) || 'null');
+      return (c && c.at) ? (Date.now() - c.at) : -1;
+    } catch (e) {}
+    return -1;
+  }
   function cacheSet(title, items) {
     try {
       var slim = items.map(function (it) {
@@ -355,6 +410,11 @@
           mediaUrl: it.mediaUrl || '',
           ms: it.ms || 0,
           mbps: it.mbps || 0,
+          avgMbps: it.avgMbps || 0,
+          bitrate: it.bitrate || 0,
+          segDur: it.segDur || 0,
+          sig: it.sig || '',
+          probes: it.probes || [],
           ok: !!it.ok,
           failReason: it.failReason || '',
           probedIndex: it.probedIndex || 0
@@ -397,14 +457,25 @@
   }
 
   /* ---------------- 排序 ---------------- */
+  /** 余量 = 谷值 ÷ 码率：能不能稳住，看这个，不看瞬时 Mbps */
+  function marginOf(it) {
+    if (!it || !it.ok) return 0;
+    var br = it.bitrate || 0, w = it.mbps || 0;
+    return (br > 0 && w > 0) ? w / br : 0;
+  }
   function rank(items) {
     return items.slice().sort(function (a, b) {
       if (!!a.ok !== !!b.ok) return a.ok ? -1 : 1;
       var ba = a.ok && isBlocked(a.sourceId) ? 1 : 0;
       var bb = b.ok && isBlocked(b.sourceId) ? 1 : 0;
       if (ba !== bb) return ba - bb;
-      var ma = a.mbps || 0, mb = b.mbps || 0;
-      if (Math.abs(ma - mb) >= 0.1) return mb - ma;
+      // 1) 余量优先（差 0.2 以上才翻盘，避免噪声抖动）
+      var ma = marginOf(a), mb = marginOf(b);
+      if (Math.abs(ma - mb) >= 0.2) return mb - ma;
+      // 2) 再看谷值
+      var va = a.mbps || 0, vb = b.mbps || 0;
+      if (Math.abs(va - vb) >= 0.3) return vb - va;
+      // 3) 再看起播耗时，最后看集数
       var ta = a.ms || 99999, tb = b.ms || 99999;
       if (ta !== tb) return ta - tb;
       return (b.eps ? b.eps.length : 0) - (a.eps ? a.eps.length : 0);
@@ -425,14 +496,15 @@
         };
       }
       var target = cand.eps[need] || cand.eps[0];
-      return probe(target, 6000).then(function (p) {
+      return probe(target, 8000).then(function (p) {
         markHealth(src.id, p.ok, p.ms, p.mbps);
         return {
           sourceId: src.id, sourceName: src.name, vodName: cand.vodName,
           groupIndex: cand.groupIndex, groupName: cand.groupName, eps: cand.eps,
-          ok: !!p.ok, ms: p.ms || 0, mbps: p.mbps || 0,
+          ok: !!p.ok, ms: p.ms || 0, mbps: p.mbps || 0, avgMbps: p.avgMbps || 0,
+          bitrate: p.bitrate || 0, segDur: p.segDur || 0, sig: p.sig || '', probes: p.probes || [],
           probedIndex: need, mediaUrl: p.mediaUrl || target,
-          failReason: p.ok ? '' : '首片 ' + (p.code || '失败')
+          failReason: p.ok ? '' : ('首片 ' + (p.code || '失败'))
         };
       });
     }).catch(function () {
@@ -479,20 +551,30 @@
     if (fresh.length) list = fresh;
     var need = opts.needIndex || 0;
     var done = 0, total = list.length;
-    var jobs = list.map(function (src) {
+    // 并发限流：默认 6；后台预热传 2，避免和正在播的流抢带宽
+    var limit = Math.max(1, Math.min(opts.concurrency || 6, total));
+    var results = new Array(total);
+    var cursor = 0;
+    function worker() {
+      if (cursor >= total) return Promise.resolve();
+      var i = cursor++;
+      var src = list[i];
       return withTimeout(runSource(src, title, need), 14000).then(function (r) {
         if (!r) {
           markHealth(src.id, false, 0, 0);
           r = { sourceId: src.id, sourceName: src.name, eps: [], ok: false, ms: 0, mbps: 0, failReason: '超时' };
         }
+        results[i] = r;
         done++;
         if (typeof opts.onProgress === 'function') {
           try { opts.onProgress(done, total, r); } catch (e) {}
         }
-        return r;
+        return worker();
       });
-    });
-    return Promise.all(jobs).then(function (results) {
+    }
+    var workers = [];
+    for (var w = 0; w < limit; w++) workers.push(worker());
+    return Promise.all(workers).then(function () {
       cacheSet(title, results);
       return rank(results);
     });
@@ -522,7 +604,9 @@
     best: best,
     cacheGet: cacheGet,
     cacheSet: cacheSet,
+    cacheAge: cacheAge,
     rank: rank,
+    marginOf: marginOf,
     healthOf: healthOf,
     markHealth: markHealth,
     isBlocked: isBlocked,

@@ -1,8 +1,8 @@
 /* ============================================================
- * LibreTV 3.1 · 换源面板 + 自动换源（测速版）
- * - 面板：一行一个源 —— 名称 · 320ms · 4.2Mbps · 36集
- * - 自动：起播由 player_gate.js 选最优；播放中卡死 5 秒按测速顺序顺延
- * - 手动：面板里选任意源，保留集数与进度，之后卡死仍会顺延
+ * LibreTV 3.5.0 · 换源面板（余量排序 + 镜像折叠）· 卡顿只提示不换源
+ * - 面板：一行一个源 —— 名称 · 谷值 · 码率 · 余量 · 集数
+ * - 起播：player_gate.js 测速后选源（3 秒软超时，超时先用当前源）
+ * - 播放中卡死：底部提示条 +「换个源」按钮，绝不自动切
  * ============================================================ */
 (function () {
   'use strict';
@@ -25,7 +25,9 @@
     excluded: {},
     switching: false,
     autoCount: 0,
-    stalled: false
+    stalled: false,
+    stalls: 0,
+    famOpen: {}
   };
 
   (qs.get('exclude') || '').split(',').forEach(function (x) {
@@ -64,7 +66,7 @@
   function fmtMs(ms) { return ms ? (ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms') : ''; }
   function fmtSpeed(mbps) { return mbps ? mbps.toFixed(1) + 'Mbps' : ''; }
 
-  function ensureBuild(force) {
+  function ensureBuild(force, opts) {
     if (!lvplay()) return Promise.resolve([]);
     if (state.items && !force) return Promise.resolve(state.items);
     if (state.building) return state.building;
@@ -73,6 +75,7 @@
     state.building = lvplay().build(title, {
       needIndex: curIndex(),
       force: !!force,
+      concurrency: (opts && opts.concurrency) || 4,
       onProgress: function (done, total, item) {
         state.partial[item.sourceId || item.sourceName] = item;
         if (document.getElementById('lv-src-mask')) renderList();
@@ -152,36 +155,43 @@
   }
 
   function fail(reason) {
-    if (state.switching || state.stalled) return 'switching';
-    state.stalled = true;
+    if (state.switching) return 'switching';
+    // 卡死监控每 500ms 会重复触发，8 秒内只算一次，避免提示条疯狂累加
+    var now = Date.now();
+    if (now - (state.lastFailAt || 0) < 8000) return 'hint';
+    state.lastFailAt = now;
     markCurrentFailed();
-    state.autoCount++;
-    log('fail', reason, 'auto#' + state.autoCount);
-    try { sessionStorage.setItem('lvauto:' + TITLE, String(state.autoCount)); } catch (e) {}
-    if (state.items) {
-      var next = pickNext();
-      if (next) {
-        state.tried[next.sourceId || next.sourceName] = 1;
-        switchTo(next, { auto: true });
-        return 'switching';
-      }
-      toast('一圈源都试过了 · 打开换源面板看看', 2600);
-      setTimeout(openSheet, 800);
-      return 'none';
+    state.stalls = (state.stalls || 0) + 1;
+    log('stall', reason, '#' + state.stalls);
+    // 3.5.0：不再自动换源。卡了只提示，切不切由用户决定——
+    // 自动换源会把「卡一下」变成「黑屏重缓冲 + 进度跳」，比卡本身更恼火。
+    showStallHint(reason);
+    return 'hint';
+  }
+
+  /** 底部提示条：这一集卡了几次 + 一个「换个源」按钮 */
+  function showStallHint(reason) {
+    injectStyle();
+    var el = document.getElementById('lv-stall-hint');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'lv-stall-hint';
+      el.className = 'lv-stall-hint';
+      el.innerHTML = '<span class="lv-sh-txt"></span>' +
+        '<button type="button" class="lv-sh-go">换个源</button>' +
+        '<button type="button" class="lv-sh-x">×</button>';
+      el.querySelector('.lv-sh-go').onclick = function () { openSheet(); };
+      el.querySelector('.lv-sh-x').onclick = function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      };
+      (document.body || document.documentElement).appendChild(el);
     }
-    toast('这个源播不了，正在找备用源…', 2200);
-    ensureBuild().then(function () {
-      if (state.switching) return;
-      var n = pickNext();
-      if (n) {
-        state.tried[n.sourceId || n.sourceName] = 1;
-        switchTo(n, { auto: true });
-      } else {
-        toast('一圈源都试过了 · 打开换源面板看看', 2600);
-        setTimeout(openSheet, 800);
-      }
-    });
-    return 'waiting';
+    el.querySelector('.lv-sh-txt').textContent =
+      '这一集卡了 ' + state.stalls + ' 次' + (reason ? '（' + reason + '）' : '') + '，建议换个源';
+    clearTimeout(showStallHint._t);
+    showStallHint._t = setTimeout(function () {
+      try { if (el.parentNode) el.parentNode.removeChild(el); } catch (e) {}
+    }, 12000);
   }
 
   /** 兼容旧钩子：播放器 fatal error 时调用 */
@@ -246,6 +256,16 @@
       '.lv-src-item.tv-focus{outline:3px solid #f5c518 !important;outline-offset:-3px;background:#262626}',
       '.lv-src-item.lv-ok .lv-src-state{color:#63d471}',
       '.lv-src-item.lv-ok.lv-slow .lv-src-state{color:#f5c518}',
+      '.lv-src-item.lv-risky .lv-src-state{color:#ff7b72}',
+      '.lv-src-family{width:100%;margin:-2px 0 8px;padding:8px 12px;border-radius:8px;background:#171717;border:1px dashed #2f2f2f;color:#8b8b8b;font:inherit;font-size:11px;text-align:left}',
+      '.lv-src-family:active{background:#1f1f1f}',
+      '.lv-src-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#777;font-size:11px;padding-top:8px;border-top:1px solid #262626}',
+      '.lv-retest{background:#222;border:1px solid #3a3a3a;color:#cfcfcf;border-radius:8px;padding:5px 10px;font:inherit;font-size:12px;flex-shrink:0}',
+      '.lv-retest[disabled]{opacity:.5}',
+      '.lv-stall-hint{position:fixed;left:10px;right:10px;bottom:16px;z-index:9997;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:rgba(32,32,32,.96);border:1px solid #3a3a3a;color:#e8e8e8;font:13px/1.4 system-ui,-apple-system,"PingFang SC",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.5)}',
+      '.lv-stall-hint .lv-sh-txt{flex:1;min-width:0}',
+      '.lv-stall-hint .lv-sh-go{background:#00ccff;border:0;color:#04222b;border-radius:8px;padding:6px 12px;font:inherit;font-weight:600;flex-shrink:0}',
+      '.lv-stall-hint .lv-sh-x{background:transparent;border:0;color:#8b8b8b;font-size:18px;line-height:1;padding:0 4px}',
       '.lv-src-item.lv-bad{opacity:.5}',
       '.lv-src-item.lv-current{border-color:rgba(0,204,255,.55);background:rgba(0,204,255,.08)}',
       '.lv-src-item b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -272,35 +292,42 @@
     });
   }
 
+  function marginOf(it) {
+    return (it && it.ok && it.bitrate > 0 && it.mbps > 0) ? (it.mbps / it.bitrate) : 0;
+  }
+
   function rowFor(item, opts) {
     opts = opts || {};
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'lv-src-item';
     var name = item.sourceName || item.source_name || '源';
-    var parts = [];
+    var mg = marginOf(item);
+    var stateText = '', subText = '';
     if (item.ok) {
       var meta = [];
-      if (item.ms) meta.push(fmtMs(item.ms));
-      if (item.mbps) meta.push(fmtSpeed(item.mbps));
-      meta.push((item.eps ? item.eps.length : 0) + ' 集');
-      parts.push(meta.join(' · '));
+      if (item.mbps) meta.push('谷值 ' + item.mbps.toFixed(1));
+      if (item.bitrate) meta.push('码率 ' + item.bitrate.toFixed(1));
+      if (mg) meta.push(mg.toFixed(1) + '×');
+      stateText = meta.join(' · ');
+      var sub = [];
+      if (item.eps && item.eps.length) sub.push(item.eps.length + ' 集');
+      if (item.segDur) sub.push(item.segDur + 's/片');
+      if (item.ms) sub.push(fmtMs(item.ms) + ' 起播');
+      subText = sub.join(' · ');
+      if (opts.current) stateText = '正在用 · ' + stateText;
+      if (mg >= 1.5) b.classList.add('lv-ok');
+      else if (mg >= 1.2) b.classList.add('lv-ok', 'lv-slow');
+      else b.classList.add('lv-ok', 'lv-risky');
     } else {
-      parts.push(item.failReason || '不可用');
+      stateText = item.failReason || '不可用';
+      b.classList.add('lv-bad');
     }
-    var stateText = parts.join(' ');
-    if (opts.current) {
-      stateText = '正在用' + (item.ms ? ' · ' + fmtMs(item.ms) : '');
-    }
-    if (item.blocked) stateText = (stateText ? stateText + ' · ' : '') + '已降权';
-    b.innerHTML = '<span style="min-width:0"><b>' + esc(name) + '</b><div class="lv-src-sub">' +
-      esc(item.groupName || '') + '</div></span>' +
+    if (item.blocked) stateText += ' · 已降权';
+    b.innerHTML = '<span style="min-width:0"><b>' + esc(name) + '</b>' +
+      (subText ? '<div class="lv-src-sub">' + esc(subText) + '</div>' : '') + '</span>' +
       '<span class="lv-src-state">' + esc(stateText) + '</span>';
     if (opts.current) b.classList.add('lv-current');
-    if (item.ok) {
-      b.classList.add('lv-ok');
-      if (item.mbps && item.mbps < 1.2) b.classList.add('lv-slow');
-    } else if (item.failReason) b.classList.add('lv-bad');
     b.disabled = !item.ok;
     b.onclick = function () {
       if (!item.ok) return;
@@ -309,36 +336,70 @@
     return b;
   }
 
+  function isCurrent(it) {
+    return (it.sourceId && it.sourceId === CUR_SRC_ID) || (!CUR_SRC_ID && it.sourceName === CUR_SRC);
+  }
+  function srcName(it) { return it.sourceName || it.source_name || '源'; }
+  function freshnessText() {
+    var lp = lvplay();
+    var age = lp && lp.cacheAge ? lp.cacheAge(curTitle()) : -1;
+    if (age < 0) return '还没测过速';
+    var s = Math.round(age / 1000);
+    if (s < 60) return '测速于 ' + s + ' 秒前 · 不是实时';
+    return '测速于 ' + Math.round(s / 60) + ' 分钟前 · 不是实时';
+  }
+
   function renderList() {
     var listEl = document.getElementById('lv-src-list');
     var autoEl = document.getElementById('lv-src-auto');
     if (!listEl) return;
     var items = state.items || [];
     var partial = Object.keys(state.partial).map(function (k) { return state.partial[k]; });
-    if (!items.length && partial.length) {
-      items = lvplay() ? lvplay().rank(partial) : partial;
-    }
+    if (!state.items && partial.length) items = partial;
+    var lp = lvplay();
+    items = lp ? lp.rank(items) : items;
     listEl.innerHTML = '';
     if (!items.length) {
       listEl.innerHTML = '<div class="lv-src-title">' +
         (state.building ? '正在测速各源…（首次约 3–8 秒）' : '没有勾选视频源，或全部源都没有这部片。') + '</div>';
     } else {
-      var lp = lvplay();
       var curRow = null;
+      var groups = {}, order = [];
       items.forEach(function (it) {
         if (lp && it.ok && lp.isBlocked(it.sourceId)) it.blocked = true;
-        var isCur = (it.sourceId && it.sourceId === CUR_SRC_ID) || (!CUR_SRC_ID && it.sourceName === CUR_SRC);
-        var row = rowFor(it, { current: isCur });
-        if (isCur) curRow = row;
+        // 指纹相同 = 同一套切片（同一后端换域名），折叠到一组
+        var k = it.sig || ('n:' + srcName(it));
+        if (!groups[k]) { groups[k] = []; order.push(k); }
+        groups[k].push(it);
+      });
+      order.forEach(function (k) {
+        var g = groups[k];
+        var head = g[0], rest = g.slice(1);
+        var row = rowFor(head, { current: isCurrent(head) });
+        if (isCurrent(head)) curRow = row;
         listEl.appendChild(row);
+        if (rest.length) {
+          var more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'lv-src-family';
+          more.textContent = '另有 ' + rest.length + ' 个源共用同一套切片（' +
+            rest.map(srcName).join(' / ') + '）' + (state.famOpen[k] ? ' 收起' : ' 展开');
+          more.onclick = function () { state.famOpen[k] = !state.famOpen[k]; renderList(); };
+          listEl.appendChild(more);
+          if (state.famOpen[k]) {
+            rest.forEach(function (it2) {
+              var r2 = rowFor(it2, { current: isCurrent(it2) });
+              if (isCurrent(it2)) curRow = r2;
+              listEl.appendChild(r2);
+            });
+          }
+        }
       });
       if (curRow && window.__tvFocus) setTimeout(function () { window.__tvFocus(curRow); }, 50);
     }
     if (autoEl) {
       var done = Object.keys(state.partial).length;
-      var txt = '自动换源：已顺延 ' + state.autoCount + ' 次';
-      if (state.building) txt += ' · 测速中 ' + done + '/?';
-      autoEl.textContent = txt;
+      autoEl.textContent = state.building ? ('测速中 ' + done + '/?') : freshnessText();
     }
   }
 
@@ -350,12 +411,15 @@
     mask.className = 'lv-src-mask';
     var panel = document.createElement('div');
     panel.className = 'lv-src-panel';
-    panel.innerHTML = '<div class="lv-src-head"><span>换源 · ' + esc(curTitle() || '当前视频') + '</span>' +
+    panel.innerHTML = '<div class="lv-src-head"><span>换源 · ' + esc(curTitle() || '当前视频') +
+      '（第 ' + (curIndex() + 1) + ' 集）</span>' +
       '<button class="lv-sheet-x" type="button">关闭</button></div>' +
-      '<div class="lv-src-title">停在第 ' + (curIndex() + 1) + ' 集、保留进度；按速度排序，Mbps 越高越不容易卡。</div>' +
+      '<div class="lv-src-title">看「余量」＝谷值 ÷ 码率：≥1.5× 能稳住，1.2–1.5× 勉强，&lt;1.2× 会卡。' +
+      '换源停在当前集、当前进度。</div>' +
       '<div class="lv-src-auto" id="lv-src-auto"></div>' +
       '<div class="lv-src-list" id="lv-src-list"></div>' +
-      '<div class="lv-src-foot">当前：' + esc(CUR_SRC || '未知') + ' · 测速结果 10 分钟内复用</div>';
+      '<div class="lv-src-foot"><span id="lv-src-ft">当前：' + esc(CUR_SRC || '未知') + '</span>' +
+      '<button type="button" class="lv-retest" id="lv-retest">重新测速</button></div>';
     mask.appendChild(panel);
     mask.addEventListener('click', function (e) { if (e.target === mask) closeSheet(); });
     panel.querySelector('.lv-sheet-x').onclick = closeSheet;
@@ -364,16 +428,48 @@
     var cached = lvplay() ? lvplay().cacheGet(curTitle()) : null;
     if (cached && cached.length && !state.items) state.items = cached;
     renderList();
-    if (!state.items) ensureBuild().then(renderList);
+
+    var retest = document.getElementById('lv-retest');
+    if (retest) retest.onclick = function () {
+      if (state.building) return;
+      retest.disabled = true;
+      retest.textContent = '测速中…';
+      state.partial = {};
+      ensureBuild(true).then(function () {
+        retest.disabled = false;
+        retest.textContent = '重新测速';
+        renderList();
+      });
+    };
+
+    var age = (lvplay() && lvplay().cacheAge) ? lvplay().cacheAge(curTitle()) : -1;
+    if (!state.items) {
+      ensureBuild().then(renderList);
+    } else if (age < 0 || age > 3 * 60 * 1000) {
+      // 先给旧结果，同时静默重测（不挡操作、不弹窗）
+      setTimeout(function () {
+        if (!document.getElementById('lv-src-mask')) return;
+        ensureBuild(true).then(renderList);
+      }, 150);
+    }
   }
 
-  /* 后台预热：播放 2.5 秒后开始测，失败时可直接切 */
+  /* 后台预热：3.5.0 起挪到开播 12 秒后、并发 2。
+     原来的 2.5 秒 + 全并发会在正片刚起播、缓冲最薄的时候把带宽抢走——
+     实测这是「一开播就卡一下」的直接来源之一。buffer 已经大于 15 秒就不测了。 */
   function warm() {
     if (!lvplay()) return;
     setTimeout(function () {
       if (state.items || state.building) return;
-      ensureBuild().catch(function () {});
-    }, 2500);
+      try {
+        var v = window.__lvdp && window.__lvdp.video;
+        if (v && v.buffered && v.buffered.length) {
+          var end = v.buffered.end(v.buffered.length - 1);
+          if (end - v.currentTime > 15) return;
+        }
+      } catch (e) {}
+      ensureBuild(null, { concurrency: 2 }).catch(function () {});
+    }, 12000);
   }
 
   window.LVFailover = {
