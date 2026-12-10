@@ -111,6 +111,10 @@ function makeDom(feed) {
     Date,
     JSON,
     AbortController,
+    URLSearchParams,
+    URL,
+    encodeURIComponent,
+    decodeURIComponent,
     location: { href: '' }
   });
   sandbox.window = sandbox;
@@ -187,6 +191,53 @@ const code = fs.readFileSync(SRC, 'utf8');
   ok(oldInit === 1, '拉不到 feed 时调用旧首页 initDouban（' + oldInit + ' 次）');
   ok(sandbox.LV_FEED_HOME.enabled === false, '回落时把 enabled 置为 false');
   ok(home.children.length === 0, '回落时把 #lvFeedHome 从首页摘掉');
+}
+
+/* ---------------- 用例 4：续看 → 直接回到上次进度 ---------------- */
+{
+  const hist = [
+    {
+      title: '悲惨世界',
+      url: 'player.html?url=https%3A%2F%2Fv.example%2Fa.m3u8&title=x&source=%E6%91%A9%E9%83%BD&source_code=custom&index=0&position=3900',
+      directVideoUrl: 'https://v.example/a.m3u8',
+      episodeIndex: 0,
+      playbackPosition: 3900,
+      duration: 7200,
+      sourceName: '魔都资源',
+      episodes: ['https://v.example/a.m3u8', 'https://v.example/b.m3u8']
+    }
+  ];
+  const { sandbox, store } = makeDom(feedJSON);
+  store['viewingHistory'] = JSON.stringify(hist);
+  let target = '';
+  sandbox.showVideoPlayer = (u) => {
+    target = u;
+  };
+  vm.runInContext(code, sandbox);
+  await new Promise((r) => setTimeout(r, 60));
+
+  ok(Array.isArray(sandbox.LV_FEED_HOME.items) && sandbox.LV_FEED_HOME.items[0].resume === true, '续看项带 resume 标记');
+  sandbox.__lvfOpen(0);
+  ok(target.indexOf('position=3900') >= 0, '续看带着上次看到的位置（' + (target.match(/position=\d+/) || ['无'])[0] + '）');
+  ok(target.indexOf('index=0') >= 0, '续看带着集数');
+  ok(target.indexOf('auto=0') >= 0, '续看不再重复测速');
+  ok(store['viewingHistory'] === JSON.stringify(hist), '续看不改写历史（不再降级进度）');
+}
+
+/* ---------------- 用例 5：没有播放页地址的老记录 → 用裸地址拼 ---------------- */
+{
+  const hist = [{ title: '剧院魅影', directVideoUrl: 'https://v.example/p.m3u8', episodeIndex: 2, playbackPosition: 0, sourceName: '360资源' }];
+  const { sandbox, store } = makeDom(feedJSON);
+  store['viewingHistory'] = JSON.stringify(hist);
+  let target = '';
+  sandbox.showVideoPlayer = (u) => {
+    target = u;
+  };
+  vm.runInContext(code, sandbox);
+  await new Promise((r) => setTimeout(r, 60));
+  sandbox.__lvfOpen(0);
+  ok(target.indexOf('index=2') >= 0, '老记录也带集数（index=2）');
+  ok(target.indexOf('url=https%3A%2F%2Fv.example%2Fp.m3u8') >= 0, '老记录用直链拼播放页');
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

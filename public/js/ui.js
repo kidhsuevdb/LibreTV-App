@@ -384,9 +384,24 @@ function loadViewingHistory() {
         // 为防止XSS，使用encodeURIComponent编码URL
         const safeURL = encodeURIComponent(item.url);
         
+        // 海报：历史里存了就用，没存就先用占位，随后按片名补一次
+        const cover = item.cover || (window.LVCover ? window.LVCover.coverForTitle(item.title) : '') || '';
+        const coverAttr = String(cover).replace(/"/g, '&quot;');
+        const initial = (String(item.title || '?').trim().charAt(0) || '?')
+            .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&/g, '&amp;');
+        const posterHtml = `
+            <div class="history-poster" data-hist-title="${String(item.title || '').replace(/"/g, '&quot;')}"
+                 style="position:relative;flex:0 0 56px;width:56px;height:84px;border-radius:6px;overflow:hidden;background:#242424">
+                <span class="lvf-ph" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#4a4a52;font-weight:700;font-size:20px">${initial}</span>
+                <img src="${cover ? coverAttr : (window.LVCover ? window.LVCover.placeholder : '')}" ${cover ? 'data-cover="' + coverAttr + '"' : ''}
+                     alt="" loading="lazy" referrerpolicy="no-referrer"
+                     style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"
+                     onerror="this.style.display='none'">
+            </div>`;
+
         // 构建历史记录项HTML，添加删除按钮，需要放在position:relative的容器中
         return `
-            <div class="history-item cursor-pointer relative group" onclick="playFromHistory('${item.url}', '${safeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
+            <div class="history-item cursor-pointer relative group" style="display:flex;align-items:center;gap:12px" onclick="playFromHistory('${item.url}', '${safeTitle}', ${item.episodeIndex || 0}, ${item.playbackPosition || 0})">
                 <button onclick="event.stopPropagation(); deleteHistoryItem('${safeURL}')" 
                         class="absolute right-2 top-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-gray-400 hover:text-red-400 p-1 rounded-full hover:bg-gray-800 z-10"
                         title="删除记录">
@@ -394,7 +409,8 @@ function loadViewingHistory() {
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                     </svg>
                 </button>
-                <div class="history-info">
+                ${posterHtml}
+                <div class="history-info" style="flex:1 1 auto;min-width:0">
                     <div class="history-title">${safeTitle}</div>
                     <div class="history-meta">
                         <span class="history-episode">${episodeText}</span>
@@ -411,6 +427,27 @@ function loadViewingHistory() {
     // 检查是否存在较多历史记录，添加底部边距确保底部按钮不会挡住内容
     if (history.length > 5) {
         historyList.classList.add('pb-4');
+    }
+
+    // 没有封面的旧记录：按片名补一次，补到就换图并写回
+    if (window.LVCover) {
+        history.forEach(function (item) {
+            if (!item || !item.title || item.cover) return;
+            window.LVCover.backfill(item.title, function (url) {
+                if (!url) return;
+                window.LVCover.saveHistoryCover(item.title, url);
+                const boxes = historyList.querySelectorAll('.history-poster');
+                for (let i = 0; i < boxes.length; i++) {
+                    if (boxes[i].getAttribute('data-hist-title') !== item.title) continue;
+                    const img = boxes[i].querySelector('img');
+                    if (img) {
+                        img.setAttribute('data-cover', url);
+                        img.setAttribute('src', url);
+                        img.style.display = '';
+                    }
+                }
+            });
+        });
     }
 }
 
@@ -452,6 +489,7 @@ function deleteHistoryItem(encodedUrl) {
 
 // 从历史记录播放
 function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
+    let picParam = '';
     try {
         // 尝试从localStorage获取当前视频的集数信息
         let episodesList = [];
@@ -490,6 +528,8 @@ function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
         }
         // 构造带播放进度参数的URL
         const positionParam = playbackPosition > 10 ? `&position=${Math.floor(playbackPosition)}` : '';
+        const pic = window.LVCover ? window.LVCover.coverForTitle(title) : '';
+        picParam = pic ? `&pic=${encodeURIComponent(pic)}` : '';
         
         if (url.includes('?')) {
             // URL已有参数，添加索引和位置参数
@@ -500,16 +540,17 @@ function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
             if (playbackPosition > 10) {
                 playUrl.searchParams.set('position', Math.floor(playbackPosition).toString());
             }
+            if (pic) playUrl.searchParams.set('pic', pic);
             showVideoPlayer(playUrl.toString());
         } else {
             // 原始URL，构造player页面链接
-            const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}${positionParam}`;
+            const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}${positionParam}${picParam}`;
             showVideoPlayer(playerUrl);
         }
     } catch (e) {
         console.error('从历史记录播放失败:', e);
         // 回退到原始简单URL
-        const simpleUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}`;
+        const simpleUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}${picParam}`;
         showVideoPlayer(simpleUrl);
     }
 }
@@ -549,7 +590,7 @@ function addToViewingHistory(videoInfo) {
             existingItem.url = videoInfo.url;
             // 续看封面：老记录没有就补上，有了就别覆盖
             if (!existingItem.cover) {
-                existingItem.cover = videoInfo.cover || (typeof lvCoverFor === 'function' ? lvCoverFor(videoInfo.title) : '') || '';
+                existingItem.cover = videoInfo.cover || (window.LVCover ? window.LVCover.coverForTitle(videoInfo.title) : '') || '';
             }
             
             // 重要：确保episodes数据与当前视频匹配
@@ -574,7 +615,7 @@ function addToViewingHistory(videoInfo) {
                 timestamp: Date.now()
             };
             if (!newItem.cover) {
-                newItem.cover = typeof lvCoverFor === 'function' ? lvCoverFor(newItem.title) : '';
+                newItem.cover = window.LVCover ? window.LVCover.coverForTitle(newItem.title) : '';
             }
             
             // 确保episodes字段是一个数组

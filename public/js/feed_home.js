@@ -257,6 +257,13 @@
           rate: '',
           playable: true,
           reason: r,
+          resume: true,
+          rurl: it.url || '',
+          directUrl: it.directVideoUrl || '',
+          episodeIndex: typeof it.episodeIndex === 'number' ? it.episodeIndex : 0,
+          playbackPosition: it.playbackPosition || 0,
+          episodes: Array.isArray(it.episodes) ? it.episodes : [],
+          sourceName: it.sourceName || '',
           url: it.directVideoUrl || ''
         });
       }
@@ -304,6 +311,7 @@
     }
     host.innerHTML = html.join('');
     hideOldHome();
+    backfillResume();
   }
 
   function hideOldHome() {
@@ -339,12 +347,84 @@
   }
 
   /* ---------------- 点击 ---------------- */
+  /* 续看：直接回到上次那一集、那个时间点。
+     以前走 playVideo(裸 m3u8, 0)，既丢进度又会把历史记录改坏。 */
+  function resumePlay(it) {
+    var cover = it.cover || (window.LVCover ? window.LVCover.coverForTitle(it.title) : '');
+    var pos = it.playbackPosition > 10 ? Math.floor(it.playbackPosition) : 0;
+    var idx = it.episodeIndex || 0;
+    var target = '';
+
+    if (it.rurl && it.rurl.indexOf('player.html?') === 0) {
+      /* 老记录里存的就是播放页地址，参数最全（含 source_code），只改 index/position */
+      var q = new URLSearchParams(it.rurl.split('?')[1] || '');
+      q.set('index', String(idx));
+      if (pos) q.set('position', String(pos));
+      else q.delete('position');
+      if (cover) q.set('pic', cover);
+      q.set('auto', '0');
+      target = 'player.html?' + q.toString();
+    } else if (it.directUrl) {
+      target =
+        'player.html?url=' + encodeURIComponent(it.directUrl) +
+        '&title=' + encodeURIComponent(it.title) +
+        '&index=' + idx +
+        (it.sourceName ? '&source=' + encodeURIComponent(it.sourceName) : '') +
+        (pos ? '&position=' + pos : '') +
+        (cover ? '&pic=' + encodeURIComponent(cover) : '') +
+        '&auto=0';
+    }
+
+    if (!target) {
+      if (typeof window.fillAndSearchWithDouban === 'function') window.fillAndSearchWithDouban(it.title);
+      return;
+    }
+    try {
+      localStorage.setItem('currentEpisodes', JSON.stringify(it.episodes || []));
+      localStorage.setItem('currentVideoTitle', it.title);
+    } catch (e) {}
+    if (typeof window.showVideoPlayer === 'function') window.showVideoPlayer(target);
+    else location.href = target;
+  }
+
+  /* 老记录没有封面：按片名补一次（有缓存、失败不重试），补到就换图并写回历史 */
+  function backfillResume() {
+    if (!window.LVCover) return;
+    var host = document.getElementById('lvFeedHome');
+    if (!host) return;
+    var queue = [];
+    for (var i = 0; i < LF.items.length; i++) {
+      if (LF.items[i] && LF.items[i].resume && !LF.items[i].cover) queue.push(i);
+    }
+    var step = 0;
+    function next() {
+      if (step >= queue.length) return;
+      var index = queue[step++];
+      var it = LF.items[index];
+      window.LVCover.backfill(it.title, function (url) {
+        if (url) {
+          it.cover = url;
+          window.LVCover.saveHistoryCover(it.title, url);
+          var card = host.querySelector('[data-i="' + index + '"]');
+          var box = card && card.querySelector('.lvf-poster');
+          if (box) box.outerHTML = posterHTML(it);
+        }
+        setTimeout(next, 120);
+      });
+    }
+    next();
+  }
+
   window.__lvfOpen = function (i) {
     var it = LF.items[i];
     if (!it) return;
     if (window.LVCover) {
       window.LVCover.remember(it.title, it.cover);
       window.__lvPlayPic = it.cover || '';
+    }
+    if (it.resume) {
+      resumePlay(it);
+      return;
     }
     if (it.url && typeof window.playVideo === 'function') {
       window.playVideo(it.url, it.title, it.source || '', 0);
