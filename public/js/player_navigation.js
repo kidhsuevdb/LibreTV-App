@@ -1,5 +1,5 @@
 // 更新播放视频函数，修改为在新标签页中打开播放页面，并保存到历史记录
-function playVideo(url, vod_name, sourceCode, episodeIndex = 0) {
+function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) { // Assuming these are globally available
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
@@ -41,12 +41,16 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0) {
     }
     
     const videoTitleForHistory = vod_name || currentVideoTitle;
+    /* 封面随片走：详情/搜索/首页把海报传进来，历史里才留得住图 */
+    const cover = pic || window.__lvPlayPic || '';
+    if (cover && window.LVCover) window.LVCover.remember(videoTitleForHistory, cover);
     const videoInfo = {
         title: videoTitleForHistory,
         url: url,
         episodeIndex: episodeIndex,
         sourceName: sourceName,
         timestamp: Date.now(),
+        cover: cover,
         episodes: currentEpisodes && currentEpisodes.length > 0 ? [...currentEpisodes] : [] // Use global currentEpisodes
     };
     
@@ -57,7 +61,7 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0) {
         console.warn("addToViewingHistory function not found.");
     }
     
-    const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(videoTitleForHistory)}&index=${episodeIndex}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}`;
+    const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(videoTitleForHistory)}&index=${episodeIndex}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}` + (cover ? `&pic=${encodeURIComponent(cover)}` : '');
     showVideoPlayer(playerUrl);
 }
 

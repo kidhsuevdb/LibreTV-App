@@ -82,6 +82,7 @@ async function showDetails(id, vod_name, sourceCode) {
         const modalContent = document.getElementById('modalContent');
         
         const videoData = data.list && data.list.length > 0 ? data.list[0] : null;
+        window.__lvPlayPic = (videoData && videoData.vod_pic) || '';
 
         // 显示来源信息
         // Try to get source name from API_SITES or customAPIs if not in videoData

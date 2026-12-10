@@ -20,6 +20,8 @@ function ok(cond, msg) {
 const store = {};
 const sandbox = {
   console,
+  setTimeout,
+  clearTimeout,
   localStorage: {
     getItem: (k) => (k in store ? store[k] : null),
     setItem: (k, v) => {
@@ -74,6 +76,27 @@ ok(C.img('https://encrypted-tbn0.gstatic.com/x', 'x') === '', '坏图床不出 i
 C.remember('坏猴子 第二季', 'https://img3.doubanio.com/p.jpg');
 ok(C.coverForTitle('坏猴子第二季') === 'https://img3.doubanio.com/p.jpg', '片名去标点/空格后能取回封面');
 ok(C.coverForTitle('不存在的片') === '', '没有记录返回空');
+
+/* ---------------- 变体标题 ---------------- */
+C.remember('悲惨世界', 'https://img3.doubanio.com/p2937801208.jpg');
+ok(C.coverForTitle('悲惨世界2019[电影解说]') === 'https://img3.doubanio.com/p2937801208.jpg', '带 [电影解说] 的变体能命中母片海报');
+ok(C.coverForTitle('悲惨世界（国语）') === 'https://img3.doubanio.com/p2937801208.jpg', '带全角括号后缀也能命中');
+
+/* ---------------- 回填 ---------------- */
+await new Promise((resolve) => {
+  sandbox.LVSearchRank = {
+    suggest: () =>
+      Promise.resolve([
+        { title: '别的片', img: 'https://img3.doubanio.com/other.jpg' },
+        { title: '归来', img: 'https://img3.doubanio.com/gui.jpg' }
+      ])
+  };
+  C.backfill('归来', (url) => {
+    ok(url === 'https://img3.doubanio.com/gui.jpg', '回填按片名取到对应海报');
+    ok(C.coverForTitle('归来') === 'https://img3.doubanio.com/gui.jpg', '回填结果写进索引');
+    resolve();
+  });
+});
 
 /* ---------------- 失败兜底 ---------------- */
 const ph = { style: { display: 'flex' } };

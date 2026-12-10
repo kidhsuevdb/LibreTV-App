@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   var qs = new URLSearchParams(location.search);
+  /* 封面随片走：带 pic 进来就记住，换集/换源时 history 还能留住海报 */
+  window.__lvPlayPic = qs.get('pic') || window.__lvPlayPic || '';
   var auto = qs.get('auto') === '1' && !qs.get('manual') && !!qs.get('title') && !!window.LVPlay;
   var mods = [
     'player_vars', 'player_ui_helpers', 'player_utils', 'player_navigation',

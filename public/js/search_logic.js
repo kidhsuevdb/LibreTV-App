@@ -363,6 +363,8 @@ async function lvFillCovers(ranked, query, sugItems) {
 function lvOpenSearchGroup(index) {
     var g = (window.LVSEARCH_GROUPS || [])[index];
     if (!g || !g.best) return;
+    window.__lvPlayPic = g.cover || '';
+    if (window.LVCover) window.LVCover.remember(g.best.vod_name || '', g.cover || '');
     if (!g.cands || g.cands.length < 2) {
         var b = g.best;
         if (typeof showDetails === 'function') showDetails(String(b.vod_id || ''), b.vod_name, String(b.source_code || ''));

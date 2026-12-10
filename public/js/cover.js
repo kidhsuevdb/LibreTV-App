@@ -225,11 +225,140 @@
       localStorage.setItem(K_INDEX, JSON.stringify(idx));
     } catch (e) {}
   }
+  /* 同一条片可能有多个写法：带 [电影解说]、年份、季数、国语 之类的后缀。
+     精确匹配不到就逐个变体再试，别让一张海报因为一个方括号丢了。 */
+  function variants(title) {
+    var base = String(title || '');
+    if (!base) return [];
+    var out = [base];
+    out.push(base.replace(/\[[^\]]*\]/g, ' '));
+    out.push(base.replace(/[（(][^）)]*[）)]/g, ' '));
+    out.push(base.replace(/(19|20)\d{2}/g, ' '));
+    out.push(base.replace(/第[一二三四五六七八九十\d]+季/g, ' '));
+    out.push(
+      base.replace(/\[[^\]]*\]/g, ' ').replace(/[（(][^）)]*[）)]/g, ' ').replace(/(19|20)\d{2}/g, ' ').replace(/第[一二三四五六七八九十\d]+季/g, ' ')
+    );
+    out.push(
+      base.replace(/(国语|粤语|英语|中字|中文字幕|高清|蓝光|HD|4K|完整版|未删减|合集|全集|全\d+集|更新至\d+集|电影解说|解说)/g, ' ')
+    );
+    return out;
+  }
+
   function coverForTitle(title) {
+    if (!title) return '';
+    var idx = readIndex();
+    var list = variants(title);
+    for (var i = 0; i < list.length; i++) {
+      var k = keyOf(list[i]);
+      if (!k) continue;
+      var hit = normalize(idx[k] || '');
+      if (hit) return hit;
+    }
+    /* 仍然没有：退一步做前缀/包含匹配，取最短的候选（最能代表母片） */
     var key = keyOf(title);
     if (!key) return '';
-    var idx = readIndex();
-    return normalize(idx[key] || '');
+    var bestKey = '';
+    var keys = Object.keys(idx);
+    for (var j = 0; j < keys.length; j++) {
+      var k2 = keys[j];
+      if (k2.length < 2) continue;
+      if (k2 === key || key.indexOf(k2) >= 0 || k2.indexOf(key) >= 0) {
+        if (!bestKey || k2.length < bestKey.length) bestKey = k2;
+      }
+    }
+    return bestKey ? normalize(idx[bestKey]) : '';
+  }
+
+  /* ---------------- 老记录回填（一次性，失败不重试） ---------------- */
+  var bfPending = {};
+  function pickSuggest(items, title) {
+    var key = keyOf(title);
+    var loose = '';
+    for (var i = 0; i < (items || []).length; i++) {
+      var it = items[i];
+      if (!it || !it.img) continue;
+      var k = keyOf(it.title);
+      if (!k) continue;
+      if (k === key) return it.img;
+      if (!loose && (k.indexOf(key) === 0 || key.indexOf(k) === 0)) loose = it.img;
+    }
+    return loose;
+  }
+
+  function backfill(title, cb) {
+    var key = keyOf(title);
+    var done = cb || function () {};
+    if (!key) {
+      done('');
+      return;
+    }
+    var hit = coverForTitle(title);
+    if (hit) {
+      done(hit);
+      return;
+    }
+    if (bfPending[key]) {
+      bfPending[key].push(done);
+      return;
+    }
+    bfPending[key] = [done];
+    var finish = function (url) {
+      var list = bfPending[key] || [];
+      delete bfPending[key];
+      if (url) remember(title, url);
+      for (var i = 0; i < list.length; i++) {
+        try {
+          list[i](url);
+        } catch (e) {}
+      }
+    };
+    var S = window.LVSearchRank;
+    if (!S || typeof S.suggest !== 'function') {
+      finish('');
+      return;
+    }
+    var timer = setTimeout(function () {
+      finish('');
+    }, 3200);
+    var p;
+    try {
+      p = S.suggest(title);
+    } catch (e) {
+      p = null;
+    }
+    if (!p || typeof p.then !== 'function') {
+      clearTimeout(timer);
+      finish('');
+      return;
+    }
+    p.then(
+      function (items) {
+        clearTimeout(timer);
+        finish(pickSuggest(items, title));
+      },
+      function () {
+        clearTimeout(timer);
+        finish('');
+      }
+    );
+  }
+
+  /* 把补到的封面写回观看历史，下次进「历史」页也有图 */
+  function saveHistoryCover(title, cover) {
+    var url = normalize(cover);
+    if (!url) return;
+    try {
+      var hist = JSON.parse(localStorage.getItem('viewingHistory') || '[]');
+      if (!Array.isArray(hist)) return;
+      var changed = false;
+      for (var i = 0; i < hist.length; i++) {
+        if (hist[i] && hist[i].title === title && !hist[i].cover) {
+          hist[i].cover = url;
+          changed = true;
+        }
+      }
+      if (changed) localStorage.setItem('viewingHistory', JSON.stringify(hist));
+    } catch (e) {}
   }
 
   /* ---------------- 给渲染器用的 img 片段 ---------------- */
@@ -284,7 +413,11 @@
     fail: fail,
     hydrate: scan,
     remember: remember,
+    rememberCover: function (title, cover) { remember(title, cover); },
     coverForTitle: coverForTitle,
+    variants: variants,
+    backfill: backfill,
+    saveHistoryCover: saveHistoryCover,
     placeholder: PH
   };
 

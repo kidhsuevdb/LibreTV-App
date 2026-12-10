@@ -34,6 +34,7 @@ function saveToHistory() {
     const urlParams = new URLSearchParams(window.location.search);
     const sourceName = urlParams.get('source') || '';
     const sourceCode = urlParams.get('source_code') || '';
+    const picParam = urlParams.get('pic') || '';
     let currentPosition = 0;
     let videoDuration = 0;
     if (dp && dp.video) {
@@ -42,7 +43,7 @@ function saveToHistory() {
     }
     const videoInfo = {
         title: currentVideoTitle,
-        cover: (window.__lvPlayPic || lvCoverFor(currentVideoTitle) || ''),
+        cover: (picParam || window.__lvPlayPic || lvCoverFor(currentVideoTitle) || ''),
         directVideoUrl: currentVideoUrl,
         url: `player.html?url=${encodeURIComponent(currentVideoUrl)}&title=${encodeURIComponent(currentVideoTitle)}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}&index=${currentEpisodeIndex}&position=${Math.floor(currentPosition || 0)}`,
         episodeIndex: currentEpisodeIndex,

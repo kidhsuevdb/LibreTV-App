@@ -68,6 +68,7 @@ async function showDetails(id, vod_name, sourceCode) {
         } catch (e) {}
         
         const videoData = data.list && data.list.length > 0 ? data.list[0] : null;
+        window.__lvPlayPic = (videoData && videoData.vod_pic) || '';
 
         let sourceNameDisplay = '';
         if (videoData && videoData.source_name) {
