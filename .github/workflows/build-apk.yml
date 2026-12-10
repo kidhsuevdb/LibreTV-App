@@ -142,6 +142,5 @@ jobs:
           body: |
             ${{ matrix.variant }} 变体 · 版本 ${{ github.event.inputs.version }} · 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            3.4.0：封面解析层（豆瓣图带 Referer 转码 / 占位统一 / contract 校验）；
-            今日上线文案按数据年龄降级；续看存封面；筛选「有资源」精确匹配；
-            首装 6 个实测可用源；状态栏改深色。
+            3.4.1：续看海报随片走（播放页带 pic）+ 老记录自动回填 +
+            点续看直接回到上次的集数和时间点；「历史」页补上海报。
