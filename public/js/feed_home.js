@@ -93,9 +93,6 @@
     if (!s) return '';
     return s.slice(5, 10) + ' ' + weekOf(s);
   }
-  function isPlayable(it) {
-    return it && it.playable !== false;
-  }
 
   /* ---------------- 样式（内联，不动 tailwind 构建） ---------------- */
   function injectStyle() {
@@ -119,7 +116,6 @@
       '.lvf-poster img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1}',
       '.lvf-ph{position:absolute;inset:0;z-index:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#3a3a42;background:linear-gradient(135deg,#1b1b1b,#262626)}',
       '.lvf-badge{position:absolute;left:6px;bottom:6px;z-index:2;background:rgba(0,0,0,.66);border-radius:4px;font-size:11px;line-height:16px;padding:0 5px;color:#ffd43b}',
-      '.lvf-flag{position:absolute;right:6px;top:6px;z-index:2;background:rgba(0,0,0,.72);border:1px solid #4a4a52;border-radius:4px;font-size:11px;line-height:16px;padding:0 5px;color:#e8e8e8}',
       '.lvf-name{font-size:12.5px;margin-top:6px;color:#ececec;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.lvf-r1{font-size:11px;color:#8b8b8b;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.lvf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 2px}',
@@ -133,7 +129,6 @@
       '.lvf-reasons li{font-size:12px;color:#c2c2c2;line-height:1.65;padding-left:10px;position:relative}',
       '.lvf-reasons li:before{content:"";position:absolute;left:0;top:8px;width:4px;height:4px;border-radius:50%;background:#ff4f9a}',
       '.lvf-cta{align-self:flex-start;margin-top:auto;background:#ff4f9a;color:#fff;font-size:12.5px;font-weight:600;padding:7px 16px;border-radius:999px}',
-      '.lvf-cta.off{background:#2a2a30;color:#cfcfcf}',
       '.lvf-empty{padding:10px 2px;color:#666;font-size:12px}',
       '.lvf-tv .lvf-card{flex:0 0 190px;width:190px}',
       '.lvf-tv .lvf-grid{grid-template-columns:repeat(6,1fr)}',
@@ -169,7 +164,6 @@
       ph +
       img +
       (badge ? '<span class="lvf-badge">' + badge + '</span>' : '') +
-      (!isPlayable(it) ? '<span class="lvf-flag">未上架</span>' : '') +
       '</div>'
     );
   }
@@ -201,7 +195,7 @@
       '<h3 class="lvf-hero-title">' + esc(it.title) + '</h3>' +
       (meta.length ? '<div class="lvf-hero-meta">' + meta.join(' · ') + '</div>' : '') +
       (reasons ? '<ul class="lvf-reasons">' + reasons + '</ul>' : '') +
-      '<span class="lvf-cta' + (isPlayable(it) ? '' : ' off') + '">' + (isPlayable(it) ? '今晚就看' : '去找这部') + '</span>' +
+      '<span class="lvf-cta">去看</span>' +
       '</div>' +
       '</div>'
     );

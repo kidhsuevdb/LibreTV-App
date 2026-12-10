@@ -284,5 +284,41 @@ const coreCode = fs.readFileSync(CORE, 'utf8');
   ok(target.indexOf('position=') < 0, '下一集从 0 开始（不带 position）');
 }
 
+/* ---------------- 用例 7：不再出现「未上架」 ---------------- */
+{
+  const feed = {
+    date: '2026-12-10',
+    sections: [
+      {
+        id: 'pick1',
+        kind: 'pick',
+        title: '今晚就看它',
+        why: '12-10 上线',
+        items: [{ title: '肖申克的救赎', playable: false, rate: '9.7', reason: ['x'] }]
+      },
+      {
+        id: 'rail1',
+        kind: 'rail',
+        title: '全网在聊',
+        why: '微博热搜',
+        items: [
+          { title: '沙丘3', playable: false },
+          { title: '沙丘', playable: true }
+        ]
+      }
+    ]
+  };
+  const { sandbox, byId, created } = makeDom(feed);
+  vm.runInContext(code, sandbox);
+  await new Promise((r) => setTimeout(r, 60));
+  const host = byId['lvFeedHome'] || created.find((e) => e.id === 'lvFeedHome');
+  const html = host ? host.innerHTML : '';
+  ok(html.indexOf('未上架') < 0, 'playable=false 也不出现「未上架」');
+  ok(html.indexOf('lvf-flag') < 0, '不再渲染角标样式节点');
+  ok(html.indexOf('>去看<') >= 0, '主推按钮统一「去看」');
+  ok(html.indexOf('去找这部') < 0, '不再出现「去找这部」');
+  ok(html.indexOf('%20off') < 0 && html.indexOf('lvf-cta off') < 0, '按钮没有灰态');
+}
+
 console.log(`\n${pass} 通过 / ${fail} 失败`);
 process.exit(fail ? 1 : 0);
