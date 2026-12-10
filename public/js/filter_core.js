@@ -10,12 +10,12 @@
 
   LVF.ITEMS_PER_PAGE = 20;
 
-  // 内容类型：选中值即标签。全部 = 电影 ∪ 剧集（两次请求合并）
-  // 六类：电影 / 剧集 / 综艺 / 动画 / 纪录片 / 短片（纪录片、短片从「题材」提上来）
+  // 内容类型：选中值即标签。全部 = 电影 ∪ 电视剧（两次请求合并）
+  // 六类：电影 / 电视剧 / 综艺 / 动画 / 纪录片 / 短片（纪录片、短片从「题材」提上来）
   LVF.contentTypes = [
     { label: '全部', tags: ['电影', '电视剧'] },
     { label: '电影', tags: ['电影'] },
-    { label: '剧集', tags: ['电视剧'] },
+    { label: '电视剧', tags: ['电视剧'] },
     { label: '综艺', tags: ['综艺'] },
     { label: '动画', tags: ['动画'], lockGenre: true },
     { label: '纪录片', tags: ['纪录片'], lockGenre: true },
@@ -34,7 +34,7 @@
     { label: '冷门佳片', tag: '冷门佳片', sort: 'recommend' }
   ];
 
-  // 题材分两张表：电影的 genres 和剧集的根本不是一套
+  // 题材分两张表：电影的 genres 和电视剧的根本不是一套
   LVF.genresMovie = [
     '喜剧', '爱情', '动作', '科幻', '悬疑', '犯罪', '惊悚', '冒险',
     '音乐', '历史', '奇幻', '恐怖', '战争', '传记', '歌舞', '武侠',
@@ -48,7 +48,7 @@
   // 兼容旧引用：默认电影表
   LVF.genres = LVF.genresMovie;
   LVF.genresFor = function (typeLabel) {
-    return typeLabel === '剧集' ? LVF.genresTv : LVF.genresMovie;
+    return typeLabel === '电视剧' ? LVF.genresTv : LVF.genresMovie;
   };
 
   // 地区：label 是界面显示名，value 是豆瓣实际请求值

@@ -5,7 +5,7 @@ on:
     inputs:
       version:
         description: "版本号（3.1.0 起带测速换源）"
-        default: "3.3.0"
+        default: "3.3.1"
         required: false
 
 permissions:
@@ -142,4 +142,4 @@ jobs:
           body: |
             ${{ matrix.variant }} 变体 · 版本 ${{ github.event.inputs.version }} · 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            3.3.0：首页信号流（今晚就看它/今日上线/全网在聊/本周口碑/主题策展）+ 筛选片库六类
+            3.3.1：首页每段横滑大卡 + 溢出修复；剧集改名电视剧；锁定缩放

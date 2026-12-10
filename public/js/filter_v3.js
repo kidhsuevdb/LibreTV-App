@@ -84,7 +84,7 @@
       (function (ct) {
         typeRow.appendChild(mkBtn(ct.label, 'type', ct.label, function () {
           pick('type', ct.label);
-        }, ct.tags.length > 1 ? '电影 + 剧集' : ''));
+        }, ct.tags.length > 1 ? '电影 + 电视剧' : ''));
       })(L.contentTypes[i]);
     }
     container.appendChild(typeRow);
@@ -119,7 +119,7 @@
     }
     container.appendChild(listRow);
 
-    // 题材（电影 / 剧集两张表，随内容类型切换）
+    // 题材（电影 / 电视剧两张表，随内容类型切换）
     var genreGroup = mkGroup('题材', 'genre');
     genreGroup.box.id = 'lvf-genre-group';
     genreGroup.body.id = 'lvf-genre-body';
@@ -297,7 +297,7 @@
     }
     var head = box.querySelector('.lvf-group-head');
     var label = head ? head.querySelector('span') : null;
-    if (label) label.textContent = locked ? '题材（动画下不可用）' : '题材';
+    if (label) label.textContent = locked ? '题材（' + S.type + '下不可用）' : '题材';
   }
 
   function updateActive() {
