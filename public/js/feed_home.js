@@ -376,6 +376,11 @@
       else if (typeof window.lvOpenResume === 'function') window.lvOpenResume(it.recKey);
       return;
     }
+    /* 短剧/AI漫剧：带源站 id，直接进选集（豆瓣没有它们的条目） */
+    if (it.vid && it.sid && window.LVShort) {
+      window.LVShort.open(it.vid, it.sid, it.title);
+      return;
+    }
     if (it.url && typeof window.playVideo === 'function') {
       window.playVideo(it.url, it.title, it.source || '', 0);
       return;

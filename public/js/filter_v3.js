@@ -1,7 +1,9 @@
 /* ============================================================
- * LibreTV 筛选页 v3（手机版 / 电视版共用，两份内容保持一致）
- * 结构：已选条 → 内容类型 → 排序 → 榜单 → 题材/地区/年份（折叠）
- * 规则见 douban_apis.md 与 30-变更日志；兼容 Chromium 74
+ * LibreTV 筛选页 v4（手机版 / 电视版共用，两份内容保持一致）
+ * 结构：已选条 → 内容类型(多选) → 属性(多选) → 短剧题材 → 排序 → 榜单
+ *       → 题材 / 地区 / 年份（折叠）
+ * 结果：一段一个形态，各段自己翻页、自己排序，不并成一锅
+ * 规则见 maintenance/61-短剧与漫剧分层-规格.md；兼容 Chromium 74
  * ============================================================ */
 (function () {
   'use strict';
@@ -10,19 +12,21 @@
   if (!L) return;
 
   var S = window.filterV3State || (window.filterV3State = {
-    type: '全部',
-    sort: '',          // 空 = 今日轮换
-    list: '',
+    forms: ['all'],
+    attrs: [],
     genre: '',
+    sgenre: '',
     country: '',
     year: '',
-    open: { genre: false, country: false, year: false, yearEarly: false },
-    start: 0,
-    loaded: 0
+    sort: '',
+    list: '',
+    open: { attr: true, sgenre: false, genre: false, country: false, year: false, yearEarly: false }
   });
 
-  var STATE_KEY = 'lvFilterV3';
+  var STATE_KEY = 'lvFilterV4';
   var applyTimer = null;
+  var segState = {};      // key -> { start, loaded, noMore, items, grid, btn }
+  var segOrder = [];
 
   /* ---------------- 小工具 ---------------- */
   function esc(s) {
@@ -57,11 +61,8 @@
     return h;
   }
 
-  function isActive(key, value) {
-    if (key === 'type') return S.type === value;
-    if (key === 'sort') return (S.sort || L.todaySort().value) === value;
-    if (key === 'list') return S.list === value;
-    return S[key] === value;
+  function segKey(seg) {
+    return seg.key + '|' + seg.label;
   }
 
   /* ---------------- 渲染控件（只做一次） ---------------- */
@@ -70,64 +71,110 @@
     if (!container) return;
     container.innerHTML = '';
 
-    // 已选条件条
     var bar = document.createElement('div');
     bar.id = 'lvf-active-bar';
     bar.className = 'mb-4 hidden';
     container.appendChild(bar);
 
-    // 内容类型
+    /* 内容类型（多选） */
     container.appendChild(sectionTitle('内容类型'));
     var typeRow = document.createElement('div');
-    typeRow.className = 'flex flex-wrap gap-2 mb-4';
-    for (var i = 0; i < L.contentTypes.length; i++) {
-      (function (ct) {
-        typeRow.appendChild(mkBtn(ct.label, 'type', ct.label, function () {
-          pick('type', ct.label);
-        }, ct.tags.length > 1 ? '电影 + 电视剧' : ''));
-      })(L.contentTypes[i]);
+    typeRow.className = 'flex flex-wrap gap-2 mb-1';
+    for (var i = 0; i < L.forms.length; i++) {
+      (function (f) {
+        typeRow.appendChild(mkBtn(f.label, 'form', f.key, function () {
+          pickForm(f.key);
+        }, f.key === 'all' ? '电影 + 电视剧' : ''));
+      })(L.forms[i]);
     }
     container.appendChild(typeRow);
 
-    // 排序
+    var tip = document.createElement('p');
+    tip.className = 'text-xs text-gray-500 mb-4';
+    tip.textContent = '可多选，选了多个会分段展示';
+    container.appendChild(tip);
+
+    /* 属性层 */
+    var attrGroup = mkGroup('属性（可多选，只作用于长片）', 'attr');
+    attrGroup.box.id = 'lvf-attr-group';
+    for (var a = 0; a < L.attrs.length; a++) {
+      (function (name) {
+        attrGroup.body.appendChild(mkBtn(name, 'attr', name, function () {
+          pickAttr(name);
+        }, '动画 / 纪录片 / 短片 与形态取交集'));
+      })(L.attrs[a]);
+    }
+    container.appendChild(attrGroup.box);
+
+    /* 短剧题材 */
+    var sgGroup = mkGroup('短剧题材', 'sgenre');
+    sgGroup.box.id = 'lvf-sgenre-group';
+    sgGroup.body.appendChild(mkBtn('全部题材', 'sgenre', '', function () {
+      pick('sgenre', '');
+    }));
+    for (var g = 0; g < L.shortGenres.length; g++) {
+      (function (sg) {
+        sgGroup.body.appendChild(mkBtn(sg.label, 'sgenre', sg.key, function () {
+          pick('sgenre', sg.key);
+        }));
+      })(L.shortGenres[g]);
+    }
+    container.appendChild(sgGroup.box);
+
+    /* 排序（随形态变，长片/短剧各一组） */
     container.appendChild(sectionTitle('排序'));
-    var sortRow = document.createElement('div');
-    sortRow.className = 'flex flex-wrap gap-2 items-center mb-4';
-    for (var j = 0; j < L.sorts.length; j++) {
+    var sortLong = document.createElement('div');
+    sortLong.id = 'lvf-sort-long';
+    sortLong.className = 'flex flex-wrap gap-2 items-center mb-2';
+    for (var j = 0; j < L.sortsLong.length; j++) {
       (function (s) {
-        sortRow.appendChild(mkBtn(s.label, 'sort', s.value, function () {
+        sortLong.appendChild(mkBtn(s.label, 'sort', s.value, function () {
           pick('sort', s.value);
         }));
-      })(L.sorts[j]);
+      })(L.sortsLong[j]);
     }
     var hint = document.createElement('span');
     hint.id = 'lvf-sort-hint';
     hint.className = 'text-xs text-gray-500 ml-1';
-    sortRow.appendChild(hint);
-    container.appendChild(sortRow);
+    sortLong.appendChild(hint);
+    container.appendChild(sortLong);
 
-    // 榜单
+    var sortShort = document.createElement('div');
+    sortShort.id = 'lvf-sort-short';
+    sortShort.className = 'flex flex-wrap gap-2 items-center mb-2';
+    for (var k = 0; k < L.sortsShort.length; k++) {
+      (function (s) {
+        sortShort.appendChild(mkBtn(s.label, 'sort', s.value, function () {
+          pick('sort', s.value);
+        }));
+      })(L.sortsShort[k]);
+    }
+    container.appendChild(sortShort);
+
+    /* 榜单 */
     container.appendChild(sectionTitle('榜单'));
     var listRow = document.createElement('div');
+    listRow.id = 'lvf-list-row';
     listRow.className = 'flex flex-wrap gap-2 mb-4';
-    for (var k = 0; k < L.lists.length; k++) {
+    for (var m = 0; m < L.lists.length; m++) {
       (function (it) {
+        var scopeHint = it.scope === 'long' ? '电影榜单，点了会清空题材/地区/年份' : '短剧排序快捷入口';
         listRow.appendChild(mkBtn(it.label, 'list', it.label, function () {
           pick('list', it.label);
-        }, '电影榜单，点了会清空题材/地区/年份'));
-      })(L.lists[k]);
+        }, scopeHint));
+      })(L.lists[m]);
     }
     container.appendChild(listRow);
 
-    // 题材（电影 / 电视剧两张表，随内容类型切换）
+    /* 题材（长片） */
     var genreGroup = mkGroup('题材', 'genre');
     genreGroup.box.id = 'lvf-genre-group';
     genreGroup.body.id = 'lvf-genre-body';
-    fillGenres(genreGroup.body);
     container.appendChild(genreGroup.box);
 
-    // 地区
+    /* 地区（长片） */
     var countryGroup = mkGroup('地区', 'country');
+    countryGroup.box.id = 'lvf-country-group';
     for (var c = 0; c < L.countries.length; c++) {
       (function (it) {
         countryGroup.body.appendChild(mkBtn(it.label, 'country', it.label, function () {
@@ -137,8 +184,9 @@
     }
     container.appendChild(countryGroup.box);
 
-    // 年份
+    /* 年份（长片与短剧都能用） */
     var yearGroup = mkGroup('年份', 'year');
+    yearGroup.box.id = 'lvf-year-group';
     for (var y = 0; y < L.yearsRecent.length; y++) {
       (function (name) {
         yearGroup.body.appendChild(mkBtn(name, 'year', name, function () {
@@ -150,15 +198,14 @@
     moreBtn.type = 'button';
     moreBtn.className = btnClass(false);
     moreBtn.textContent = S.open.yearEarly ? '收起更早' : '更早…';
+    var earlyWrap = document.createElement('div');
+    earlyWrap.className = 'flex flex-wrap gap-2 w-full mt-2' + (S.open.yearEarly ? '' : ' hidden');
     moreBtn.onclick = function () {
       S.open.yearEarly = !S.open.yearEarly;
       earlyWrap.className = 'flex flex-wrap gap-2 w-full mt-2' + (S.open.yearEarly ? '' : ' hidden');
       moreBtn.textContent = S.open.yearEarly ? '收起更早' : '更早…';
     };
     yearGroup.body.appendChild(moreBtn);
-
-    var earlyWrap = document.createElement('div');
-    earlyWrap.className = 'flex flex-wrap gap-2 w-full mt-2' + (S.open.yearEarly ? '' : ' hidden');
     for (var ey = 0; ey < L.yearsEarly.length; ey++) {
       (function (name) {
         earlyWrap.appendChild(mkBtn(name, 'year', name, function () {
@@ -169,15 +216,23 @@
     yearGroup.body.appendChild(earlyWrap);
     container.appendChild(yearGroup.box);
 
-    updateActive();
-    updateGenreLock();
-    updateActiveBar();
-    updateSortHint();
+    fillGenres();
+    refreshControls();
   }
 
-  function fillGenres(body) {
+  function fillGenres() {
+    var body = document.getElementById('lvf-genre-body');
     if (!body) return;
-    var list = L.genresFor(S.type);
+    var formKey = S.forms.length ? S.forms[0] : 'all';
+    var list;
+    if (formKey === 'all') {
+      list = L.genresMovie.slice();
+      for (var gi = 0; gi < L.genresTv.length; gi++) {
+        if (list.indexOf(L.genresTv[gi]) < 0) list.push(L.genresTv[gi]);
+      }
+    } else {
+      list = L.genresFor(formKey === 'tv' ? 'tv' : 'movie');
+    }
     body.innerHTML = '';
     for (var i = 0; i < list.length; i++) {
       (function (name) {
@@ -188,71 +243,12 @@
     }
   }
 
-  // 切内容类型时题材表要跟着换；旧题材不在新表里就清掉
+  /* 切形态时题材表要跟着换；旧题材不在新表里就清掉 */
   function refreshGenres() {
-    var list = L.genresFor(S.type);
-    if (S.genre && list.indexOf(S.genre) < 0) S.genre = '';
-    fillGenres(document.getElementById('lvf-genre-body'));
-    updateActive();
-  }
-
-  /* 有资源：只认 feed.json 里 playable=true 的片（当日已验证），其它不猜 */
-  var K_FEED = 'lvFeedCache';
-  function playableTitles() {
-    try {
-      var c = JSON.parse(localStorage.getItem(K_FEED) || 'null');
-      if (!c || !c.sections) return [];
-      var out = [];
-      for (var i = 0; i < c.sections.length; i++) {
-        var items = c.sections[i].items || [];
-        for (var j = 0; j < items.length; j++) {
-          if (items[j] && items[j].playable !== false && items[j].title) out.push(String(items[j].title));
-        }
-      }
-      return out;
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function normTitle(v) {
-    return String(v == null ? '' : v)
-      .replace(/[\s\p{P}\p{S}]/gu, '')
-      .toLowerCase();
-  }
-
-  // 给结果卡打「有资源」角标，返回命中数
-  // 只认卡片自带的 data-title 做整名比对：以前用 textContent 子串，
-  // 会把「沙丘」（可播）误标到「沙丘3」上。
-  function markPlayable(grid) {
-    var list = playableTitles();
-    if (!list.length || !grid) return 0;
-    var hit = 0;
-    var cards = grid.children || [];
-    for (var i = 0; i < cards.length; i++) {
-      var el = cards[i];
-      var own = el.getAttribute ? el.getAttribute('data-title') : '';
-      if (!own) continue;
-      var key = normTitle(own);
-      for (var j = 0; j < list.length; j++) {
-        if (list[j].length >= 2 && key && key === normTitle(list[j])) {
-          el.setAttribute('data-lv-play', '1');
-          if (!el.querySelector('.lvf-play-dot')) {
-            if (el.style && el.style.position !== 'relative') el.style.position = 'relative';
-            var dot = document.createElement('span');
-            dot.className = 'lvf-play-dot';
-            dot.style.cssText =
-              'position:absolute;top:6px;right:6px;background:rgba(22,163,74,.92);color:#fff;' +
-              'font-size:10px;line-height:16px;padding:0 5px;border-radius:4px;z-index:2';
-            dot.textContent = '有资源';
-            el.appendChild(dot);
-          }
-          hit++;
-          break;
-        }
-      }
-    }
-    return hit;
+    var formKey = S.forms.length ? S.forms[0] : 'all';
+    var allowed = formKey === 'all' ? L.genresMovie.concat(L.genresTv) : L.genresFor(formKey === 'tv' ? 'tv' : 'movie');
+    if (S.genre && allowed.indexOf(S.genre) < 0) S.genre = '';
+    fillGenres();
   }
 
   function mkGroup(title, openKey) {
@@ -276,45 +272,77 @@
 
     head.onclick = function () {
       S.open[openKey] = !S.open[openKey];
-      if (S.open[openKey]) {
-        body.classList.remove('hidden');
-      } else {
-        body.classList.add('hidden');
-      }
+      if (S.open[openKey]) body.classList.remove('hidden');
+      else body.classList.add('hidden');
       caret.textContent = S.open[openKey] ? '▴' : '▾';
     };
 
     box.appendChild(head);
     box.appendChild(body);
-    return { box: box, body: body };
+    return { box: box, body: body, head: head };
   }
 
   /* ---------------- 状态刷新 ---------------- */
-  // 动画是跨载体类目，豆瓣会用题材覆盖掉「动画」，所以选动画时题材不可用
-  function updateGenreLock() {
-    var box = document.getElementById('lvf-genre-group');
-    if (!box) return;
-    var locked = L.content(S.type).lockGenre === true;
-    var btns = box.querySelectorAll('[data-lvf-key="genre"]');
-    for (var i = 0; i < btns.length; i++) {
-      if (locked) {
-        btns[i].setAttribute('disabled', 'disabled');
-        btns[i].classList.add('opacity-40');
-      } else {
-        btns[i].removeAttribute('disabled');
-        btns[i].classList.remove('opacity-40');
+  function refreshControls() {
+    var hasLong = L.hasLong(S.forms);
+    var hasShort = L.hasShort(S.forms) || L.hasManju(S.forms);
+
+    /* 属性层：只有长片形态下才有意义 */
+    var attrBox = document.getElementById('lvf-attr-group');
+    if (attrBox) attrBox.className = attrBox.className.replace(/ hidden$/, '') + (hasLong ? '' : ' hidden');
+
+    /* 短剧题材：选了短剧才出现 */
+    var sgBox = document.getElementById('lvf-sgenre-group');
+    if (sgBox) sgBox.className = sgBox.className.replace(/ hidden$/, '') + (hasShort ? '' : ' hidden');
+
+    /* 题材 / 地区：长片专属 */
+    var genreBox = document.getElementById('lvf-genre-group');
+    if (genreBox) genreBox.className = genreBox.className.replace(/ hidden$/, '') + (hasLong ? '' : ' hidden');
+    var countryBox = document.getElementById('lvf-country-group');
+    if (countryBox) countryBox.className = countryBox.className.replace(/ hidden$/, '') + (hasLong ? '' : ' hidden');
+
+    /* 排序两组 */
+    var sortLong = document.getElementById('lvf-sort-long');
+    if (sortLong) sortLong.className = sortLong.className.replace(/ hidden$/, '') + (hasLong ? '' : ' hidden');
+    var sortShort = document.getElementById('lvf-sort-short');
+    if (sortShort) sortShort.className = sortShort.className.replace(/ hidden$/, '') + (hasShort ? '' : ' hidden');
+
+    /* 榜单按范围过滤 */
+    var listRow = document.getElementById('lvf-list-row');
+    if (listRow) {
+      var btns = listRow.querySelectorAll('[data-lvf-key="list"]');
+      for (var i = 0; i < btns.length; i++) {
+        var def = null;
+        for (var j = 0; j < L.lists.length; j++) if (L.lists[j].label === btns[i].getAttribute('data-lvf-value')) def = L.lists[j];
+        var show = def && ((def.scope === 'long' && hasLong) || (def.scope === 'short' && hasShort));
+        btns[i].style.display = show ? '' : 'none';
       }
     }
-    var head = box.querySelector('.lvf-group-head');
-    var label = head ? head.querySelector('span') : null;
-    if (label) label.textContent = locked ? '题材（' + S.type + '下不可用）' : '题材';
+
+    updateActive();
+    updateActiveBar();
+    updateSortHint();
   }
 
   function updateActive() {
     var btns = document.querySelectorAll('[data-lvf-key]');
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
-      var on = isActive(b.getAttribute('data-lvf-key'), b.getAttribute('data-lvf-value'));
+      var key = b.getAttribute('data-lvf-key');
+      var val = b.getAttribute('data-lvf-value');
+      var on = false;
+      if (key === 'form') on = S.forms.indexOf(val) >= 0;
+      else if (key === 'attr') on = S.attrs.indexOf(val) >= 0;
+      else if (key === 'sgenre') on = (S.sgenre || '') === val;
+      else if (key === 'sort') {
+        var isLongSort = val === 'T' || val === 'S';
+        var eff = S.sort || defaultSort();
+        if (isLongSort) on = eff === val && L.hasLong(S.forms);
+        else on = (S.sort === val || (!S.sort && !L.hasLong(S.forms))) && (L.hasShort(S.forms) || L.hasManju(S.forms));
+        if (S.list) on = false;
+      } else if (key === 'list') on = S.list === val;
+      else on = (S[key] || '') === val;
+
       if (on) {
         b.classList.add('bg-pink-600', 'text-white', 'border-pink-500');
         b.classList.remove('bg-gray-700', 'text-gray-300', 'border-gray-600');
@@ -325,15 +353,15 @@
     }
   }
 
+  function defaultSort() {
+    return L.hasLong(S.forms) ? L.todaySort().value : 'time';
+  }
+
   function updateSortHint() {
     var hint = document.getElementById('lvf-sort-hint');
     if (!hint) return;
     var ts = L.todaySort();
-    if (ts.manual) {
-      hint.textContent = '';
-    } else {
-      hint.textContent = '每日轮换 · ' + (ts.value === 'T' ? '热度' : '评分');
-    }
+    hint.textContent = ts.manual ? '' : '每日轮换 · ' + (ts.value === 'T' ? '热度' : '评分');
   }
 
   function updateActiveBar() {
@@ -342,12 +370,19 @@
     bar.innerHTML = '';
 
     var chips = [];
-    if (S.type !== '全部') chips.push({ key: 'type', label: S.type });
-    if (S.list) chips.push({ key: 'list', label: S.list });
-    if (S.genre) chips.push({ key: 'genre', label: S.genre });
-    if (S.country) chips.push({ key: 'country', label: S.country });
-    if (S.year) chips.push({ key: 'year', label: S.year + ' 年' });
-    if (S.sort) chips.push({ key: 'sort', label: (S.sort === 'T' ? '热度' : '评分') });
+    for (var i = 0; i < S.forms.length; i++) {
+      if (S.forms[i] !== 'all') chips.push({ key: 'form', value: S.forms[i], label: L.form(S.forms[i]).label });
+    }
+    for (var a = 0; a < S.attrs.length; a++) chips.push({ key: 'attr', value: S.attrs[a], label: S.attrs[a] });
+    if (S.list) chips.push({ key: 'list', value: S.list, label: S.list });
+    if (S.sgenre) {
+      var sg = '';
+      for (var g = 0; g < L.shortGenres.length; g++) if (L.shortGenres[g].key === S.sgenre) sg = L.shortGenres[g].label;
+      chips.push({ key: 'sgenre', value: S.sgenre, label: sg || S.sgenre });
+    }
+    if (S.genre) chips.push({ key: 'genre', value: S.genre, label: S.genre });
+    if (S.country) chips.push({ key: 'country', value: S.country, label: S.country });
+    if (S.year) chips.push({ key: 'year', value: S.year, label: S.year + ' 年' });
 
     if (!chips.length) {
       bar.classList.add('hidden');
@@ -363,15 +398,15 @@
     t.textContent = '已选';
     wrap.appendChild(t);
 
-    for (var i = 0; i < chips.length; i++) {
+    for (var k = 0; k < chips.length; k++) {
       (function (c) {
         var b = document.createElement('button');
         b.type = 'button';
         b.className = 'px-2 py-1 text-xs rounded bg-gray-800 text-gray-200 border border-gray-600';
         b.textContent = c.label + ' ✕';
-        b.onclick = function () { clearOne(c.key); };
+        b.onclick = function () { clearOne(c.key, c.value); };
         wrap.appendChild(b);
-      })(chips[i]);
+      })(chips[k]);
     }
 
     var clear = document.createElement('button');
@@ -385,79 +420,124 @@
   }
 
   /* ---------------- 选择逻辑 ---------------- */
-  function pick(key, value) {
-    if (key === 'type') {
-      S.type = value;
-      if (L.content(value).lockGenre) S.genre = '';
-      S.list = '';
-    } else if (key === 'sort') {
-      S.sort = value;
-      L.lockSortForToday(value);
-    } else if (key === 'list') {
-      S.list = (S.list === value) ? '' : value;
-      if (S.list) {
-        S.genre = '';
-        S.country = '';
-        S.year = '';
-        S.type = '电影';
-      }
-    } else {
-      S[key] = (S[key] === value) ? '' : value;
-      if (S[key]) S.list = '';
-    }
-    S.start = 0;
-    S.loaded = 0;
+  function resetPaging() {
+    segState = {};
+    segOrder = [];
     window.noMoreSearchPageFilterItems = false;
-    if (key === 'type' || key === 'list' || key === 'genre') refreshGenres();
-    updateActive();
-    updateGenreLock();
-    updateActiveBar();
-    updateSortHint();
+  }
+
+  function pickForm(key) {
+    if (key === 'all') {
+      S.forms = ['all'];
+    } else {
+      var i = S.forms.indexOf(key);
+      if (i >= 0) {
+        S.forms.splice(i, 1);
+        if (!S.forms.length) S.forms = ['all'];
+      } else {
+        var ai = S.forms.indexOf('all');
+        if (ai >= 0) S.forms.splice(ai, 1);
+        S.forms.push(key);
+      }
+    }
+    if (!L.hasLong(S.forms)) {
+      S.attrs = [];
+      S.genre = '';
+      S.country = '';
+    }
+    if (!L.hasShort(S.forms) && !L.hasManju(S.forms)) S.sgenre = '';
+    if (S.list) {
+      var def = null;
+      for (var j = 0; j < L.lists.length; j++) if (L.lists[j].label === S.list) def = L.lists[j];
+      if (def && def.scope === 'long' && !L.hasLong(S.forms)) S.list = '';
+      if (def && def.scope === 'short' && !L.hasShort(S.forms) && !L.hasManju(S.forms)) S.list = '';
+    }
+    resetPaging();
+    refreshGenres();
+    refreshControls();
     scheduleApply();
   }
 
-  function clearOne(key) {
+  function pickAttr(name) {
+    var i = S.attrs.indexOf(name);
+    if (i >= 0) S.attrs.splice(i, 1);
+    else S.attrs.push(name);
+    S.list = '';
+    resetPaging();
+    refreshControls();
+    scheduleApply();
+  }
+
+  function pick(key, value) {
+    if (key === 'sort') {
+      S.sort = value;
+      S.list = '';
+      if (value === 'T' || value === 'S') L.lockSortForToday(value);
+    } else if (key === 'list') {
+      var def = null;
+      for (var i = 0; i < L.lists.length; i++) if (L.lists[i].label === value) def = L.lists[i];
+      S.list = S.list === value ? '' : value;
+      if (S.list && def) {
+        if (def.scope === 'long') {
+          S.forms = ['movie'];
+          S.attrs = [];
+          S.genre = '';
+          S.country = '';
+          S.year = '';
+        } else {
+          if (!L.hasShort(S.forms)) S.forms = ['short'];
+          S.sort = def.sort;
+        }
+      }
+    } else if (key === 'sgenre') {
+      S.sgenre = S.sgenre === value ? '' : value;
+      S.list = '';
+    } else {
+      S[key] = S[key] === value ? '' : value;
+      if (S[key] && key !== 'year') S.list = '';
+    }
+    resetPaging();
+    refreshControls();
+    scheduleApply();
+  }
+
+  function clearOne(key, value) {
     if (key === 'sort') {
       S.sort = '';
       try {
         localStorage.removeItem('lvfSortManualDay');
         localStorage.removeItem('lvfSortValue');
       } catch (e) {}
-    } else if (key === 'type') {
-      S.type = '全部';
+    } else if (key === 'form') {
+      var i = S.forms.indexOf(value);
+      if (i >= 0) S.forms.splice(i, 1);
+      if (!S.forms.length) S.forms = ['all'];
+    } else if (key === 'attr') {
+      var ai = S.attrs.indexOf(value);
+      if (ai >= 0) S.attrs.splice(ai, 1);
     } else {
       S[key] = '';
     }
-    if (key === 'type' || key === 'genre') refreshGenres();
-    S.start = 0;
-    S.loaded = 0;
-    window.noMoreSearchPageFilterItems = false;
-    updateActive();
-    updateGenreLock();
-    updateActiveBar();
-    updateSortHint();
+    resetPaging();
+    refreshControls();
     scheduleApply();
   }
 
   function clearAll() {
-    S.type = '全部';
+    S.forms = ['all'];
+    S.attrs = [];
     S.sort = '';
     S.list = '';
     S.genre = '';
+    S.sgenre = '';
     S.country = '';
     S.year = '';
-    S.start = 0;
-    S.loaded = 0;
     try {
       localStorage.removeItem('lvfSortManualDay');
       localStorage.removeItem('lvfSortValue');
     } catch (e) {}
-    window.noMoreSearchPageFilterItems = false;
-    refreshGenres();
-    updateActive();
-    updateGenreLock();
-    updateActiveBar();
-    updateSortHint();
+    resetPaging();
+    refreshControls();
     scheduleApply();
   }
 
@@ -482,86 +562,326 @@
     return fetchNewDoubanSearch(params).then(function (d) {
       var arr = L.subjectsOf(d);
       if (arr.length) return arr;
-      // 空结果疑似豆瓣限流：等 900ms 重试一次
       return L.sleep(900).then(function () {
         return fetchNewDoubanSearch(params);
       }).then(L.subjectsOf);
     });
   }
 
-  function applyFilter(isMore) {
-    var grid = document.getElementById('douban-filter-items-grid');
-    var countEl = document.getElementById('doubanFilterResultsCount');
-    var loadingEl = document.getElementById('loading');
-    if (!grid || !countEl) return;
-    if (isMore && (window.isLoadingSearchPageFilters || window.noMoreSearchPageFilterItems)) return;
-
-    window.isLoadingSearchPageFilters = true;
-    if (loadingEl) loadingEl.style.display = 'flex';
-
-    if (!isMore) {
-      S.start = 0;
-      S.loaded = 0;
-      window.noMoreSearchPageFilterItems = false;
-      grid.innerHTML = '<p class="col-span-full text-center text-gray-400 py-8">正在加载筛选结果…</p>';
-      countEl.textContent = '0';
-    }
-
-    var plan = L.buildRequests(S);
-    var start = S.start;
-    var job;
-
-    if (plan.mode === 'list') {
-      var url = 'https://movie.douban.com/j/search_subjects?type=movie&tag=' +
-        encodeURIComponent(plan.old.tag) + '&sort=' + plan.old.sort +
-        '&page_limit=20&page_start=' + start;
-      job = fetchDoubanData(url).then(function (d) {
+  function fetchDoubanSeg(seg, start) {
+    if (seg.listUrl) {
+      var url = seg.listUrl.replace('{start}', String(start));
+      return fetchDoubanData(url).then(function (d) {
         var arr = L.subjectsOf(d);
         return { list: arr, short: arr.length < L.ITEMS_PER_PAGE };
       });
+    }
+    var tasks = [];
+    for (var i = 0; i < seg.reqs.length; i++) tasks.push(fetchOne(seg.reqs[i], start));
+    return Promise.all(tasks).then(function (lists) {
+      var short = false;
+      for (var k = 0; k < lists.length; k++) if (lists[k].length < L.ITEMS_PER_PAGE) short = true;
+      var merged = lists.length === 1 ? lists[0] : L.mergeSubjects(lists, seg.sort);
+      return { list: merged, short: short };
+    });
+  }
+
+  /* ---------------- 结果区 ---------------- */
+  function resultsHost() {
+    var grid = document.getElementById('douban-filter-items-grid');
+    if (!grid) return null;
+    if (!grid.getAttribute('data-lvf-seg')) {
+      grid.setAttribute('data-lvf-seg', '1');
+      grid.className = 'block';
+      grid.innerHTML = '';
+    }
+    return grid;
+  }
+
+  function segBlock(seg, host) {
+    var key = segKey(seg);
+    var wrap = document.createElement('div');
+    wrap.className = 'mb-7';
+    wrap.setAttribute('data-seg', key);
+
+    var head = document.createElement('div');
+    head.className = 'flex items-baseline justify-between mb-2 px-1';
+    var h = document.createElement('h5');
+    h.className = 'text-sm font-semibold text-white';
+    h.textContent = seg.label;
+    var n = document.createElement('span');
+    n.className = 'text-xs text-gray-500';
+    n.setAttribute('data-seg-count', key);
+    head.appendChild(h);
+    head.appendChild(n);
+
+    var grid = document.createElement('div');
+    grid.className = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3';
+
+    var more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'mt-3 w-full py-2 text-xs text-gray-400 bg-[#141414] border border-gray-800 rounded-md';
+    more.textContent = '加载更多';
+    more.style.display = 'none';
+    more.onclick = function () {
+      loadSeg(seg, true);
+    };
+
+    wrap.appendChild(head);
+    wrap.appendChild(grid);
+    wrap.appendChild(more);
+    host.appendChild(wrap);
+
+    return { wrap: wrap, grid: grid, more: more, count: n };
+  }
+
+  function shortCard(it) {
+    var card = document.createElement('div');
+    card.className = 'card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer h-full shadow-sm hover:shadow-md flex flex-col';
+    card.setAttribute('data-title', String(it.t || ''));
+    card.onclick = function () {
+      window.lvShortOpen(it.id, it.s, it.t);
+    };
+
+    var box = document.createElement('div');
+    box.className = 'relative w-full aspect-[2/3] overflow-hidden bg-[#151515]';
+
+    var cover = it.c || '';
+    var html = '';
+    if (window.LVCover && cover) {
+      html = window.LVCover.img(cover, it.t);
+    } else if (cover) {
+      html = '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(cover) + '" alt="" class="w-full h-full object-cover">';
     } else {
-      var tasks = [];
-      for (var i = 0; i < plan.reqs.length; i++) tasks.push(fetchOne(plan.reqs[i], start));
-      var sortKey = plan.reqs[0].sort;
-      job = Promise.all(tasks).then(function (lists) {
-        var short = false;
-        for (var k = 0; k < lists.length; k++) {
-          if (lists[k].length < L.ITEMS_PER_PAGE) short = true;
+      html = '<div class="w-full h-full flex items-center justify-center text-3xl text-gray-700">' + esc(String(it.t || '?').charAt(0)) + '</div>';
+    }
+    box.innerHTML = html;
+
+    if (it.r) {
+      var badge = document.createElement('span');
+      badge.className = 'absolute bottom-1 right-1 bg-black/70 text-white text-xs px-1.5 py-0.5 rounded';
+      badge.textContent = it.r;
+      box.appendChild(badge);
+    }
+
+    var body = document.createElement('div');
+    body.className = 'p-2 text-center bg-[#111]';
+    var h = document.createElement('h3');
+    h.className = 'text-sm text-white truncate';
+    h.title = it.t || '';
+    h.textContent = it.t || '';
+    var meta = document.createElement('div');
+    meta.className = 'text-[11px] text-gray-500 mt-1 truncate';
+    meta.textContent = (it.u ? '更新 ' + it.u.slice(5) : '') + (it.y ? ' · ' + it.y : '');
+    body.appendChild(h);
+    body.appendChild(meta);
+
+    card.appendChild(box);
+    card.appendChild(body);
+    return card;
+  }
+
+  /* 短剧/AI漫剧：本地数据，客户端翻页 */
+  function shortPage(seg, start) {
+    var list = window.LVShort ? window.LVShort.list(seg.kind, S.sgenre, S.year, S.sort) : [];
+    return { list: list.slice(start, start + L.ITEMS_PER_PAGE), total: list.length };
+  }
+
+  function loadSeg(seg, isMore) {
+    var key = segKey(seg);
+    var st = segState[key];
+    if (!st) return Promise.resolve();
+    if (st.busy || st.noMore) return Promise.resolve();
+    st.busy = true;
+
+    if (!isMore && st.loaded === 0) {
+      st.grid.innerHTML = '<p class="col-span-full text-center text-gray-400 py-6">正在加载…</p>';
+    }
+
+    var job;
+    if (seg.kind === 'douban') {
+      job = fetchDoubanSeg(seg, st.start).then(function (r) {
+        return { items: r.list, short: r.short };
+      });
+    } else {
+      job = new Promise(function (resolve) {
+        function go() {
+          var r = shortPage(seg, st.start);
+          resolve({ items: r.list, short: st.start + L.ITEMS_PER_PAGE >= r.total, total: r.total });
         }
-        var merged = lists.length === 1 ? lists[0] : L.mergeSubjects(lists, sortKey);
-        return { list: merged, short: short };
+        if (window.LVShort && window.LVShort.ready()) go();
+        else if (window.LVShort) window.LVShort.load().then(go);
+        else go();
       });
     }
 
-    job.then(function (r) {
-      var list = r.list || [];
-      if (!isMore) grid.innerHTML = '';
-      S.start += L.ITEMS_PER_PAGE;
+    return job
+      .then(function (r) {
+        st.busy = false;
+        var items = r.items || [];
+        if (!isMore || st.loaded === 0) st.grid.innerHTML = '';
 
-      if (!list.length) {
-        if (!isMore) {
-          grid.innerHTML = '<p class="col-span-full text-center text-gray-500 py-8">没有找到符合条件的影片，换个条件试试。</p>';
+        if (!items.length) {
+          if (!isMore || st.loaded === 0) {
+            st.grid.innerHTML = '<p class="col-span-full text-center text-gray-500 py-6">这一类暂时没有片，换个条件试试。</p>';
+          }
+          st.noMore = true;
+          updateSegFoot(st, 0);
+          return;
         }
-        window.noMoreSearchPageFilterItems = true;
-        return;
-      }
 
-      if (typeof renderCategoryGridCards === 'function') {
-        renderCategoryGridCards({ subjects: list }, grid);
+        if (seg.kind === 'douban') {
+          if (typeof renderCategoryGridCards === 'function') renderCategoryGridCards({ subjects: items }, st.grid);
+        } else {
+          for (var i = 0; i < items.length; i++) st.grid.appendChild(shortCard(items[i]));
+        }
+
+        st.loaded += items.length;
+        st.start += L.ITEMS_PER_PAGE;
+        if (r.short) st.noMore = true;
+
+        var hit = markPlayable(st.grid);
+        updateSegFoot(st, items.length);
+        updateTotal();
+        if (seg.kind !== 'douban') {
+          st.count.textContent = st.loaded + ' 部' + (r.total ? ' / 共 ' + r.total : '') + (hit ? ' · ' + hit + ' 个有资源' : '');
+        }
+      })
+      .catch(function (e) {
+        st.busy = false;
+        console.warn('筛选失败', e);
+        if (st.loaded === 0) {
+          st.grid.innerHTML = '<p class="col-span-full text-center text-red-500 py-6">加载失败，请稍后重试。</p>';
+        }
+      });
+  }
+
+  function updateSegFoot(st, added) {
+    if (st.kind === 'douban') {
+      st.count.textContent = st.noMore ? st.loaded + ' 部' : '已加载 ' + st.loaded + ' 部';
+    }
+    st.more.style.display = st.noMore ? 'none' : 'block';
+    st.more.textContent = '加载更多';
+  }
+
+  function updateTotal() {
+    var countEl = document.getElementById('doubanFilterResultsCount');
+    if (!countEl) return;
+    var n = 0;
+    for (var k in segState) if (segState[k]) n += segState[k].loaded;
+    countEl.textContent = String(n);
+  }
+
+  /* ---------------- 主流程 ---------------- */
+  function applyFilter(isMore) {
+    var host = resultsHost();
+    var countEl = document.getElementById('doubanFilterResultsCount');
+    var loadingEl = document.getElementById('loading');
+    if (!host || !countEl) return;
+
+    if (isMore) {
+      if (window.isLoadingSearchPageFilters) return;
+      window.isLoadingSearchPageFilters = true;
+      var tasks = [];
+      for (var i = 0; i < segOrder.length; i++) {
+        var s = segState[segOrder[i]];
+        if (s && !s.noMore) tasks.push(loadSeg(s.seg, true));
       }
-      S.loaded += list.length;
-      var playable = markPlayable(grid);
-      countEl.textContent = playable ? String(S.loaded) + ' 个 · ' + playable + ' 个有资源' : String(S.loaded);
-      if (r.short) window.noMoreSearchPageFilterItems = true;
-    }).catch(function (e) {
-      console.warn('筛选失败', e);
-      if (!isMore) {
-        grid.innerHTML = '<p class="col-span-full text-center text-red-500 py-8">加载筛选结果失败，请稍后重试。</p>';
-      }
-    }).then(function () {
+      Promise.all(tasks).then(function () {
+        window.isLoadingSearchPageFilters = false;
+      });
+      return;
+    }
+
+    window.isLoadingSearchPageFilters = true;
+    if (loadingEl) loadingEl.style.display = 'flex';
+    resetPaging();
+    host.innerHTML = '';
+    countEl.textContent = '0';
+
+    var plan = L.plan(S);
+    if (!plan.length) plan = L.plan({ forms: ['all'] });
+
+    for (var p = 0; p < plan.length; p++) {
+      var seg = plan[p];
+      var block = segBlock(seg, host);
+      var key = segKey(seg);
+      segState[key] = {
+        seg: seg,
+        kind: seg.kind,
+        start: 0,
+        loaded: 0,
+        noMore: false,
+        busy: false,
+        grid: block.grid,
+        more: block.more,
+        count: block.count
+      };
+      segOrder.push(key);
+    }
+
+    var jobs = [];
+    for (var q = 0; q < segOrder.length; q++) jobs.push(loadSeg(segState[segOrder[q]].seg, false));
+
+    Promise.all(jobs).then(function () {
       window.isLoadingSearchPageFilters = false;
       if (loadingEl) loadingEl.style.display = 'none';
+      updateTotal();
     });
+  }
+
+  /* ---------------- 有资源角标 ---------------- */
+  var K_FEED = 'lvFeedCache';
+  function playableTitles() {
+    try {
+      var c = JSON.parse(localStorage.getItem(K_FEED) || 'null');
+      if (!c || !c.sections) return [];
+      var out = [];
+      for (var i = 0; i < c.sections.length; i++) {
+        var items = c.sections[i].items || [];
+        for (var j = 0; j < items.length; j++) {
+          if (items[j] && items[j].playable !== false && items[j].title) out.push(String(items[j].title));
+        }
+      }
+      return out;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function normTitle(v) {
+    return String(v == null ? '' : v).replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+  }
+
+  function markPlayable(grid) {
+    var list = playableTitles();
+    if (!list.length || !grid) return 0;
+    var hit = 0;
+    var cards = grid.children || [];
+    for (var i = 0; i < cards.length; i++) {
+      var el = cards[i];
+      var own = el.getAttribute ? el.getAttribute('data-title') : '';
+      if (!own || el.getAttribute('data-lv-play') === '1') continue;
+      var key = normTitle(own);
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].length >= 2 && key && key === normTitle(list[j])) {
+          el.setAttribute('data-lv-play', '1');
+          if (!el.querySelector('.lvf-play-dot')) {
+            if (el.style && el.style.position !== 'relative') el.style.position = 'relative';
+            var dot = document.createElement('span');
+            dot.className = 'lvf-play-dot';
+            dot.style.cssText =
+              'position:absolute;top:6px;right:6px;background:rgba(22,163,74,.92);color:#fff;' +
+              'font-size:10px;line-height:16px;padding:0 5px;border-radius:4px;z-index:2';
+            dot.textContent = '有资源';
+            el.appendChild(dot);
+          }
+          hit++;
+          break;
+        }
+      }
+    }
+    return hit;
   }
 
   /* ---------------- 状态存取 ---------------- */
@@ -578,11 +898,15 @@
       var raw = sessionStorage.getItem(STATE_KEY);
       if (!raw) return false;
       var st = JSON.parse(raw);
-      var keys = ['type', 'sort', 'list', 'genre', 'country', 'year', 'open'];
+      var keys = ['forms', 'attrs', 'genre', 'sgenre', 'country', 'year', 'sort', 'list', 'open'];
       for (var i = 0; i < keys.length; i++) {
         if (st[keys[i]] !== undefined) S[keys[i]] = st[keys[i]];
       }
-      if (!S.open) S.open = { genre: false, country: false, year: false, yearEarly: false };
+      if (!S.forms || !S.forms.length) S.forms = ['all'];
+      if (!S.attrs) S.attrs = [];
+      if (!S.open) S.open = {};
+      var defOpen = { attr: true, sgenre: false, genre: false, country: false, year: false, yearEarly: false };
+      for (var ok in defOpen) if (S.open[ok] === undefined) S.open[ok] = defOpen[ok];
     } catch (e) {}
     return false;
   }
@@ -594,4 +918,6 @@
   window.applySearchPageFilters = applyFilter;
   window.saveFilterPageState = saveState;
   window.restoreFilterPageState = restoreState;
+
+
 })();

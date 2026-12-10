@@ -13,7 +13,7 @@ const OUT = new URL('feed.json', DIR);
 const CACHE_DIR = path.join(os.tmpdir(), 'libretv-feed-cache');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36';
 
-const LIMIT = { new: 6, hot: 6, weekly: 8, overseas: 6, curation: 6 };
+const LIMIT = { new: 6, hot: 6, weekly: 8, overseas: 6, curation: 6, shortNew: 10 };
 const DD = 'https://m.douban.com';
 const ENRICH_MAX = 40; // 每天最多补这么多个条目，控制对豆瓣的请求量
 
@@ -306,6 +306,8 @@ function strip(it) {
     episode: it.episode || '',
     reason: (it.reason || []).slice(0, 3),
     url: it.url || '',
+    sid: it.sid || '',
+    vid: it.vid || '',
     badge: it.badge || null
   };
 }
@@ -405,6 +407,64 @@ if (newItems.length) {
     why: whyNew,
     items: newItems.map(strip)
   });
+}
+
+/* ---------------- 2.5 今日新短剧（数据来自 shorts.json，与筛选页同一份） ---------------- */
+/* 短剧没有豆瓣条目，卡片直接带源站 id，点了进选集 */
+const shorts = readJSON('shorts.json', null);
+if (shorts && (shorts.recent || (shorts.genres && shorts.genres.length))) {
+  const pool = [];
+  const seenShort = new Set();
+  const grab = (arr, genreLabel) => {
+    for (const it of arr || []) {
+      if (!it || !it.t || !it.id) continue;
+      const k = norm(it.t);
+      if (!k || seenShort.has(k)) continue;
+      seenShort.add(k);
+      pool.push({ ...it, gl: genreLabel || '' });
+    }
+  };
+  grab(shorts.recent, '');
+  for (const g of shorts.genres || []) grab(g.items, g.label);
+  grab(shorts.manju, 'AI漫剧');
+
+  pool.sort((a, b) => (a.u === b.u ? 0 : a.u > b.u ? -1 : 1));
+  /* 按源限流，避免十部全来自同一个源，首页看着像源站列表 */
+  const perSrc = new Map();
+  const picked = [];
+  for (const x of pool) {
+    if (picked.length >= LIMIT.shortNew) break;
+    const n = perSrc.get(x.s) || 0;
+    if (n >= 3) continue;
+    perSrc.set(x.s, n + 1);
+    picked.push(x);
+  }
+  if (picked.length) {
+    const today = bjDate();
+    const fresh = picked.filter((x) => x.u === today).length;
+    const srcs = new Set(picked.map((x) => x.s));
+    const items = picked.map((x) => {
+      const r = makeItem({
+        id: '',
+        title: x.t,
+        cover: x.c,
+        rate: '',
+        extra: { source: x.s, episode: x.r }
+      });
+      r.sid = x.s;
+      r.vid = x.id;
+      r.playable = true;
+      r.reason = [clip((x.gl ? x.gl + ' · ' : '') + (x.u ? x.u.slice(5) + ' 更新' : '刚更新'), 24)];
+      return strip(r);
+    });
+    sections.push({
+      id: 'short_new',
+      kind: 'rail',
+      title: '今日新短剧',
+      why: `${fresh ? '今日 ' + fresh + ' 部 · ' : ''}${srcs.size} 个源 · ${shorts.date || ''} 抓取`.trim(),
+      items
+    });
+  }
 }
 
 /* ---------------- 3. 全网在聊（微博热搜命中 + 豆瓣实时热门） ---------------- */
