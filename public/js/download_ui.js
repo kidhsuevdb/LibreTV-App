@@ -376,6 +376,13 @@
         document.body.appendChild(mask);
       }
       mask.style.display = 'flex';
+      var later = function () {
+        mask.style.display = 'none';
+        try { localStorage.setItem('lvNotifyAsked', '1'); } catch (e) {}
+        state.notify = false;
+        resolve(true);
+      };
+      mask.onclick = function (e) { if (e.target === mask) later(); };
       mask.querySelector('#lvNotifyGo').onclick = function () {
         mask.style.display = 'none';
         try { localStorage.setItem('lvNotifyAsked', '1'); } catch (e) {}
@@ -389,12 +396,7 @@
         }, 1800);
         resolve(true);
       };
-      mask.querySelector('#lvNotifyLater').onclick = function () {
-        mask.style.display = 'none';
-        try { localStorage.setItem('lvNotifyAsked', '1'); } catch (e) {}
-        state.notify = false;
-        resolve(true);
-      };
+      mask.querySelector('#lvNotifyLater').onclick = later;
     });
   }
 
@@ -783,8 +785,12 @@
     if (!box) return;
     var list = activeList();
     if (!list.length) { box.innerHTML = ''; return; }
+    var act = state.items.filter(isActive).length;
+    var extra = list.length - act;
+    var head = act ? '下载中 ' + act + ' 项' : '';
+    if (extra) head += (head ? ' · ' : '') + extra + ' 个失败';
     var html = '<div style="display:flex;align-items:center;gap:8px;padding:2px 0 4px">' +
-      '<span style="flex:1;font-size:12px;color:#666">下载中 ' + list.length + ' 项</span></div>';
+      '<span style="flex:1;font-size:12px;color:#666">' + head + '</span></div>';
     if (!state.notify) html += notifyBanner();
     html += list.map(taskRow).join('');
     box.innerHTML = html;
