@@ -94,7 +94,7 @@ const API_SITES = {
         name: '百度云资源'
     },
     wujin: {
-        api: 'https://api.wujinapi.me',
+        api: 'https://api.wujinapi.com',
         name: '无尽资源'
     },
     wwzy: {

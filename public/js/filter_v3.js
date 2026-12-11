@@ -636,6 +636,8 @@
     var card = document.createElement('div');
     card.className = 'card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer h-full shadow-sm hover:shadow-md flex flex-col';
     card.setAttribute('data-title', String(it.t || ''));
+    card.setAttribute('data-src', String(it.s || ''));
+    if (window.LVReach && window.LVReach.isBad(it.s)) card.classList.add('lv-bad');
     card.onclick = function () {
       window.lvShortOpen(it.id, it.s, it.t);
     };
@@ -733,6 +735,11 @@
           if (typeof renderCategoryGridCards === 'function') renderCategoryGridCards({ subjects: items }, st.grid);
         } else {
           for (var i = 0; i < items.length; i++) st.grid.appendChild(shortCard(items[i]));
+          if (window.LVReach) {
+            var keys = [];
+            for (var q = 0; q < items.length; q++) if (items[q].s) keys.push(items[q].s);
+            window.LVReach.probe(keys).then(function () { window.LVReach.paint(st.grid); });
+          }
         }
 
         st.loaded += items.length;

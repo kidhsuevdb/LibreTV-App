@@ -174,15 +174,36 @@
       return out;
     },
 
-    /* 点卡片：有 showDetails 就直接进选集，短剧没豆瓣条目，绕搜索会多一次失败 */
+    /* 点卡片：有 showDetails 就直接进选集，短剧没豆瓣条目，绕搜索会多一次失败。
+       源不可达时先在可达的同池源里按片名找一次，找到就换过去（与换源同一条搜索逻辑）。 */
     open: function (id, src, title) {
-      if (typeof window.showDetails === 'function') {
-        window.showDetails(String(id || ''), String(title || ''), String(src || ''));
+      var doOpen = function (i, s) {
+        if (typeof window.showDetails === 'function') {
+          window.showDetails(String(i || ''), String(title || ''), String(s || ''));
+        } else if (typeof window.fillAndSearchWithDouban === 'function') {
+          window.fillAndSearchWithDouban(String(title || ''));
+        }
+      };
+      if (!window.LVReach || window.LVReach.status(src) !== 'bad') {
+        doOpen(id, src);
         return;
       }
-      if (typeof window.fillAndSearchWithDouban === 'function') {
-        window.fillAndSearchWithDouban(String(title || ''));
-      }
+      var pool = ['jyzy', 'guangsu', 'huya', 'hhzy', 'subo', 'zuid', 'baidu', 'wujin', 'zy360', 'mdzy', 'hongniu', 'iqiyi'];
+      var cands = pool.filter(function (k) {
+        return k !== src && window.LVReach.status(k) === 'ok';
+      }).slice(0, 3);
+      if (!cands.length) { doOpen(id, src); return; }
+      var i = 0;
+      (function next() {
+        if (i >= cands.length) { doOpen(id, src); return; }
+        var k = cands[i++];
+        window.LVReach.search(k, title).then(function (hit) {
+          if (hit) {
+            if (typeof window.showToast === 'function') window.showToast('「' + src + '」连不上，已换到 ' + k, 'info');
+            doOpen(hit.id, hit.s);
+          } else next();
+        });
+      })();
     },
 
     norm: norm

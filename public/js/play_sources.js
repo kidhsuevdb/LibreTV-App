@@ -120,6 +120,12 @@
     });
   }
 
+  /* 短剧源池：片来自这些源时，换源候选把同池一起带上（同一条管线，不分叉） */
+  var SHORT_KEYS = ['mdzy', 'hongniu', 'jyzy', 'guangsu', 'huya', 'hhzy', 'subo', 'iqiyi', 'wujin', 'zuid', 'baidu', 'zy360'];
+  function curSourceId() {
+    try { return new URLSearchParams(location.search).get('source_code') || ''; } catch (e) { return ''; }
+  }
+
   /* ---------------- 源列表 ---------------- */
   function sources() {
     var out = [];
@@ -136,6 +142,20 @@
           out.push({ id: sid, name: sites[sid].name || sid, base: sites[sid].api });
         }
       });
+      // 短片库的片子来自短剧源池：把同池的源补进候选，走同一套搜索/测速/排序
+      var curId = curSourceId();
+      if (SHORT_KEYS.indexOf(curId) >= 0) {
+        var have = {};
+        out.forEach(function (x) { have[x.id] = 1; });
+        SHORT_KEYS.forEach(function (k) {
+          if (have[k]) return;
+          var st = sites[k];
+          if (st && st.api) {
+            out.push({ id: k, name: st.name || k, base: st.api });
+            have[k] = 1;
+          }
+        });
+      }
     } catch (e) {}
     return out;
   }

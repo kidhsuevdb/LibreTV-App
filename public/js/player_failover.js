@@ -163,10 +163,30 @@
     markCurrentFailed();
     state.stalls = (state.stalls || 0) + 1;
     log('stall', reason, '#' + state.stalls);
-    // 3.5.0：不再自动换源。卡了只提示，切不切由用户决定——
-    // 自动换源会把「卡一下」变成「黑屏重缓冲 + 进度跳」，比卡本身更恼火。
+    // 3.5.0：卡一下不自动换。只有「这个源根本没起来」（12 秒无画面 / 播放器报错）
+    // 且本机判定它不可达、又有可达备选时，才顺延一次；只跳一次，不来回折腾。
+    if (!state.autoSwitched && /12 秒没有画面|播放器报错/.test(String(reason))) {
+      var alt = pickReachableAlt();
+      if (alt) {
+        state.autoSwitched = true;
+        log('auto-switch →', alt.sourceId || alt.sourceName);
+        switchTo(alt, { auto: true });
+        return 'switching';
+      }
+    }
     showStallHint(reason);
     return 'hint';
+  }
+
+  /** 可达备选：面板列表里已有、非当前、测速通过、且本机判定可达的第一个 */
+  function pickReachableAlt() {
+    if (!window.LVReach || !state.items) return null;
+    for (var i = 0; i < state.items.length; i++) {
+      var it = state.items[i];
+      if (!it || !it.ok || isCurrent(it)) continue;
+      if (window.LVReach.status(it.sourceId) === 'ok') return it;
+    }
+    return null;
   }
 
   /** 底部提示条：这一集卡了几次 + 一个「换个源」按钮 */
@@ -257,6 +277,8 @@
       '.lv-src-item.lv-ok .lv-src-state{color:#63d471}',
       '.lv-src-item.lv-ok.lv-slow .lv-src-state{color:#f5c518}',
       '.lv-src-item.lv-risky .lv-src-state{color:#ff7b72}',
+      '.lv-src-item.lv-no-reach{opacity:.6}',
+      '.lv-src-item.lv-no-reach .lv-src-state{color:#ff9b93}',
       '.lv-src-item.v-ok{border-color:rgba(99,212,113,.30)}',
       '.lv-src-item.v-warn{border-color:rgba(245,197,24,.32)}',
       '.lv-src-item.v-bad{border-color:rgba(255,123,114,.30)}',
@@ -341,6 +363,11 @@
       stateText = item.failReason || '不可用';
     }
     if (item.blocked) stateText += ' · 已降权';
+    // 可达性是公共判据：任何类别的源都同一套标记
+    if (window.LVReach && window.LVReach.isBad(item.sourceId || item.id)) {
+      stateText = '本机连不上' + (stateText ? ' · ' + stateText : '');
+      b.classList.add('lv-no-reach');
+    }
     b.classList.add(v.cls);
     b.innerHTML = '<span style="min-width:0"><span class="lv-vd">' + v.text + '</span>' +
       (opts.current ? '<span class="lv-cur-dot">正在用</span>' : '') +

@@ -16,9 +16,13 @@ import fs from 'node:fs';
 const OUT = new URL('../remote/shorts.json', import.meta.url);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36';
 
-const PER_GENRE = 200;
-const PER_MANJU = 300;
-const PER_RECENT = 200;      // 父类「短剧」只给「全部」用
+const PER_GENRE = 240;
+const PER_MANJU = 600;
+const PER_RECENT = 240;      // 父类「短剧」只给「全部」用
+// 每源配额：防止更新勤的几个站把名额吃满（2026-12-11 定）
+const SRC_GENRE = 40;
+const SRC_MANJU = 60;
+const SRC_RECENT = 40;
 const PAGES_PER_SOURCE = 5; // 每个源每类抓 5 页（100 条）：只有红牛/无尽两个大源有题材，再多页都是重复
 const PAGES_MANJU = 6;       // 漫剧条目少，多抓几页才够 300
 const CONCURRENCY = 4;
@@ -33,9 +37,11 @@ const SOURCES = [
   { key: 'hhzy', api: 'https://hhzyapi.com' },
   { key: 'subo', api: 'https://subocj.com' },
   { key: 'iqiyi', api: 'https://iqiyizyapi.com' },
-  { key: 'wujin', api: 'https://api.wujinapi.me' },
+  { key: 'wujin', api: 'https://api.wujinapi.com' }, // .me 被 Cloudflare 挑战，.com 正常
   { key: 'zuid', api: 'https://api.zuidapi.com' },
-  { key: 'baidu', api: 'https://api.apibdzy.com' }
+  { key: 'baidu', api: 'https://api.apibdzy.com' },
+  // 360资源：爽文短剧里混着大量漫剧（名字带「漫剧/AI」），抓回来按名字分流
+  { key: 'zy360', api: 'https://360zy.com', split: true }
 ];
 
 /* 题材归一：各源 class 名不一致，这里统一到一个 key */
@@ -149,7 +155,7 @@ async function fetchClass(src, typeId, genreKey, pages) {
 }
 
 /* 合并 + 去重：同名留集数最全，再留更新最近的 */
-function merge(list, cap) {
+function merge(list, cap, perSrc) {
   const best = new Map();
   for (const it of list) {
     const k = norm(it.t);
@@ -164,7 +170,17 @@ function merge(list, cap) {
   }
   const arr = Array.from(best.values());
   arr.sort((x, y) => (y.u > x.u ? 1 : y.u < x.u ? -1 : 0));
-  return arr.slice(0, cap);
+  if (!perSrc) return arr.slice(0, cap);
+  const out = [];
+  const used = {};
+  for (const it of arr) {
+    const k = it.s || '?';
+    if ((used[k] || 0) >= perSrc) continue;
+    used[k] = (used[k] || 0) + 1;
+    out.push(it);
+    if (out.length >= cap) break;
+  }
+  return out;
 }
 
 /* 并发池 */
@@ -248,17 +264,23 @@ async function main() {
     CONCURRENCY
   )).filter(Boolean).flat();
 
+  /* 360zy 的「爽文短剧」其实是漫剧合集：名字带「漫剧/AI」的分到漫剧池，其余留短剧池 */
+  const isAiComic = (it) => it.s === 'zy360' && /漫剧|AI/i.test(it.t);
+  const splitManju = parentRaw.filter(isAiComic).map((it) => Object.assign({}, it, { g: 'manju' }));
+  const parentShort = parentRaw.filter((it) => !isAiComic(it));
+  const allManju = manjuRaw.concat(splitManju);
+
   /* 4. 合并
      注意：父类（没有题材标记）的条目只进 recent，绝不塞进题材桶——
      以前塞过一次，结果「古装仙侠」里出现了都市剧，题材就串味了。 */
   const genres = GENRES.map((g) => ({
     key: g.key,
     label: g.label,
-    items: merge(buckets[g.key], PER_GENRE)
+    items: merge(buckets[g.key], PER_GENRE, SRC_GENRE)
   }));
 
-  const manju = merge(manjuRaw, PER_MANJU);
-  const recent = merge(parentRaw, PER_RECENT);
+  const manju = merge(allManju, PER_MANJU, SRC_MANJU);
+  const recent = merge(parentShort, PER_RECENT, SRC_RECENT);
 
   const total = genres.reduce((n, g) => n + g.items.length, 0) + manju.length + recent.length;
   if (!manju.length || total < 50) {
