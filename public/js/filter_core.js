@@ -236,7 +236,7 @@
           });
         }
       }
-      var label = f.label;
+      var label = f.key === 'all' ? '电影 · 电视剧' : f.label;
       if (state.attrs && state.attrs.length && !f.noAttr) label += ' · ' + state.attrs.join('·');
       segs.push({ key: f.key, label: label, kind: 'douban', reqs: reqs, sort: reqs[0] ? reqs[0].sort : 'T' });
     }

@@ -587,25 +587,20 @@
   }
 
   /* ---------------- 结果区 ---------------- */
+  /* 注意：styles.css 里有 ID 规则 #douban-filter-items-grid{display:grid;grid-template-columns:...}
+     ID 选择器会盖掉 Tailwind 的 grid-cols-*，所以不能把这张栅格改成 block 再套内层 grid，
+     否则每段会被当成一个格子，海报被压成竖条。卡片必须直接落在这张栅格里。 */
   function resultsHost() {
-    var grid = document.getElementById('douban-filter-items-grid');
-    if (!grid) return null;
-    if (!grid.getAttribute('data-lvf-seg')) {
-      grid.setAttribute('data-lvf-seg', '1');
-      grid.className = 'block';
-      grid.innerHTML = '';
-    }
-    return grid;
+    return document.getElementById('douban-filter-items-grid');
   }
 
-  function segBlock(seg, host) {
+  function segBlock(seg, host, first) {
     var key = segKey(seg);
-    var wrap = document.createElement('div');
-    wrap.className = 'mb-7';
-    wrap.setAttribute('data-seg', key);
 
     var head = document.createElement('div');
-    head.className = 'flex items-baseline justify-between mb-2 px-1';
+    head.style.gridColumn = '1 / -1';
+    head.className = 'flex items-center justify-between px-1' + (first ? ' mt-1' : ' mt-5');
+    head.setAttribute('data-seg-head', key);
     var h = document.createElement('h5');
     h.className = 'text-sm font-semibold text-white';
     h.textContent = seg.label;
@@ -615,24 +610,26 @@
     head.appendChild(h);
     head.appendChild(n);
 
-    var grid = document.createElement('div');
-    grid.className = 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3';
+    /* display:contents 的舞台：卡片挂在这里，实际参与的是外层那张栅格 */
+    var stage = document.createElement('div');
+    stage.style.display = 'contents';
+    stage.setAttribute('data-seg-stage', key);
 
     var more = document.createElement('button');
     more.type = 'button';
-    more.className = 'mt-3 w-full py-2 text-xs text-gray-400 bg-[#141414] border border-gray-800 rounded-md';
+    more.style.gridColumn = '1 / -1';
+    more.className = 'mt-1 w-full py-2 text-xs text-gray-400 bg-[#141414] border border-gray-800 rounded-md';
     more.textContent = '加载更多';
     more.style.display = 'none';
     more.onclick = function () {
       loadSeg(seg, true);
     };
 
-    wrap.appendChild(head);
-    wrap.appendChild(grid);
-    wrap.appendChild(more);
-    host.appendChild(wrap);
+    host.appendChild(head);
+    host.appendChild(stage);
+    host.appendChild(more);
 
-    return { wrap: wrap, grid: grid, more: more, count: n };
+    return { grid: stage, more: more, count: n };
   }
 
   function shortCard(it) {
@@ -671,7 +668,7 @@
     h.title = it.t || '';
     h.textContent = it.t || '';
     var meta = document.createElement('div');
-    meta.className = 'text-[11px] text-gray-500 mt-1 truncate';
+    meta.className = 'text-xs text-gray-500 mt-1 truncate';
     meta.textContent = (it.u ? '更新 ' + it.u.slice(5) : '') + (it.y ? ' · ' + it.y : '');
     body.appendChild(h);
     body.appendChild(meta);
@@ -695,7 +692,7 @@
     st.busy = true;
 
     if (!isMore && st.loaded === 0) {
-      st.grid.innerHTML = '<p class="col-span-full text-center text-gray-400 py-6">正在加载…</p>';
+      st.grid.innerHTML = '<p style="grid-column:1 / -1" class="text-center text-gray-400 py-6">正在加载…</p>';
     }
 
     var job;
@@ -707,7 +704,7 @@
       job = new Promise(function (resolve) {
         function go() {
           var r = shortPage(seg, st.start);
-          resolve({ items: r.list, short: st.start + L.ITEMS_PER_PAGE >= r.total, total: r.total });
+          resolve({ items: r.list, short: st.start + L.ITEMS_PER_PAGE >= r.total, total: r.total, noLib: !window.LVShort || !window.LVShort.ready() });
         }
         if (window.LVShort && window.LVShort.ready()) go();
         else if (window.LVShort) window.LVShort.load().then(go);
@@ -723,7 +720,9 @@
 
         if (!items.length) {
           if (!isMore || st.loaded === 0) {
-            st.grid.innerHTML = '<p class="col-span-full text-center text-gray-500 py-6">这一类暂时没有片，换个条件试试。</p>';
+            st.grid.innerHTML = r.noLib
+              ? '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">短剧库没拉下来，检查网络后再进一次。</p>'
+              : '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">这一类暂时没有片，换个条件试试。</p>';
           }
           st.noMore = true;
           updateSegFoot(st, 0);
@@ -746,12 +745,13 @@
         if (seg.kind !== 'douban') {
           st.count.textContent = st.loaded + ' 部' + (r.total ? ' / 共 ' + r.total : '') + (hit ? ' · ' + hit + ' 个有资源' : '');
         }
+        if (segOrder.length <= 1) st.count.style.display = 'none';
       })
       .catch(function (e) {
         st.busy = false;
         console.warn('筛选失败', e);
         if (st.loaded === 0) {
-          st.grid.innerHTML = '<p class="col-span-full text-center text-red-500 py-6">加载失败，请稍后重试。</p>';
+          st.grid.innerHTML = '<p style="grid-column:1 / -1" class="text-center text-red-500 py-6">加载失败，请稍后重试。</p>';
         }
       });
   }
@@ -759,6 +759,7 @@
   function updateSegFoot(st, added) {
     if (st.kind === 'douban') {
       st.count.textContent = st.noMore ? st.loaded + ' 部' : '已加载 ' + st.loaded + ' 部';
+      if (segOrder.length <= 1) st.count.style.display = 'none';
     }
     st.more.style.display = st.noMore ? 'none' : 'block';
     st.more.textContent = '加载更多';
@@ -804,7 +805,7 @@
 
     for (var p = 0; p < plan.length; p++) {
       var seg = plan[p];
-      var block = segBlock(seg, host);
+      var block = segBlock(seg, host, p === 0);
       var key = segKey(seg);
       segState[key] = {
         seg: seg,
@@ -857,7 +858,7 @@
     var list = playableTitles();
     if (!list.length || !grid) return 0;
     var hit = 0;
-    var cards = grid.children || [];
+    var cards = grid.querySelectorAll ? grid.querySelectorAll('[data-title]') : grid.children || [];
     for (var i = 0; i < cards.length; i++) {
       var el = cards[i];
       var own = el.getAttribute ? el.getAttribute('data-title') : '';
