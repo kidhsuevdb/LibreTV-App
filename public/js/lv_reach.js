@@ -115,6 +115,13 @@
     return (m && m.v) || 'unknown';
   }
   function isBad(key) { return status(key) === 'bad'; }
+  /** 这一组源是不是全都已知不可达（空组返回 false） */
+  function allBad(keys) {
+    var arr = (keys || []).filter(Boolean);
+    if (!arr.length) return false;
+    for (var i = 0; i < arr.length; i++) if (status(arr[i]) !== 'bad') return false;
+    return true;
+  }
 
   /** 清空缓存（换网络 / 手动重探） */
   function reset() {
@@ -144,7 +151,9 @@
     var el = root || document;
     var cards = el.querySelectorAll('[data-src]');
     for (var i = 0; i < cards.length; i++) {
-      var bad = isBad(cards[i].getAttribute('data-src'));
+      var alts = [];
+      try { alts = JSON.parse(cards[i].getAttribute('data-alts') || '[]'); } catch (e) {}
+      var bad = allBad([cards[i].getAttribute('data-src')].concat(alts));
       cards[i].classList.toggle('lv-bad', bad);
     }
   }
@@ -167,6 +176,7 @@
   window.LVReach = {
     status: status,
     isBad: isBad,
+    allBad: allBad,
     probe: probe,
     search: search,
     reset: reset,

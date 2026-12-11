@@ -166,7 +166,15 @@ function merge(list, cap, perSrc) {
       continue;
     }
     const a = episodes(it.r), b = episodes(prev.r);
-    if (a > b || (a === b && it.u > prev.u)) best.set(k, it);
+    const keep = (a > b || (a === b && it.u > prev.u)) ? it : prev;
+    const drop = keep === it ? prev : it;
+    // 同名多源：留一条主记录，其余源记进 a（备选），客户端按本机可达性挑
+    if (keep !== prev) keep.a = (prev.a || []).slice();
+    keep.a = keep.a || [];
+    if (keep.s !== drop.s && keep.a.length < 4 && !keep.a.some((x) => x.s === drop.s)) {
+      keep.a.push({ s: drop.s, id: drop.id });
+    }
+    best.set(k, keep);
   }
   const arr = Array.from(best.values());
   arr.sort((x, y) => (y.u > x.u ? 1 : y.u < x.u ? -1 : 0));

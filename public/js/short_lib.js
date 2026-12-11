@@ -174,36 +174,54 @@
       return out;
     },
 
+    /* 主源 + 备选源里挑第一个本机可达的 */
+    pick: function (it) {
+      var main = { s: it.s, id: it.id };
+      if (!window.LVReach) return main;
+      var cands = [main].concat(it.a || []);
+      for (var i = 0; i < cands.length; i++) {
+        if (window.LVReach.status(cands[i].s) === 'ok') return cands[i];
+      }
+      return main;
+    },
+
     /* 点卡片：有 showDetails 就直接进选集，短剧没豆瓣条目，绕搜索会多一次失败。
-       源不可达时先在可达的同池源里按片名找一次，找到就换过去（与换源同一条搜索逻辑）。 */
-    open: function (id, src, title) {
+       主源和备选全不可达时，才在可达的同池源里按片名找一次（与换源同一条搜索逻辑）。 */
+    openItem: function (it) {
+      var title = String(it.t || '');
       var doOpen = function (i, s) {
         if (typeof window.showDetails === 'function') {
-          window.showDetails(String(i || ''), String(title || ''), String(s || ''));
+          window.showDetails(String(i || ''), title, String(s || ''));
         } else if (typeof window.fillAndSearchWithDouban === 'function') {
-          window.fillAndSearchWithDouban(String(title || ''));
+          window.fillAndSearchWithDouban(title);
         }
       };
-      if (!window.LVReach || window.LVReach.status(src) !== 'bad') {
-        doOpen(id, src);
+      var pick = LVShort.pick(it);
+      if (!window.LVReach || !window.LVReach.allBad([it.s].concat((it.a || []).map(function (x) { return x.s; })))) {
+        doOpen(pick.id, pick.s);
         return;
       }
       var pool = ['jyzy', 'guangsu', 'huya', 'hhzy', 'subo', 'zuid', 'baidu', 'wujin', 'zy360', 'mdzy', 'hongniu', 'iqiyi'];
       var cands = pool.filter(function (k) {
-        return k !== src && window.LVReach.status(k) === 'ok';
+        return window.LVReach.status(k) === 'ok';
       }).slice(0, 3);
-      if (!cands.length) { doOpen(id, src); return; }
+      if (!cands.length) { doOpen(it.id, it.s); return; }
       var i = 0;
       (function next() {
-        if (i >= cands.length) { doOpen(id, src); return; }
+        if (i >= cands.length) { doOpen(it.id, it.s); return; }
         var k = cands[i++];
         window.LVReach.search(k, title).then(function (hit) {
           if (hit) {
-            if (typeof window.showToast === 'function') window.showToast('「' + src + '」连不上，已换到 ' + k, 'info');
+            if (typeof window.showToast === 'function') window.showToast('主源连不上，已换到 ' + k, 'info');
             doOpen(hit.id, hit.s);
           } else next();
         });
       })();
+    },
+
+    /* 兼容旧入口 */
+    open: function (id, src, title) {
+      LVShort.openItem({ id: id, s: src, t: title });
     },
 
     norm: norm
@@ -211,5 +229,8 @@
 
   window.lvShortOpen = function (id, src, title) {
     LVShort.open(id, src, title);
+  };
+  window.lvShortOpenObj = function (it) {
+    LVShort.openItem(it || {});
   };
 })();
