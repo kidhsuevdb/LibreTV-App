@@ -273,6 +273,17 @@
     paintPlayer();
   }
 
+  function resolveMedia(url) {
+    if (!url) return Promise.resolve(url);
+    if (/\.(m3u8|mp4)(\?|$)/i.test(url)) return Promise.resolve(url);
+    try {
+      if (typeof window.lvResolveMedia === 'function') {
+        return window.lvResolveMedia(url).then(function (u) { return u || url; }).catch(function () { return url; });
+      }
+    } catch (e) {}
+    return Promise.resolve(url);
+  }
+
   function onDownloadClick() {
     var meta = currentMeta();
     if (!meta.title) { toast('还没拿到片名，稍等再试'); return; }
@@ -283,7 +294,10 @@
     if (it && it.status === 'failed') {
       invoke('download_delete', { id: it.id }).catch(function () {});
     }
-    enqueue(meta).catch(function (e) { toast('下载失败：' + (e && e.message ? e.message : e)); });
+    resolveMedia(meta.url).then(function (u) {
+      meta.url = u;
+      return enqueue(meta);
+    }).catch(function (e) { toast('下载失败：' + (e && e.message ? e.message : e)); });
   }
 
   function enqueueNow(meta) {
@@ -526,16 +540,18 @@
       picked.forEach(function (idx) {
         chain = chain.then(function () {
           if (findFor(meta.title, idx)) return null;
-          return invoke('download_start', {
-            req: {
-              url: eps[idx],
-              title: meta.title,
-              episode_index: idx,
-              episode_label: '第' + (idx + 1) + '集',
-              total_episodes: eps.length,
-              source: meta.source,
-              cover: meta.cover
-            }
+          return resolveMedia(eps[idx]).then(function (u) {
+            return invoke('download_start', {
+              req: {
+                url: u,
+                title: meta.title,
+                episode_index: idx,
+                episode_label: '第' + (idx + 1) + '集',
+                total_episodes: eps.length,
+                source: meta.source,
+                cover: meta.cover
+              }
+            });
           }).then(function () { n++; });
         }).then(function () { return delay(120); });
       });
