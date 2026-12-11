@@ -2,11 +2,8 @@ name: Build APK (single source, two variants)
 
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: "版本号（3.1.0 起带测速换源）"
-        default: "3.6.2"
-        required: false
+    # 版本号只有一个事实源：package.json 的 version。
+    # 手机 / 电视是同一个 run 的矩阵 job，读同一份文件，版本不可能不一致。
 
 permissions:
   contents: write
@@ -63,7 +60,9 @@ jobs:
 
       - name: Set version
         run: |
-          V="${{ github.event.inputs.version }}"
+          V=$(node -p "require('./package.json').version")
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "APK_NAME=LibreTV-$V-${{ matrix.variant }}.apk" >> "$GITHUB_ENV"
           node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='$V';j.identifier='${{ matrix.pkg }}';j.productName='${{ matrix.appname }}';fs.writeFileSync(p,JSON.stringify(j,null,2));"
           sed -i "s/^version = \".*\"/version = \"$V\"/" src-tauri/Cargo.toml
           grep -m1 '"version"' src-tauri/tauri.conf.json
@@ -111,10 +110,8 @@ jobs:
         run: |
           find src-tauri/gen/android/app/build/outputs -name "*.apk" -ls
           mkdir -p out
-          # 附件名统一成 LibreTV-<版本>-<变体>.apk，和本地归档一致
-          NAME="LibreTV-${{ github.event.inputs.version }}-${{ matrix.variant }}.apk"
-          echo "APK_NAME=$NAME" >> "$GITHUB_ENV"
-          find src-tauri/gen/android/app/build/outputs -name "*.apk" -exec cp {} "out/$NAME" \;
+          # 附件名 LibreTV-<版本>-<变体>.apk，和本地归档一致
+          find src-tauri/gen/android/app/build/outputs -name "*.apk" -exec cp {} "out/$APK_NAME" \;
           ls -l out
 
       - name: Verify APK identity
@@ -141,7 +138,7 @@ jobs:
           name: LibreTV ${{ matrix.variant }} #${{ github.run_number }}
           files: out/*.apk
           body: |
-            ${{ matrix.variant }} 变体 · 版本 ${{ github.event.inputs.version }} · 单源构建
+            ${{ matrix.variant }} 变体 · 版本 ${{ env.VERSION }} · 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
             3.4.1：续看海报随片走（播放页带 pic）+ 老记录自动回填 +
             点续看直接回到上次的集数和时间点；「历史」页补上海报。
