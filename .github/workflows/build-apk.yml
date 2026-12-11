@@ -23,13 +23,11 @@ jobs:
           - variant: phone
             target: aarch64
             tag: apk
-            asset: LibreTV-phone
             pkg: com.libretv.app
             appname: LibreTV
           - variant: tv
             target: armv7
             tag: tv-apk
-            asset: LibreTV-TV
             pkg: com.libretv.tv
             appname: LibreTV TV
     steps:
@@ -113,13 +111,16 @@ jobs:
         run: |
           find src-tauri/gen/android/app/build/outputs -name "*.apk" -ls
           mkdir -p out
-          find src-tauri/gen/android/app/build/outputs -name "*.apk" -exec cp {} out/${{ matrix.asset }}.apk \;
+          # 附件名统一成 LibreTV-<版本>-<变体>.apk，和本地归档一致
+          NAME="LibreTV-${{ github.event.inputs.version }}-${{ matrix.variant }}.apk"
+          echo "APK_NAME=$NAME" >> "$GITHUB_ENV"
+          find src-tauri/gen/android/app/build/outputs -name "*.apk" -exec cp {} "out/$NAME" \;
           ls -l out
 
       - name: Verify APK identity
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
-          "$AAPT" dump badging out/${{ matrix.asset }}.apk | grep -E "^package:|^application-label|^native-code" | tee badging.txt
+          "$AAPT" dump badging "out/$APK_NAME" | grep -E "^package:|^application-label|^native-code" | tee badging.txt
           case "${{ matrix.variant }}" in
             phone) PKG=com.libretv.app; ABI=arm64-v8a ;;
             tv)    PKG=com.libretv.tv;  ABI=armeabi-v7a ;;
