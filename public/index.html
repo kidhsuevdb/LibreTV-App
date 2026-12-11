@@ -180,6 +180,10 @@
                     <button id="lvHistClear" onclick="clearViewingHistory()" style="padding:6px 14px;background:#242428;border:1px solid #3a3a40;color:#ddd;border-radius:8px;font-size:13px">清空</button>
                 </div>
             </div>
+            <div id="lvHistTabs" style="display:none;gap:8px;padding:0 0 12px">
+                <button data-lvtab="history" type="button">观看历史</button>
+                <button data-lvtab="downloads" type="button">已下载</button>
+            </div>
             <div id="lvHistBar" style="display:none;align-items:center;gap:8px;padding:8px 0 10px"></div>
             <div id="historyList" class="pb-4">
                 <!-- 历史记录将在这里动态显示 -->
@@ -326,6 +330,24 @@
                         <button type="button" data-fsdir="landscape" class="fsdir-btn px-3 py-1.5 rounded-lg text-sm border border-[#333] bg-[#1a1a1a] text-gray-300">始终横屏</button>
                         <button type="button" data-fsdir="portrait" class="fsdir-btn px-3 py-1.5 rounded-lg text-sm border border-[#333] bg-[#1a1a1a] text-gray-300">始终竖屏</button>
                     </div>
+                </div>
+
+                <!-- 下载设置（手机版；电视包不加载 download_ui.js，这里保持隐藏） -->
+                <div class="p-3 bg-[#151515] rounded-lg shadow-inner" id="lvDlSettings" style="display:none">
+                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">下载设置</label>
+                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+                        <div style="flex:1;min-width:0">
+                            <div style="font-size:13px;color:#ddd">保存位置</div>
+                            <div id="lvDlPath" style="font-size:11px;color:#777;margin-top:3px;word-break:break-all">Download/LibreTV</div>
+                        </div>
+                        <button id="lvDlChange" type="button" style="background:#242428;border:1px solid #3a3a40;color:#ddd;border-radius:8px;font-size:12px;padding:7px 12px;flex-shrink:0">更改</button>
+                    </div>
+                    <div id="lvDlUsage" style="font-size:11px;color:#777;margin-bottom:10px">还没有下载</div>
+                    <div style="border-top:1px solid #222;padding-top:10px">
+                        <div style="font-size:13px;color:#ddd;margin-bottom:4px">下载任务</div>
+                        <div id="lvDlTasks"></div>
+                    </div>
+                    <p class="text-xs text-gray-600 mt-2">改路径只影响之后新下载的片子；下载时切后台也会继续。</p>
                 </div>
 
                 <!-- 一般功能区域 -->
@@ -582,6 +604,10 @@
         // PASSWORD 变量将在这里被服务器端注入
         window.__ENV__.PASSWORD = "{{PASSWORD}}";
     </script>
+
+    <!-- 手机版离线下载（电视包在 ci/prepare.mjs 里删掉） -->
+    <script src="js/local_lib.js"></script>
+    <script src="js/download_ui.js"></script>
 
     <!-- 版本检测脚本 -->
     <script src="js/version-check.js"></script>

@@ -20,14 +20,33 @@ if (variant === 'phone') {
   for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css']) {
     if (fs.existsSync(f)) fs.unlinkSync(f);
   }
+  for (const f of ['public/js/download_ui.js', 'public/js/local_lib.js']) {
+    if (!fs.existsSync(f)) {
+      console.error(`✗ 手机包缺少离线下载脚本 ${f}`);
+      process.exit(1);
+    }
+  }
   const p = fs.readFileSync('public/player.html', 'utf8');
   if (!p.includes('js/play_sources.js')) {
     console.error('✗ public/player.html 缺少 play_sources.js（两端共用，不能删）');
     process.exit(1);
   }
-  console.log('✓ 手机变体：保留共有测速引擎，剔除 TV 专属资源');
+  console.log('✓ 手机变体：保留共有测速引擎 + 离线下载，剔除 TV 专属资源');
   process.exit(0);
 }
+
+// 电视不下载：把手机专属脚本和引用一起删掉，避免电视包出现下载入口
+for (const f of ['public/js/download_ui.js', 'public/js/local_lib.js']) {
+  if (fs.existsSync(f)) fs.unlinkSync(f);
+}
+for (const f of ['public/index.html', 'public/player.html']) {
+  let h = fs.readFileSync(f, 'utf8');
+  h = h
+    .replace(/[ \t]*<script src="js\/local_lib\.js"><\/script>\r?\n?/g, '')
+    .replace(/[ \t]*<script src="js\/download_ui\.js"><\/script>\r?\n?/g, '');
+  fs.writeFileSync(f, h);
+}
+console.log('✓ 电视变体：已移除离线下载脚本与引用');
 
 const TAILWIND_LIB = '    <script src="libs/tailwindcss.min.js"></script>';
 const STATIC_CSS = [

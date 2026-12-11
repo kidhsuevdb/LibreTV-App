@@ -138,7 +138,9 @@
     var base = String(rec.playerUrl || '');
     if (base.indexOf('player.html?') === 0) {
       var q = new URLSearchParams(base.split('?')[1] || '');
+      var oldIndex = q.get('index');
       q.set('index', String(tg.index));
+      if (q.get('local') === '1' && oldIndex !== String(tg.index)) q.delete('ep');
       if (tg.position > MIN_POS) q.set('position', String(Math.floor(tg.position)));
       else q.delete('position');
       if (rec.cover) q.set('pic', rec.cover);

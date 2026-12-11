@@ -34,6 +34,12 @@ for (const name of ['index', 'player']) {
 
 if (variant === 'phone') {
   if (!index.includes('libs/tailwindcss.min.js')) fail('手机首页丢了 tailwind 运行时');
+  for (const f of ['public/js/download_ui.js', 'public/js/local_lib.js']) {
+    if (!fs.existsSync(f)) fail(`手机包缺少下载脚本 ${f}`);
+  }
+  for (const name of ['index', 'player']) {
+    if (!read(`public/${name}.html`).includes('js/download_ui.js')) fail(`手机 ${name}.html 没引入 download_ui.js`);
+  }
   for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css']) {
     if (fs.existsSync(f)) fail(`手机包不应包含 ${f}`);
   }
@@ -42,6 +48,15 @@ if (variant === 'phone') {
     if (read(`public/${f}.html`).includes('tv-compat.css')) fail(`手机 ${f}.html 不应加载 tv-compat.css`);
   }
 } else {
+  for (const f of ['public/js/download_ui.js', 'public/js/local_lib.js']) {
+    if (fs.existsSync(f)) fail(`电视包不应包含 ${f}`);
+  }
+  for (const name of ['index', 'player']) {
+    const html = read(`public/${name}.html`);
+    if (html.includes('js/download_ui.js') || html.includes('js/local_lib.js')) {
+      fail(`电视 ${name}.html 不应引用下载脚本`);
+    }
+  }
   for (const [name, html] of [['index', index], ['player', player]]) {
     if (!html.includes('css/tw.css')) fail(`电视 ${name}.html 缺少静态样式`);
     if (!html.includes('js/tv_nav.js')) fail(`电视 ${name}.html 缺少焦点层`);

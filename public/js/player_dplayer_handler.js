@@ -66,7 +66,8 @@ function lvResolveMedia(url) {
 
 function initPlayer(videoUrl, sourceCode, lvResolved) {
     if (!videoUrl) return;
-    if (!lvResolved && !/\.m3u8(\?|$)/i.test(videoUrl)) {
+    var __lvLocal = new URLSearchParams(location.search).get('local') === '1';
+    if (!__lvLocal && !lvResolved && !/\.m3u8(\?|$)/i.test(videoUrl)) {
         const loadingBox = document.getElementById('loading');
         if (loadingBox) {
             loadingBox.style.display = 'flex';
@@ -122,7 +123,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
         ],
         video: {
             url: videoUrl,
-            type: 'hls',
+            type: /\.m3u8(\?|$)/i.test(videoUrl) ? 'hls' : 'normal',
             pic: 'image/nomedia.png',
             customType: {
                 hls: function(videoElement, playerInstance) { // Corrected parameters for DPlayer customType
@@ -173,7 +174,9 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
                         try { const l = document.getElementById('loading'); if (l) l.style.display = 'none'; } catch (e) {}
                         try {
                             if (typeof showError === 'function') {
-                                showError('这个源播不了（' + reason + (code ? ' ' + code : '') + '），请点“换源”换一个');
+                                showError(__lvLocal
+                                    ? ('本地文件播放失败（' + reason + '），文件可能被移动或删除了')
+                                    : ('这个源播不了（' + reason + (code ? ' ' + code : '') + '），请点“换源”换一个'));
                             }
                         } catch (e) {}
                     }
@@ -234,7 +237,9 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
         try { if (currentHls) { currentHls.destroy(); currentHls = null; } } catch (e) {}
         try { const l = document.getElementById('loading'); if (l) l.style.display = 'none'; } catch (e) {}
         try {
-            if (typeof showError === 'function') showError('这个源 12 秒没有画面，请点“换源”换一个');
+            if (typeof showError === 'function') showError(__lvLocal
+                ? '本地文件 12 秒没有画面，文件可能损坏了'
+                : '这个源 12 秒没有画面，请点“换源”换一个');
         } catch (e) {}
     }, 12000);
 

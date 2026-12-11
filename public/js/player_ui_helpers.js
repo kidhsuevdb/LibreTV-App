@@ -37,7 +37,9 @@ function showError(message) {
 
 function updateEpisodeInfo() {
     if (currentEpisodes.length > 0) { // Assumes currentEpisodes is globally available (e.g. from player_vars.js)
-        document.getElementById('episodeInfo').textContent = `第 ${currentEpisodeIndex + 1}/${currentEpisodes.length} 集`;
+        document.getElementById('episodeInfo').textContent = (window.LV_EP_LABELS && window.LV_EP_LABELS[currentEpisodeIndex])
+            ? (window.LV_EP_LABELS[currentEpisodeIndex] + ' / 共 ' + currentEpisodes.length + ' 集')
+            : `第 ${currentEpisodeIndex + 1}/${currentEpisodes.length} 集`;
     } else {
         document.getElementById('episodeInfo').textContent = '无集数信息';
     }
@@ -91,7 +93,7 @@ function renderEpisodes() {
             <button id="episode-${realIndex}" 
                     onclick="playEpisode(${realIndex})" 
                     class="px-4 py-2 ${isActive ? 'episode-active' : '!bg-[#222] hover:!bg-[#333] hover:!shadow-none'} !border ${isActive ? '!border-blue-500' : '!border-[#333]'} rounded-lg transition-colors text-center episode-btn">
-                第${realIndex + 1}集
+                ${typeof lvEpisodeLabel === 'function' ? lvEpisodeLabel(realIndex) : ('第' + (realIndex + 1) + '集')}
             </button>
         `;
     });

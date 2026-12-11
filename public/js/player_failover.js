@@ -7,6 +7,10 @@
 (function () {
   'use strict';
   var qs = new URLSearchParams(location.search);
+  if (qs.get('local') === '1') {
+    window.LVFailover = { open: function () {} };
+    return;
+  }
   var TITLE = (qs.get('title') || '').trim();
   var CUR_SRC = (qs.get('source') || '').trim();
   var CUR_SRC_ID = (qs.get('source_id') || qs.get('source_code') || '').trim();

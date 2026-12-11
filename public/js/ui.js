@@ -455,6 +455,16 @@ function loadViewingHistory() {
     const historyList = document.getElementById('historyList');
     if (!historyList) return;
 
+    /* 下载 tab：列表交给 download_ui.js；电视包没有这个对象，永远走观看历史 */
+    if (window.lvHistTab === 'downloads' && window.LVDownload) {
+        const btnManage = document.getElementById('lvHistManage');
+        const btnClear = document.getElementById('lvHistClear');
+        if (btnManage) btnManage.style.display = 'none';
+        if (btnClear) btnClear.style.display = 'none';
+        window.LVDownload.renderLibrary(historyList);
+        return;
+    }
+
     const gs = lvHistGroups();
     const btnManage = document.getElementById('lvHistManage');
     const btnClear = document.getElementById('lvHistClear');
@@ -1181,6 +1191,7 @@ function navigateToTab(pageId) {
         loadViewingHistory(); 
     } else if (pageId === 'settings') {
         renderSaveStatus();
+        try { if (window.LVDownload) window.LVDownload.onSettingsShown(); } catch (e) {}
     } else if (pageId === 'filter' && !restorationResult.scrollHandled) { 
         // If filter state wasn't restored (scrollHandled would be false)
         if (typeof initDoubanFilterControls === 'function') {

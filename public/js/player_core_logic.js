@@ -7,7 +7,8 @@
 // Assumes isPasswordVerified from password.js is accessible
 
 document.addEventListener('DOMContentLoaded', function() {
-    if (!isPasswordVerified()) {
+    var __lvLocal = new URLSearchParams(window.location.search).get('local') === '1';
+    if (!__lvLocal && !isPasswordVerified()) {
         const loadingElement = document.getElementById('loading');
         if (loadingElement) loadingElement.style.display = 'none';
         return;
@@ -23,6 +24,10 @@ document.addEventListener('passwordVerified', () => {
 
 function initializePageContent() {
     const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('local') === '1' && window.LVLocal) {
+        initializeLocalPage(urlParams);
+        return;
+    }
     let videoUrl = urlParams.get('url');
     const title = urlParams.get('title');
     const sourceCode = urlParams.get('source_code');
@@ -90,15 +95,20 @@ function initializePageContent() {
         if(typeof showError === 'function') showError('无效的视频链接');
     }
 
+    finishPlayerInit();
+}
+
+/* 初始化完成后共用的收尾：按钮状态、快捷键、进度保存 */
+function finishPlayerInit() {
     if(typeof updateEpisodeInfo === 'function') updateEpisodeInfo();
     if(typeof renderEpisodes === 'function') renderEpisodes();
     if(typeof updateButtonStates === 'function') updateButtonStates();
     if(typeof updateOrderButton === 'function') updateOrderButton();
-    
+
     setTimeout(() => { if(typeof setupProgressBarPreciseClicks === 'function') setupProgressBarPreciseClicks(); }, 1000);
-    document.addEventListener('keydown', handleKeyboardShortcuts); // Assumes handleKeyboardShortcuts is in player_utils.js
-    window.addEventListener('beforeunload', saveCurrentProgress); // Assumes saveCurrentProgress is in player_utils.js
-    
+    document.addEventListener('keydown', handleKeyboardShortcuts);
+    window.addEventListener('beforeunload', saveCurrentProgress);
+
     document.addEventListener('visibilitychange', function() {
         if (document.visibilityState === 'hidden') {
             if(typeof saveCurrentProgress === 'function') saveCurrentProgress();
@@ -106,19 +116,63 @@ function initializePageContent() {
     });
 
     const waitForVideo = setInterval(() => {
-        if (dp && dp.video) { // dp from player_vars.js
+        if (dp && dp.video) {
             dp.video.addEventListener('pause', () => {if(typeof saveCurrentProgress === 'function') saveCurrentProgress()});
             let lastSave = 0;
             dp.video.addEventListener('timeupdate', function() {
                 const now = Date.now();
-                if (now - lastSave > 5000) { 
-                    if(typeof saveCurrentProgress === 'function') saveCurrentProgress(); 
-                    lastSave = now; 
+                if (now - lastSave > 5000) {
+                    if(typeof saveCurrentProgress === 'function') saveCurrentProgress();
+                    lastSave = now;
                 }
             });
             clearInterval(waitForVideo);
         }
     }, 200);
+}
+
+/* 本地播放：download id → 本机 HTTP 地址；集数只列已下载的，不换源、不测速 */
+function initializeLocalPage(urlParams) {
+    const id = urlParams.get('id') || '';
+    let index = parseInt(urlParams.get('index') || '0', 10);
+    if (!isFinite(index) || index < 0) index = 0;
+
+    window.LVLocal.resolve(id).then(function (item) {
+        window.__LV_LOCAL_ITEM = item;
+        window.LV_EP_LABELS = item.episodes.map(function (e) { return e.label || ''; });
+        window.LV_EP_ACTUAL = item.episodes.map(function (e) { return e.episodeIndex; });
+        if (!item.episodes.length) throw new Error('没有可播放的本地集数');
+        var wantEp = parseInt(urlParams.get('ep') || '', 10);
+        if (isFinite(wantEp)) {
+            for (var ei = 0; ei < item.episodes.length; ei++) {
+                if (item.episodes[ei].episodeIndex === wantEp) { index = ei; break; }
+            }
+        }
+        if (index >= item.episodes.length) index = item.episodes.length - 1;
+
+        currentVideoTitle = item.title;
+        currentEpisodes = item.episodes.map(function (e) { return e.url; });
+        currentEpisodeIndex = index;
+        currentVideoUrl = currentEpisodes[index];
+        window.__LV_LOCAL_CUR = item.episodes[index];
+        window.__lvPlayPic = item.cover || window.__lvPlayPic || '';
+
+        autoplayEnabled = localStorage.getItem('autoplayEnabled') !== 'false';
+        const autoplayToggleElement = document.getElementById('autoplayToggle');
+        if (autoplayToggleElement) autoplayToggleElement.checked = autoplayEnabled;
+        adFilteringEnabled = false;
+
+        document.title = currentVideoTitle + ' - LibreTV播放器';
+        const videoTitleElement = document.getElementById('videoTitle');
+        if (videoTitleElement) videoTitleElement.textContent = currentVideoTitle;
+
+        if (typeof initPlayer === 'function') initPlayer(currentVideoUrl, '');
+        finishPlayerInit();
+    }).catch(function (e) {
+        const loading = document.getElementById('loading');
+        if (loading) loading.style.display = 'none';
+        if (typeof showError === 'function') showError('本地文件打不开：' + (e && e.message ? e.message : e));
+    });
 }
 
 function playEpisode(index) {
@@ -141,6 +195,12 @@ function playEpisode(index) {
     
     const urlToPlay = currentEpisodes[index]; // Renamed to avoid conflict
     currentVideoUrl = urlToPlay; currentEpisodeIndex = index; videoHasEnded = false;
+    if (window.LV_EP_ACTUAL && window.LV_EP_ACTUAL[index] !== undefined) {
+        window.__LV_LOCAL_CUR = Object.assign({}, window.__LV_LOCAL_CUR || {}, {
+            episodeIndex: window.LV_EP_ACTUAL[index],
+            label: (window.LV_EP_LABELS && window.LV_EP_LABELS[index]) || ''
+        });
+    }
     
     const currentUrlParams = new URL(window.location.href);
     const sourceName = currentUrlParams.searchParams.get('source') || ''; 

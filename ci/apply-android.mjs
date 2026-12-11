@@ -21,8 +21,43 @@ if (!fs.existsSync(SRC_KT)) {
   process.exit(1);
 }
 fs.mkdirSync(path.dirname(DST_KT), { recursive: true });
-fs.copyFileSync(SRC_KT, DST_KT);
-console.log(`✓ 已替换 MainActivity.kt（${variant} 壳）`);
+// 手机壳不止 MainActivity：还有前台下载服务和 TS→MP4 封装器
+for (const f of fs.readdirSync(`ci/android/${variant}`)) {
+  if (!f.endsWith('.kt')) continue;
+  fs.copyFileSync(`ci/android/${variant}/${f}`, path.join(path.dirname(DST_KT), f));
+  console.log(`✓ 已替换 ${f}（${variant} 壳）`);
+}
+
+if (!TV) {
+  let m = fs.readFileSync(MANIFEST, 'utf8');
+  const perms = [
+    ['android.permission.MANAGE_EXTERNAL_STORAGE', ''],
+    ['android.permission.WRITE_EXTERNAL_STORAGE', ' android:maxSdkVersion="29"'],
+    ['android.permission.READ_EXTERNAL_STORAGE', ' android:maxSdkVersion="32"'],
+    ['android.permission.POST_NOTIFICATIONS', ''],
+    ['android.permission.FOREGROUND_SERVICE', ''],
+    ['android.permission.FOREGROUND_SERVICE_DATA_SYNC', '']
+  ];
+  for (const [name, extra] of perms) {
+    if (!m.includes(`android:name="${name}"`)) {
+      m = m.replace(
+        '<uses-permission android:name="android.permission.INTERNET" />',
+        `<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="${name}"${extra} />`
+      );
+    }
+  }
+  if (!m.includes('android:requestLegacyExternalStorage')) {
+    m = m.replace('<application', '<application\n        android:requestLegacyExternalStorage="true"');
+  }
+  if (!m.includes('android:name=".DownloadService"')) {
+    m = m.replace(
+      '</application>',
+      '    <service\n            android:name=".DownloadService"\n            android:exported="false"\n            android:foregroundServiceType="dataSync" />\n    </application>'
+    );
+  }
+  fs.writeFileSync(MANIFEST, m);
+  console.log('✓ 手机清单已加：全盘存储、通知、前台下载服务');
+}
 
 if (TV) {
   const bannerSrc = 'ci/android/res/drawable-nodpi/tv_banner.png';

@@ -1,17 +1,25 @@
 package com.libretv.app
 
+import android.Manifest
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * LibreTV 定制版：页面通过 Rust 的 set_ui_mode 写标记文件，这里轮询读取并切换方向 / 系统栏。
@@ -31,11 +39,19 @@ class MainActivity : TauriActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastMode: String = ""
     private var started = false
+    private var serviceOn = false
+    private var lastPermReq = ""
+    private var remuxBusy = false
+    private val remuxPool = Executors.newSingleThreadExecutor()
 
     private val poll = object : Runnable {
         override fun run() {
             try {
                 checkMode()
+            } catch (_: Throwable) {
+            }
+            try {
+                pollDownload()
             } catch (_: Throwable) {
             }
             handler.postDelayed(this, 250)
@@ -44,6 +60,7 @@ class MainActivity : TauriActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        writeHome()
         // 冷启动：清掉上次残留的全屏标记，先按竖屏走
         writeMode("normal")
         lastMode = "normal"
@@ -68,7 +85,120 @@ class MainActivity : TauriActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(poll)
+        try {
+            remuxPool.shutdownNow()
+        } catch (_: Throwable) {
+        }
         super.onDestroy()
+    }
+
+    /** 把 filesDir 写给 Rust，避免猜 Tauri 的 app_data_dir。 */
+    private fun writeHome() {
+        try {
+            val home = filesDir.absolutePath
+            File(filesDir, "lv_home").writeText(home)
+            File(filesDir, "app").mkdirs()
+            File(filesDir, "app/lv_home").writeText(home)
+        } catch (_: Throwable) {
+        }
+    }
+
+    /**
+     * 下载协调：权限请求、前台服务、TS→MP4 封装任务都通过 filesDir 下的文件通信，
+     * 和现有 ui_mode 是同一套思路，不碰 JNI / Tauri 插件。
+     */
+    private fun pollDownload() {
+        val req = File(filesDir, "lv_perm_req")
+        if (req.exists()) {
+            val v = try { req.readText().trim() } catch (_: Throwable) { "" }
+            if (v.isNotEmpty() && v != "0" && v != lastPermReq) {
+                lastPermReq = v
+                askStoragePermission()
+            }
+        }
+
+        val marker = File(filesDir, "lv_dl_active")
+        if (marker.exists()) {
+            try {
+                val j = JSONObject(marker.readText())
+                val active = j.optBoolean("active", false)
+                if (active && !serviceOn) {
+                    if (startDownloadService()) serviceOn = true
+                } else if (!active && serviceOn) {
+                    try {
+                        stopService(Intent(this, DownloadService::class.java))
+                    } catch (_: Throwable) {
+                    }
+                    serviceOn = false
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        if (!remuxBusy) {
+            val dir = File(filesDir, "remux")
+            val jobs = dir.listFiles { f -> f.isFile && f.name.endsWith(".job.json") }
+            if (jobs != null && jobs.isNotEmpty()) {
+                remuxBusy = true
+                val job = jobs[0]
+                remuxPool.execute {
+                    try {
+                        Remuxer.run(job, filesDir)
+                    } catch (_: Throwable) {
+                        try {
+                            job.delete()
+                        } catch (_: Throwable) {
+                        }
+                    } finally {
+                        remuxBusy = false
+                    }
+                }
+            }
+        }
+    }
+
+    private fun askStoragePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (Environment.isExternalStorageManager()) return
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            } catch (_: Throwable) {
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (_: Throwable) {
+                }
+            }
+        } else {
+            if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                try {
+                    requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 9001)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private fun startDownloadService(): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            try {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9002)
+            } catch (_: Throwable) {
+            }
+        }
+        return try {
+            val i = Intent(this, DownloadService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

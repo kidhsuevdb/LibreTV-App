@@ -1,7 +1,12 @@
+mod download;
+mod hls;
+mod localserver;
+
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tauri;
+use tauri::Manager;
 use once_cell::sync::Lazy; // For lazy static initialization
 
 // --- API Configuration Structures ---
@@ -600,6 +605,7 @@ pub fn run() {
   // }
   
   tauri::Builder::default()
+    .manage(download::DownloadState::new())
     // .plugin( // Temporarily commented out
         // log_builder
             // .level(log::LevelFilter::Debug) 
@@ -609,12 +615,29 @@ pub fn run() {
         make_http_request,
         fetch_image,
         set_ui_mode,
-        search_videos
-        // 如果您有其他 command，请在此处添加，用逗号分隔
-        // e.g., another_command, yet_another_command
+        search_videos,
+        download::download_start,
+        download::download_list,
+        download::download_pause,
+        download::download_resume,
+        download::download_cancel,
+        download::download_delete,
+        download::download_settings,
+        download::download_set_path,
+        download::download_check_env,
+        download::download_request_permission,
+        download::list_dirs,
+        download::local_server_info,
+        download::download_marker
     ])
-    .setup(|_app| {
-      // 可以在这里执行应用启动时的设置代码
+    .setup(|app| {
+      let handle = app.handle().clone();
+      let state = handle.state::<download::DownloadState>();
+      download::init(&handle, &*state);
+      drop(state);
+      let info = localserver::start(handle.clone());
+      let state = handle.state::<download::DownloadState>();
+      download::set_server_info(&*state, info);
       Ok(())
     })
     .run(tauri::generate_context!())

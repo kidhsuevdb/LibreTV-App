@@ -28,6 +28,21 @@ function handleKeyboardShortcuts(e) {
 function lvPlayerUrl() {
     try {
         var q = new URLSearchParams(window.location.search);
+        if (q.get('local') === '1') {
+            /* 本地片：只记 id + 集号，换手机/改路径后还能重新解析 */
+            q.set('title', currentVideoTitle);
+            q.set('index', String(currentEpisodeIndex));
+            try {
+                if (window.LV_EP_ACTUAL && window.LV_EP_ACTUAL[currentEpisodeIndex] !== undefined) {
+                    q.set('ep', String(window.LV_EP_ACTUAL[currentEpisodeIndex]));
+                }
+            } catch (e) {}
+            q.delete('url');
+            q.delete('position');
+            q.delete('picked');
+            q.set('auto', '0');
+            return 'player.html?' + q.toString();
+        }
         q.set('url', currentVideoUrl);
         q.set('title', currentVideoTitle);
         q.set('index', String(currentEpisodeIndex));
@@ -38,6 +53,14 @@ function lvPlayerUrl() {
     } catch (e) {
         return '';
     }
+}
+
+/* 本地播放只列已下载的集，集号可能不连续；有标签就用标签 */
+function lvEpisodeLabel(i) {
+    try {
+        if (window.LV_EP_LABELS && window.LV_EP_LABELS[i]) return window.LV_EP_LABELS[i];
+    } catch (e) {}
+    return '第' + ((Number(i) || 0) + 1) + '集';
 }
 
 /* 3.4.2：不再要求「必须有剧集列表」才写——以前这一条让整条链路直接 return，

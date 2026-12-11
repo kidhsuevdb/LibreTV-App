@@ -184,7 +184,7 @@
     } else {
       html += '<div class="lv-ep-grid">';
       for (var i = 0; i < eps.length; i++) {
-        html += '<button type="button" class="lv-ep-item' + (i === idx ? ' lv-current' : '') + '" data-i="' + i + '">第' + (i + 1) + '集</button>';
+        html += '<button type="button" class="lv-ep-item' + (i === idx ? ' lv-current' : '') + '" data-i="' + i + '">' + (typeof lvEpisodeLabel === 'function' ? lvEpisodeLabel(i) : ('第' + (i + 1) + '集')) + '</button>';
       }
       html += '</div>';
     }
@@ -441,7 +441,7 @@
       if (name) name.textContent = curTitle() || TITLE || '正在播放';
       if (sub) {
         var i = curIndex(), len = curEpisodes().length;
-        sub.textContent = len > 0 ? ('第 ' + (i + 1) + ' 集 / 共 ' + len + ' 集') : '';
+        sub.textContent = len > 0 ? ((typeof lvEpisodeLabel === 'function' ? lvEpisodeLabel(i) : ('第 ' + (i + 1) + ' 集')) + ' / 共 ' + len + ' 集') : '';
       }
     } catch (e) {}
   }
