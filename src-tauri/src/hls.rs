@@ -28,6 +28,8 @@ pub struct MediaPlaylist {
 pub struct Variant {
     pub url: String,
     pub bandwidth: u64,
+    /// 分辨率高度（RESOLUTION=1920x1080 里的 1080）；没有就是 0
+    pub height: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -93,21 +95,28 @@ pub fn parse(text: &str, base: &Url) -> Result<Playlist, String> {
     }
     if body.contains("#EXT-X-STREAM-INF") {
         let mut variants = Vec::new();
-        let mut pending_bw: Option<u64> = None;
+        let mut pending: Option<(u64, u32)> = None;
         for line in body.lines() {
             let l = line.trim();
             if l.starts_with("#EXT-X-STREAM-INF:") {
                 let a = attrs(&l["#EXT-X-STREAM-INF:".len()..]);
-                pending_bw = a
+                let bw = a
                     .get("BANDWIDTH")
                     .or_else(|| a.get("AVERAGE-BANDWIDTH"))
                     .and_then(|v| v.parse::<u64>().ok())
-                    .or(Some(0));
+                    .unwrap_or(0);
+                let h = a
+                    .get("RESOLUTION")
+                    .and_then(|v| v.split('x').nth(1))
+                    .and_then(|v| v.trim().parse::<u32>().ok())
+                    .unwrap_or(0);
+                pending = Some((bw, h));
             } else if !l.is_empty() && !l.starts_with('#') {
-                if let Some(bw) = pending_bw.take() {
+                if let Some((bw, h)) = pending.take() {
                     variants.push(Variant {
                         url: resolve(base, l)?,
                         bandwidth: bw,
+                        height: h,
                     });
                 }
             }

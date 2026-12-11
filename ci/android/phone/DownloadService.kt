@@ -15,6 +15,9 @@ import java.io.File
 /**
  * 下载前台服务：只负责「让进程活着 + 通知栏显示进度」。
  * 真正的下载在 Rust，进度由 Rust 写 filesDir/lv_dl_active。
+ *
+ * 3.8.0 起通知带两个动作（暂停/继续、取消），动作由 DlActionReceiver 落成
+ * filesDir/lv_dl_cmd，Rust 的下载线程轮询执行；通知内容加速度、剩余时间和队列数。
  */
 class DownloadService : Service() {
     private var running = false
@@ -29,7 +32,7 @@ class DownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(1001, buildNotification("准备下载…", 0, true))
+        startForeground(1001, buildNotification(JSONObject().put("title", "准备下载…")))
         if (wake == null) {
             try {
                 val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -54,10 +57,8 @@ class DownloadService : Service() {
                             stopSelf()
                             break
                         }
-                        val title = j.optString("title", "正在下载")
-                        val pct = j.optInt("progress", 0)
                         val mgr = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                        mgr.notify(1001, buildNotification(title, pct, false))
+                        mgr.notify(1001, buildNotification(j))
                     } catch (_: Throwable) {
                     }
                     try {
@@ -100,7 +101,46 @@ class DownloadService : Service() {
         }
     }
 
-    private fun buildNotification(title: String, pct: Int, indeterminate: Boolean): Notification {
+    private fun fmtSpeed(bps: Long): String {
+        if (bps <= 0) return "—"
+        val kb = bps / 1024.0
+        return if (kb < 1024) String.format("%.0f KB/s", kb) else String.format("%.1f MB/s", kb / 1024.0)
+    }
+
+    private fun fmtEta(sec: Int): String {
+        if (sec <= 0) return ""
+        val m = sec / 60
+        val s = sec % 60
+        return if (m > 0) "${m}分${s}秒" else "${s}秒"
+    }
+
+    private fun action(act: String, id: String): PendingIntent {
+        val intent = Intent(this, DlActionReceiver::class.java)
+            .setAction("lv_dl_$act")
+            .putExtra("act", act)
+            .putExtra("id", id)
+        var flags = PendingIntent.FLAG_UPDATE_CURRENT
+        if (Build.VERSION.SDK_INT >= 23) flags = flags or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(this, act.hashCode(), intent, flags)
+    }
+
+    private fun buildNotification(j: JSONObject): Notification {
+        val title = j.optString("title", "正在下载")
+        val label = j.optString("label", "")
+        val pct = j.optInt("progress", 0).coerceIn(0, 100)
+        val paused = j.optBoolean("paused", false)
+        val speed = j.optLong("speed", 0)
+        val eta = j.optInt("eta", 0)
+        val count = j.optInt("count", 1)
+        val id = j.optString("id", "")
+        val sub = if (label.isNotEmpty()) "$title · $label" else title
+        val line = if (paused) {
+            "$sub · 已暂停 · $pct%"
+        } else {
+            val etaText = fmtEta(eta)
+            val tail = if (etaText.isNotEmpty()) " · 剩 $etaText" else ""
+            "$sub · $pct% · ${fmtSpeed(speed)}$tail"
+        }
         val open = PendingIntent.getActivity(
             this,
             0,
@@ -113,13 +153,22 @@ class DownloadService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        b.setContentTitle("LibreTV 离线下载")
-            .setContentText(if (indeterminate) title else "$title · $pct%")
+        b.setContentTitle(if (count > 1) "LibreTV 离线下载 · $count 个任务" else "LibreTV 离线下载")
+            .setContentText(line)
+            .setStyle(Notification.BigTextStyle().bigText(line))
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-        if (indeterminate) b.setProgress(0, 0, true) else b.setProgress(100, pct.coerceIn(0, 100), false)
+        b.setProgress(100, pct, false)
+        if (id.isNotEmpty()) {
+            if (paused) {
+                b.addAction(android.R.drawable.ic_media_play, "继续", action("resume", id))
+            } else {
+                b.addAction(android.R.drawable.ic_media_pause, "暂停", action("pause", id))
+            }
+            b.addAction(android.R.drawable.ic_menu_close_clear_cancel, "取消", action("cancel", id))
+        }
         return b.build()
     }
 

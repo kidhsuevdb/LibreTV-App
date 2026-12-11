@@ -1,6 +1,7 @@
 package com.libretv.app
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -41,6 +42,9 @@ class MainActivity : TauriActivity() {
     private var started = false
     private var serviceOn = false
     private var lastPermReq = ""
+    private var lastNotifyReq = ""
+    private var lastNotifySettings = ""
+    private var notifyTick = 0
     private var remuxBusy = false
     private val remuxPool = Executors.newSingleThreadExecutor()
 
@@ -61,6 +65,7 @@ class MainActivity : TauriActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         writeHome()
+        writeNotifyState()
         // 冷启动：清掉上次残留的全屏标记，先按竖屏走
         writeMode("normal")
         lastMode = "normal"
@@ -114,6 +119,26 @@ class MainActivity : TauriActivity() {
             if (v.isNotEmpty() && v != "0" && v != lastPermReq) {
                 lastPermReq = v
                 askStoragePermission()
+            }
+        }
+
+        notifyTick++
+        if (notifyTick % 8 == 0) writeNotifyState()
+
+        val nreq = File(filesDir, "lv_notify_req")
+        if (nreq.exists()) {
+            val v = try { nreq.readText().trim() } catch (_: Throwable) { "" }
+            if (v.isNotEmpty() && v != "0" && v != lastNotifyReq) {
+                lastNotifyReq = v
+                askNotifyPermission()
+            }
+        }
+        val nset = File(filesDir, "lv_notify_settings")
+        if (nset.exists()) {
+            val v = try { nset.readText().trim() } catch (_: Throwable) { "" }
+            if (v.isNotEmpty() && v != "0" && v != lastNotifySettings) {
+                lastNotifySettings = v
+                openNotifySettings()
             }
         }
 
@@ -183,15 +208,43 @@ class MainActivity : TauriActivity() {
         }
     }
 
-    private fun startDownloadService(): Boolean {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            try {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9002)
-            } catch (_: Throwable) {
-            }
+    /** 通知开关状态写文件给 Rust / 页面读，权限被拒时下载中心会显示「去开启」。 */
+    private fun writeNotifyState() {
+        try {
+            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            val on = if (Build.VERSION.SDK_INT >= 24) nm.areNotificationsEnabled() else true
+            val f = File(filesDir, "lv_notify_state")
+            val v = if (on) "1" else "0"
+            if (!f.exists() || f.readText() != v) f.writeText(v)
+        } catch (_: Throwable) {
         }
+    }
+
+    private fun askNotifyPermission() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        try {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 9002)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun openNotifySettings() {
+        try {
+            val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i)
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 9002) writeNotifyState()
+    }
+
+    private fun startDownloadService(): Boolean {
         return try {
             val i = Intent(this, DownloadService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)

@@ -56,6 +56,20 @@ pub struct DownloadItem {
     pub speed_bps: u64,
     pub downloaded: u64,
     pub total_bytes: u64,
+    /// 原始播放地址（分享页或 m3u8），续传时重新解析用
+    #[serde(default)]
+    pub url: String,
+    /// auto | best：这次下载选的清晰度策略
+    #[serde(default)]
+    pub quality: String,
+    /// 已完成分片数 / 总片数
+    #[serde(default)]
+    pub seg_done: i64,
+    #[serde(default)]
+    pub seg_total: i64,
+    /// 预计剩余秒数
+    #[serde(default)]
+    pub eta_secs: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -77,6 +91,18 @@ pub struct DownloadRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     pub root: String,
+    /// auto = ≤720p 里最高一档；best = 最高码率
+    #[serde(default = "default_quality")]
+    pub quality: String,
+}
+
+fn default_quality() -> String {
+    "auto".to_string()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NotifyState {
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -125,6 +151,7 @@ impl DownloadState {
                 tasks: HashMap::new(),
                 settings: Settings {
                     root: String::new(),
+                    quality: default_quality(),
                 },
             }),
             server: Mutex::new(None),
@@ -214,13 +241,20 @@ fn write_ipc(app: &AppHandle, name: &str, text: &str) {
 fn load_state(app: &AppHandle, state: &DownloadState) {
     let base = data_dir(app);
     let _ = fs::create_dir_all(&base);
-    let root = fs::read_to_string(base.join("download_settings.json"))
+    let saved: Option<Settings> = fs::read_to_string(base.join("download_settings.json"))
         .ok()
-        .and_then(|s| serde_json::from_str::<Settings>(&s).ok())
-        .map(|s| s.root)
+        .and_then(|s| serde_json::from_str::<Settings>(&s).ok());
+    let root = saved
+        .as_ref()
+        .map(|s| s.root.clone())
         .filter(|r| !r.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(default_root);
+    let quality = saved
+        .as_ref()
+        .map(|s| s.quality.clone())
+        .filter(|q| q == "auto" || q == "best")
+        .unwrap_or_else(default_quality);
     let mut items: Vec<DownloadItem> = fs::read_to_string(base.join("downloads.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<Vec<DownloadItem>>(&s).ok())
@@ -232,15 +266,21 @@ fn load_state(app: &AppHandle, state: &DownloadState) {
         }
         if it.status == "processing" {
             it.status = "failed".to_string();
-            it.error = "上次封装没有完成".to_string();
+            it.error = "上次封装没有完成，点继续重试".to_string();
         } else if ["queued", "parsing", "downloading", "paused"].contains(&it.status.as_str()) {
-            it.status = "failed".to_string();
-            it.error = "上次下载中断，重新点下载即可".to_string();
+            if it.url.is_empty() {
+                it.status = "failed".to_string();
+                it.error = "旧版本任务不能续传，重新点下载".to_string();
+            } else {
+                it.status = "paused".to_string();
+                it.error = "上次下载被打断，点继续接着下".to_string();
+            }
         }
     }
     let mut inner = state.inner.lock().unwrap();
     inner.settings = Settings {
         root: root.to_string_lossy().to_string(),
+        quality,
     };
     inner.items = items;
     save_settings(app, &inner.settings);
@@ -254,6 +294,8 @@ pub fn init(app: &AppHandle, state: &DownloadState) {
     let _ = fs::create_dir_all(cache_dir(app).join("dl_tmp"));
     write_ipc(app, "lv_dl_active", "{\"active\":false}");
     write_ipc(app, "lv_perm_req", "0");
+    let _ = fs::remove_file(android_home(app).join("lv_dl_cmd"));
+    let _ = fs::remove_file(data_dir(app).join("lv_dl_cmd"));
 }
 
 fn sanitize(name: &str, fallback: &str) -> String {
@@ -415,6 +457,132 @@ fn get_settings(state: &DownloadState) -> Settings {
     state.inner.lock().unwrap().settings.clone()
 }
 
+// ---------------- 分片临时目录 / 通知标记 ----------------
+
+fn part_dir(app: &AppHandle, id: &str) -> PathBuf {
+    cache_dir(app).join("dl_tmp").join(id)
+}
+
+fn count_parts(app: &AppHandle, id: &str) -> (usize, u64) {
+    let mut n = 0usize;
+    let mut bytes = 0u64;
+    if let Ok(rd) = fs::read_dir(part_dir(app, id)) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            if p.extension().map(|x| x == "part").unwrap_or(false) {
+                n += 1;
+                bytes += fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            }
+        }
+    }
+    (n, bytes)
+}
+
+fn clear_parts(app: &AppHandle, id: &str) {
+    let _ = fs::remove_dir_all(part_dir(app, id));
+    let _ = fs::remove_file(cache_dir(app).join("dl_tmp").join(format!("{id}.ts")));
+}
+
+fn active_count(state: &DownloadState) -> usize {
+    let inner = state.inner.lock().unwrap();
+    inner
+        .items
+        .iter()
+        .filter(|x| ["queued", "parsing", "downloading", "processing"].contains(&x.status.as_str()))
+        .count()
+}
+
+fn write_active_item(app: &AppHandle, state: &DownloadState, item: &DownloadItem, paused: bool) {
+    let count = active_count(state).max(1);
+    let j = serde_json::json!({
+        "active": true,
+        "id": item.id,
+        "title": item.title,
+        "label": item.episode_label,
+        "progress": item.progress.round() as i64,
+        "speed": item.speed_bps,
+        "eta": item.eta_secs,
+        "paused": paused,
+        "count": count,
+    });
+    write_ipc(app, "lv_dl_active", &j.to_string());
+}
+
+/// 有任务在跑就写它，否则关掉通知；避免 A 下完把 B 的通知一起关掉。
+fn refresh_active(app: &AppHandle, state: &DownloadState) {
+    let snap = {
+        let inner = state.inner.lock().unwrap();
+        inner
+            .items
+            .iter()
+            .find(|x| ["queued", "parsing", "downloading", "paused", "processing"].contains(&x.status.as_str()))
+            .cloned()
+    };
+    match snap {
+        Some(it) => {
+            let paused = it.status == "paused" || it.status == "processing";
+            write_active_item(app, state, &it, paused);
+        }
+        None => write_ipc(app, "lv_dl_active", "{\"active\":false}"),
+    }
+}
+
+fn task_req(it: &DownloadItem) -> DownloadRequest {
+    DownloadRequest {
+        url: it.url.clone(),
+        title: it.title.clone(),
+        episode_index: it.episode_index,
+        episode_label: it.episode_label.clone(),
+        total_episodes: it.total_episodes,
+        source: it.source.clone(),
+        cover: it.cover.clone(),
+    }
+}
+
+fn spawn_task(app: &AppHandle, state: &DownloadState, id: String, req: DownloadRequest) {
+    {
+        let mut inner = state.inner.lock().unwrap();
+        inner.tasks.insert(
+            id.clone(),
+            TaskCtl {
+                cancel: Arc::new(AtomicBool::new(false)),
+                paused: Arc::new(AtomicBool::new(false)),
+                status: Arc::new(Mutex::new("queued".to_string())),
+            },
+        );
+    }
+    update_item(app, state, &id, |it| {
+        it.status = "queued".to_string();
+        it.speed_bps = 0;
+        it.eta_secs = 0;
+        it.error.clear();
+    });
+    let handle = app.clone();
+    let id2 = id.clone();
+    tauri::async_runtime::spawn(async move {
+        run_download(handle, id2, req).await;
+    });
+}
+
+/// 选清晰度：best = 最高码率；auto = ≤720p 里码率最高的一档（没分辨率就按 2.4Mbps 卡）。
+fn pick_variant<'a>(variants: &'a [hls::Variant], quality: &str) -> &'a hls::Variant {
+    if quality == "best" {
+        return &variants[0];
+    }
+    let mut pick: Option<&hls::Variant> = None;
+    for v in variants {
+        let fits = if v.height > 0 {
+            v.height <= 720
+        } else {
+            v.bandwidth > 0 && v.bandwidth <= 2_400_000
+        };
+        if fits && pick.map(|p| v.bandwidth > p.bandwidth).unwrap_or(true) {
+            pick = Some(v);
+        }
+    }
+    pick.unwrap_or_else(|| variants.last().unwrap_or(&variants[0]))
+}
+
 // ---------------- commands ----------------
 
 #[tauri::command]
@@ -469,6 +637,11 @@ pub fn download_start(
         speed_bps: 0,
         downloaded: 0,
         total_bytes: 0,
+        url: url.clone(),
+        quality: settings.quality.clone(),
+        seg_done: 0,
+        seg_total: 0,
+        eta_secs: 0,
     };
     {
         let mut inner = state.inner.lock().unwrap();
@@ -519,25 +692,54 @@ pub fn download_list(state: State<'_, DownloadState>) -> Vec<DownloadItem> {
 
 #[tauri::command]
 pub fn download_pause(app: AppHandle, state: State<'_, DownloadState>, id: String) -> Result<(), String> {
-    let inner = state.inner.lock().unwrap();
-    let ctl = inner.tasks.get(&id).ok_or("任务不存在")?;
-    ctl.paused.store(true, Ordering::Relaxed);
-    drop(inner);
+    let mut exists = false;
+    {
+        let inner = state.inner.lock().unwrap();
+        exists = inner.items.iter().any(|x| x.id == id);
+        if let Some(ctl) = inner.tasks.get(&id) {
+            ctl.paused.store(true, Ordering::Relaxed);
+        }
+    }
+    if !exists {
+        return Err("任务不存在".to_string());
+    }
     update_item(&app, &*state, &id, |it| {
         it.status = "paused".to_string();
+        it.speed_bps = 0;
+        it.eta_secs = 0;
     });
+    refresh_active(&app, &*state);
     Ok(())
 }
 
 #[tauri::command]
 pub fn download_resume(app: AppHandle, state: State<'_, DownloadState>, id: String) -> Result<(), String> {
-    let inner = state.inner.lock().unwrap();
-    let ctl = inner.tasks.get(&id).ok_or("任务不存在")?;
-    ctl.paused.store(false, Ordering::Relaxed);
-    drop(inner);
-    update_item(&app, &*state, &id, |it| {
-        it.status = "downloading".to_string();
-    });
+    let mut req: Option<DownloadRequest> = None;
+    {
+        let inner = state.inner.lock().unwrap();
+        if let Some(ctl) = inner.tasks.get(&id) {
+            ctl.paused.store(false, Ordering::Relaxed);
+            ctl.cancel.store(false, Ordering::Relaxed);
+            drop(inner);
+            update_item(&app, &*state, &id, |it| {
+                it.status = "downloading".to_string();
+                it.error.clear();
+            });
+            refresh_active(&app, &*state);
+            return Ok(());
+        }
+        let it = inner.items.iter().find(|x| x.id == id).ok_or("任务不存在")?;
+        if it.status == "done" || it.status == "missing" {
+            return Err("这一集已经下完了".to_string());
+        }
+        if it.url.trim().is_empty() {
+            return Err("旧版本任务不能续传，重新点下载".to_string());
+        }
+        req = Some(task_req(it));
+    }
+    if let Some(req) = req {
+        spawn_task(&app, &*state, id, req);
+    }
     Ok(())
 }
 
@@ -558,9 +760,11 @@ pub fn download_cancel(app: AppHandle, state: State<'_, DownloadState>, id: Stri
     }
     let cancel = android_home(&app).join("remux").join(format!("{id}.cancel"));
     let _ = fs::write(&cancel, b"1");
+    clear_parts(&app, &id);
     if !path.is_empty() {
         let _ = fs::remove_file(&path);
     }
+    refresh_active(&app, &*state);
     Ok(())
 }
 
@@ -582,6 +786,8 @@ pub fn download_delete(app: AppHandle, state: State<'_, DownloadState>, id: Stri
     }
     let cancel = android_home(&app).join("remux").join(format!("{id}.cancel"));
     let _ = fs::write(&cancel, b"1");
+    clear_parts(&app, &id);
+    refresh_active(&app, &*state);
     if !path.is_empty() {
         let _ = fs::remove_file(&path);
     }
@@ -613,6 +819,7 @@ pub fn download_set_path(
     probe_dir(&root)?;
     let settings = Settings {
         root: root.to_string_lossy().to_string(),
+        quality: get_settings(&*state).quality,
     };
     {
         let mut inner = state.inner.lock().unwrap();
@@ -620,6 +827,50 @@ pub fn download_set_path(
         save_settings(&app, &inner.settings);
     }
     Ok(settings)
+}
+
+#[tauri::command]
+pub fn download_set_quality(
+    app: AppHandle,
+    state: State<'_, DownloadState>,
+    quality: String,
+) -> Result<Settings, String> {
+    let q = if quality == "best" { "best" } else { "auto" }.to_string();
+    let mut inner = state.inner.lock().unwrap();
+    inner.settings.quality = q;
+    let out = inner.settings.clone();
+    save_settings(&app, &inner.settings);
+    Ok(out)
+}
+
+/// 通知权限状态：Android 壳把 areNotificationsEnabled() 写到 lv_notify_state（1/0）。
+#[tauri::command]
+pub fn download_notify_state(app: AppHandle) -> NotifyState {
+    let mut enabled = true;
+    for p in [
+        android_home(&app).join("lv_notify_state"),
+        data_dir(&app).join("lv_notify_state"),
+    ] {
+        if let Ok(t) = fs::read_to_string(&p) {
+            enabled = t.trim() == "1";
+            break;
+        }
+    }
+    NotifyState { enabled }
+}
+
+/// 让 Android 壳去申请 POST_NOTIFICATIONS（下载前由页面先解释再调）。
+#[tauri::command]
+pub fn download_notify_request(app: AppHandle) -> Result<(), String> {
+    write_ipc(&app, "lv_notify_req", &now_ms().to_string());
+    Ok(())
+}
+
+/// 打开本应用的通知设置页（权限被拒后从下载中心去开）。
+#[tauri::command]
+pub fn download_notify_settings(app: AppHandle) -> Result<(), String> {
+    write_ipc(&app, "lv_notify_settings", &now_ms().to_string());
+    Ok(())
 }
 
 #[tauri::command]
@@ -838,11 +1089,38 @@ async fn run_download(app: AppHandle, id: String, req: DownloadRequest) {
     };
     loop {
         if ctl.cancel.load(Ordering::Relaxed) {
-            state.inner.lock().unwrap().tasks.remove(&id);
+            clear_parts(&app, &id);
+            let mut inner = state.inner.lock().unwrap();
+            inner.items.retain(|x| x.id != id);
+            inner.tasks.remove(&id);
+            let _ = save_items(&app, &inner.items);
+            drop(inner);
+            refresh_active(&app, &*state);
             return;
         }
+        if let Some(act) = read_cmd(&app, &id) {
+            match act.as_str() {
+                "pause" => {
+                    ctl.paused.store(true, Ordering::Relaxed);
+                    update_item(&app, &*state, &id, |it| {
+                        it.status = "paused".to_string();
+                    });
+                    refresh_active(&app, &*state);
+                }
+                "resume" => {
+                    ctl.paused.store(false, Ordering::Relaxed);
+                    update_item(&app, &*state, &id, |it| {
+                        it.status = "downloading".to_string();
+                        it.error.clear();
+                    });
+                    refresh_active(&app, &*state);
+                }
+                "cancel" => ctl.cancel.store(true, Ordering::Relaxed),
+                _ => {}
+            }
+        }
         if ctl.paused.load(Ordering::Relaxed) {
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
             continue;
         }
         if ACTIVE.load(Ordering::Relaxed) < MAX_ACTIVE {
@@ -855,6 +1133,7 @@ async fn run_download(app: AppHandle, id: String, req: DownloadRequest) {
 
     let st: &DownloadState = &*state;
     set_status(&app, st, &id, "parsing");
+    refresh_active(&app, st);
 
     let result = run_inner(&app, st, &id, &req, &ctl).await;
     match result {
@@ -863,28 +1142,207 @@ async fn run_download(app: AppHandle, id: String, req: DownloadRequest) {
                 it.status = "done".to_string();
                 it.error.clear();
                 it.progress = 100.0;
+                it.speed_bps = 0;
+                it.eta_secs = 0;
                 it.finished_at = now_ms();
             });
-            write_ipc(&app, "lv_dl_active", "{\"active\":false}");
+            clear_parts(&app, &id);
         }
         Err(RunError::Canceled) => {
+            clear_parts(&app, &id);
             let mut inner = state.inner.lock().unwrap();
+            inner.items.retain(|x| x.id != id);
             inner.tasks.remove(&id);
             let _ = save_items(&app, &inner.items);
-            drop(inner);
-            write_ipc(&app, "lv_dl_active", "{\"active\":false}");
         }
         Err(RunError::Failed(msg)) => {
-            let _ = fs::remove_file(cache_dir(&app).join("dl_tmp").join(format!("{id}.ts")));
             update_item(&app, &*state, &id, |it| {
                 it.status = "failed".to_string();
                 it.error = msg;
+                it.speed_bps = 0;
+                it.eta_secs = 0;
             });
-            write_ipc(&app, "lv_dl_active", "{\"active\":false}");
         }
     }
-    let mut inner = state.inner.lock().unwrap();
-    inner.tasks.remove(&id);
+    {
+        let mut inner = state.inner.lock().unwrap();
+        inner.tasks.remove(&id);
+    }
+    refresh_active(&app, &*state);
+}
+
+const SEG_WORKERS: usize = 4;
+
+struct SegWorker {
+    app: AppHandle,
+    id: String,
+    client: reqwest::Client,
+    segs: Arc<Vec<hls::Segment>>,
+    dir: PathBuf,
+    referer: String,
+    keys: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    ctl: TaskCtl,
+    next: Arc<AtomicUsize>,
+    done: Arc<AtomicUsize>,
+    bytes: Arc<AtomicU64>,
+    base_bytes: u64,
+    started: Instant,
+    emit_ms: Arc<AtomicU64>,
+    stop: Arc<AtomicBool>,
+    n: usize,
+    total_dur: f64,
+}
+
+/// 通知栏动作文件：只处理写给自己这个任务的命令。
+fn read_cmd(app: &AppHandle, id: &str) -> Option<String> {
+    let paths = [
+        android_home(app).join("lv_dl_cmd"),
+        data_dir(app).join("lv_dl_cmd"),
+    ];
+    let mut hit: Option<(PathBuf, String)> = None;
+    for p in paths.iter() {
+        if let Ok(t) = fs::read_to_string(p) {
+            hit = Some((p.clone(), t));
+            break;
+        }
+    }
+    let (p, t) = hit?;
+    let v: serde_json::Value = match serde_json::from_str(t.trim()) {
+        Ok(v) => v,
+        Err(_) => {
+            let _ = fs::remove_file(&p);
+            return None;
+        }
+    };
+    if v.get("id").and_then(|x| x.as_str()) != Some(id) {
+        return None;
+    }
+    let act = v.get("act").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let _ = fs::remove_file(&p);
+    Some(act)
+}
+
+impl SegWorker {
+    /// 通知栏按钮写 lv_dl_cmd，这里轮询执行；页面内的暂停/继续仍走 command。
+    fn poll_cmd(&self) {
+        let act = match read_cmd(&self.app, &self.id) {
+            Some(a) => a,
+            None => return,
+        };
+        let state = self.app.state::<DownloadState>();
+        let st: &DownloadState = &*state;
+        match act.as_str() {
+            "pause" => {
+                self.ctl.paused.store(true, Ordering::Relaxed);
+                update_item(&self.app, st, &self.id, |it| {
+                    it.status = "paused".to_string();
+                    it.speed_bps = 0;
+                    it.eta_secs = 0;
+                });
+                refresh_active(&self.app, st);
+            }
+            "resume" => {
+                self.ctl.paused.store(false, Ordering::Relaxed);
+                update_item(&self.app, st, &self.id, |it| {
+                    it.status = "downloading".to_string();
+                    it.error.clear();
+                });
+                refresh_active(&self.app, st);
+            }
+            "cancel" => self.ctl.cancel.store(true, Ordering::Relaxed),
+            _ => {}
+        }
+    }
+
+    fn maybe_emit(&self, done: usize, bytes: u64) {
+        let now = now_ms();
+        let last = self.emit_ms.load(Ordering::Relaxed);
+        if now.saturating_sub(last) < 900 {
+            return;
+        }
+        if self
+            .emit_ms
+            .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+        {
+            return;
+        }
+        let state = self.app.state::<DownloadState>();
+        let st: &DownloadState = &*state;
+        let pct = (done as f64 / self.n as f64) * 100.0;
+        let elapsed = self.started.elapsed().as_secs_f64().max(0.3);
+        let session = bytes.saturating_sub(self.base_bytes);
+        let speed = (session as f64 / elapsed) as u64;
+        let eta = if pct > 0.5 {
+            (elapsed * (100.0 - pct) / pct) as u64
+        } else {
+            0
+        };
+        if let Some(item) = update_item(&self.app, st, &self.id, |it| {
+            it.progress = pct;
+            it.downloaded = bytes;
+            it.seg_done = done as i64;
+            it.speed_bps = speed;
+            it.eta_secs = eta;
+            it.duration = self.total_dur;
+            it.status = "downloading".to_string();
+        }) {
+            write_active_item(&self.app, st, &item, false);
+        }
+    }
+
+    async fn key_bytes(&self, uri: &str) -> Result<Vec<u8>, String> {
+        {
+            let m = self.keys.lock().unwrap();
+            if let Some(v) = m.get(uri) {
+                return Ok(v.clone());
+            }
+        }
+        let v = fetch_bytes(&self.client, uri, &self.referer, 20).await?;
+        if v.len() != 16 {
+            return Err("AES 密钥不是 16 字节".to_string());
+        }
+        self.keys.lock().unwrap().insert(uri.to_string(), v.clone());
+        Ok(v)
+    }
+
+    async fn run(self) -> Result<(), String> {
+        loop {
+            if self.ctl.cancel.load(Ordering::Relaxed) || self.stop.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            if self.ctl.paused.load(Ordering::Relaxed) {
+                self.poll_cmd();
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                continue;
+            }
+            self.poll_cmd();
+            let i = self.next.fetch_add(1, Ordering::Relaxed);
+            if i >= self.n {
+                return Ok(());
+            }
+            let part = self.dir.join(format!("{i:05}.part"));
+            if part.exists() {
+                continue;
+            }
+            let seg = &self.segs[i];
+            let mut data = fetch_bytes(&self.client, &seg.url, &self.referer, 60).await?;
+            if let Some(key) = &seg.key {
+                let k = self.key_bytes(&key.uri).await?;
+                let iv = key.iv.unwrap_or_else(|| parse_iv_default(seg.seq));
+                data = decrypt_segment(&k, iv, &data)?;
+            }
+            if self.ctl.cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let tmp = self.dir.join(format!("{i:05}.tmp"));
+            fs::write(&tmp, &data).map_err(|e| format!("写分片失败：{e}"))?;
+            fs::rename(&tmp, &part).map_err(|e| format!("分片落盘失败：{e}"))?;
+            let d = self.done.fetch_add(1, Ordering::Relaxed) + 1;
+            let b = self.bytes.fetch_add(data.len() as u64, Ordering::Relaxed) + data.len() as u64;
+            self.maybe_emit(d, b);
+        }
+    }
 }
 
 async fn run_inner(
@@ -921,11 +1379,8 @@ async fn run_inner(
         let base = Url::parse(&final_url).map_err(|e| RunError::Failed(format!("地址不合法：{e}")))?;
         let mut parsed = hls::parse(&text, &base)?;
         if let hls::Playlist::Master(variants) = &parsed {
-            let best_url = variants
-                .first()
-                .ok_or_else(|| RunError::Failed("没有可用清晰度".to_string()))?
-                .url
-                .clone();
+            let chosen = pick_variant(variants, &settings.quality);
+            let best_url = chosen.url.clone();
             let (text2, final2) = fetch_text(&client, &best_url).await.map_err(RunError::Failed)?;
             let base2 = Url::parse(&final2).map_err(|e| RunError::Failed(format!("地址不合法：{e}")))?;
             parsed = hls::parse(&text2, &base2)?;
@@ -938,7 +1393,7 @@ async fn run_inner(
         direct = true;
     }
 
-    let (mp4_path, base_name) = {
+    let (mp4_path, _base_name) = {
         let base = if multi {
             format!("{}-{}", title, label)
         } else {
@@ -946,17 +1401,18 @@ async fn run_inner(
         };
         (unique_path(show_dir.join(format!("{base}.mp4"))), base)
     };
-    let _ = base_name;
 
     if direct {
         set_status(app, state, id, "downloading");
         update_item(app, state, id, |it| {
             it.path = mp4_path.to_string_lossy().to_string();
             it.dir = show_dir.to_string_lossy().to_string();
+            it.url = url.clone();
+            it.quality = settings.quality.clone();
         });
         let part = mp4_path.with_extension("mp4.part");
         let mut f = fs::File::create(&part).map_err(|e| RunError::Failed(format!("建文件失败：{e}")))?;
-        let mut resp = client
+        let resp = client
             .get(&url)
             .header(reqwest::header::USER_AGENT, UA)
             .send()
@@ -973,7 +1429,9 @@ async fn run_inner(
         }
         let total = resp.content_length().unwrap_or(0);
         let mut got: u64 = 0;
+        let mut resp = resp;
         let mut last = Instant::now();
+        let started = Instant::now();
         while let Some(chunk) = resp.chunk().await.map_err(|e| RunError::Failed(format!("下载中断：{e}")))? {
             if ctl.cancel.load(Ordering::Relaxed) {
                 let _ = fs::remove_file(&part);
@@ -987,12 +1445,23 @@ async fn run_inner(
             if last.elapsed() >= Duration::from_millis(800) {
                 last = Instant::now();
                 let pct = if total > 0 { (got as f64 / total as f64 * 100.0).min(99.0) } else { 0.0 };
-                update_item(app, state, id, |it| {
+                let elapsed = started.elapsed().as_secs_f64().max(0.3);
+                let speed = (got as f64 / elapsed) as u64;
+                let eta = if speed > 0 && total > got {
+                    ((total - got) as f64 / speed as f64) as u64
+                } else {
+                    0
+                };
+                if let Some(item) = update_item(app, state, id, |it| {
                     it.downloaded = got;
                     it.total_bytes = total;
                     it.progress = pct;
+                    it.speed_bps = speed;
+                    it.eta_secs = eta;
                     it.status = "downloading".to_string();
-                });
+                }) {
+                    write_active_item(app, state, &item, false);
+                }
             }
         }
         let _ = fs::remove_file(&mp4_path);
@@ -1011,91 +1480,121 @@ async fn run_inner(
     let media = media.unwrap();
     let total_dur = media.duration;
     let n = media.segments.len();
+    if n == 0 {
+        return Err(RunError::Failed("这个播放列表没有分片".to_string()));
+    }
     set_status(app, state, id, "downloading");
     update_item(app, state, id, |it| {
         it.duration = total_dur;
         it.path = mp4_path.to_string_lossy().to_string();
         it.dir = show_dir.to_string_lossy().to_string();
+        it.seg_total = n as i64;
+        it.url = url.clone();
+        it.quality = settings.quality.clone();
     });
 
-    let tmp_dir = cache_dir(app).join("dl_tmp");
-    let _ = fs::create_dir_all(&tmp_dir);
-    let ts_path = tmp_dir.join(format!("{id}.ts"));
-    let mut ts = fs::File::create(&ts_path).map_err(|e| RunError::Failed(format!("建临时文件失败：{e}")))?;
-
-    let referer = origin_of(&url);
-    let mut keys: HashMap<String, Vec<u8>> = HashMap::new();
-    let mut got_bytes: u64 = 0;
-    let mut migrated: f64 = 0.0;
-    let mut last = Instant::now();
-    let started = Instant::now();
-
-    for (i, seg) in media.segments.iter().enumerate() {
-        if ctl.cancel.load(Ordering::Relaxed) {
-            let _ = fs::remove_file(&ts_path);
-            return Err(RunError::Canceled);
+    let dir = part_dir(app, id);
+    fs::create_dir_all(&dir).map_err(|e| RunError::Failed(format!("建临时目录失败：{e}")))?;
+    let (done0, bytes0) = count_parts(app, id);
+    let done0 = done0.min(n);
+    if done0 > 0 {
+        let pct = (done0 as f64 / n as f64) * 100.0;
+        if let Some(item) = update_item(app, state, id, |it| {
+            it.progress = pct;
+            it.downloaded = bytes0;
+            it.seg_done = done0 as i64;
+        }) {
+            write_active_item(app, state, &item, false);
         }
-        while ctl.paused.load(Ordering::Relaxed) {
+    }
+
+    let segs = Arc::new(media.segments);
+    let next = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(AtomicUsize::new(done0));
+    let bytes = Arc::new(AtomicU64::new(bytes0));
+    let emit_ms = Arc::new(AtomicU64::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let keys: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let referer = origin_of(&url);
+
+    let mut set = tokio::task::JoinSet::new();
+    for _ in 0..SEG_WORKERS {
+        let w = SegWorker {
+            app: app.clone(),
+            id: id.to_string(),
+            client: client.clone(),
+            segs: segs.clone(),
+            dir: dir.clone(),
+            referer: referer.clone(),
+            keys: keys.clone(),
+            ctl: ctl.clone(),
+            next: next.clone(),
+            done: done.clone(),
+            bytes: bytes.clone(),
+            base_bytes: bytes0,
+            started: Instant::now(),
+            emit_ms: emit_ms.clone(),
+            stop: stop.clone(),
+            n,
+            total_dur,
+        };
+        set.spawn(async move { w.run().await });
+    }
+
+    let mut first_err: Option<String> = None;
+    while let Some(res) = set.join_next().await {
+        match res {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+                stop.store(true, Ordering::Relaxed);
+            }
+            Err(e) => {
+                if first_err.is_none() {
+                    first_err = Some(format!("下载线程异常：{e}"));
+                }
+                stop.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
+    if ctl.cancel.load(Ordering::Relaxed) {
+        return Err(RunError::Canceled);
+    }
+    if let Some(e) = first_err {
+        return Err(RunError::Failed(e));
+    }
+    let (donef, _) = count_parts(app, id);
+    if donef < n {
+        return Err(RunError::Failed(format!(
+            "还有 {} 个分片没下完，点继续重试",
+            n - donef
+        )));
+    }
+
+    // 按顺序拼成一个 TS，交给 Android 壳转封装
+    let ts_path = cache_dir(app).join("dl_tmp").join(format!("{id}.ts"));
+    {
+        let out = fs::File::create(&ts_path)
+            .map_err(|e| RunError::Failed(format!("建临时文件失败：{e}")))?;
+        let mut out = std::io::BufWriter::new(out);
+        for i in 0..n {
             if ctl.cancel.load(Ordering::Relaxed) {
                 let _ = fs::remove_file(&ts_path);
                 return Err(RunError::Canceled);
             }
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            let p = dir.join(format!("{i:05}.part"));
+            let mut f = fs::File::open(&p)
+                .map_err(|e| RunError::Failed(format!("分片 {i} 不见了：{e}")))?;
+            std::io::copy(&mut f, &mut out)
+                .map_err(|e| RunError::Failed(format!("拼接分片失败：{e}")))?;
         }
-
-        let mut data = fetch_bytes(&client, &seg.url, &referer, 60)
-            .await
-            .map_err(RunError::Failed)?;
-        if let Some(key) = &seg.key {
-            let k = if let Some(v) = keys.get(&key.uri) {
-                v.clone()
-            } else {
-                let v = fetch_bytes(&client, &key.uri, &referer, 20)
-                    .await
-                    .map_err(RunError::Failed)?;
-                if v.len() != 16 {
-                    return Err(RunError::Failed("AES 密钥不是 16 字节".to_string()));
-                }
-                keys.insert(key.uri.clone(), v.clone());
-                v
-            };
-            let iv = key.iv.unwrap_or_else(|| parse_iv_default(seg.seq));
-            data = decrypt_segment(&k, iv, &data)?;
-        }
-        ts.write_all(&data)
+        out.flush()
             .map_err(|e| RunError::Failed(format!("写临时文件失败：{e}")))?;
-        got_bytes += data.len() as u64;
-        migrated += seg.duration;
-
-        if last.elapsed() >= Duration::from_millis(800) || i + 1 == n {
-            last = Instant::now();
-            let pct = ((i + 1) as f64 / n as f64) * 100.0;
-            let speed = if started.elapsed().as_secs_f64() > 0.2 {
-                (got_bytes as f64 / started.elapsed().as_secs_f64()) as u64
-            } else {
-                0
-            };
-            update_item(app, state, id, |it| {
-                it.progress = pct;
-                it.downloaded = got_bytes;
-                it.speed_bps = speed;
-                it.duration = total_dur.max(migrated);
-                it.status = "downloading".to_string();
-            });
-            write_ipc(
-                app,
-                "lv_dl_active",
-                &serde_json::json!({
-                    "active": true,
-                    "title": req.title,
-                    "progress": pct.round() as i64
-                })
-                .to_string(),
-            );
-        }
     }
-    let _ = ts.flush();
-    drop(ts);
+    let _ = fs::remove_dir_all(&dir);
 
     set_status(app, state, id, "processing");
     write_remux_job(app, id, &ts_path, &mp4_path)?;

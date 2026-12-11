@@ -25,7 +25,10 @@
     tab: initialTab,
     selMode: false,
     sel: {},
-    pending: null
+    pending: null,
+    notify: true,
+    libSig: '',
+    sheetTimer: null
   };
 
   function invoke(cmd, args) {
@@ -77,6 +80,23 @@
     if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
     if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
     return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+
+  function fmtSpeed(bps) {
+    var n = Number(bps) || 0;
+    if (n <= 0) return '';
+    if (n < 1024) return n + ' B/s';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB/s';
+    return (n / 1024 / 1024).toFixed(1) + ' MB/s';
+  }
+
+  function fmtEta(sec) {
+    var n = Math.round(Number(sec) || 0);
+    if (n <= 0) return '';
+    if (n < 60) return n + ' 秒';
+    var m = Math.floor(n / 60), s = n % 60;
+    if (m < 60) return m + ' 分' + (s ? s + ' 秒' : '');
+    return Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分';
   }
 
   function fmtDur(sec) {
@@ -139,15 +159,19 @@
   function refresh() {
     return Promise.all([
       invoke('download_list').catch(function () { return []; }),
-      invoke('download_settings').catch(function () { return { root: '' }; })
+      invoke('download_settings').catch(function () { return { root: '' }; }),
+      invoke('download_notify_state').catch(function () { return { enabled: true }; })
     ]).then(function (r) {
       state.items = r[0] || [];
       state.settings = r[1] || { root: '' };
+      state.notify = !r[2] || r[2].enabled !== false;
       state.ready = true;
       paintPlayer();
-      if (state.tab === 'downloads') renderLibrary(document.getElementById('historyList'));
       renderSettings();
       renderTasks();
+      renderActiveBox();
+      renderSheet();
+      if (state.tab === 'downloads') renderLibrary(document.getElementById('historyList'));
       return state.items;
     });
   }
@@ -155,8 +179,10 @@
   function upsert(it) {
     if (!it || !it.id) return;
     var found = false;
+    var prev = '';
     for (var i = 0; i < state.items.length; i++) {
       if (state.items[i].id === it.id) {
+        prev = state.items[i].status;
         state.items[i] = it;
         found = true;
         break;
@@ -164,8 +190,10 @@
     }
     if (!found) state.items.unshift(it);
     paintPlayer();
-    if (state.tab === 'downloads') renderLibrary(document.getElementById('historyList'));
     renderTasks();
+    renderActiveBox();
+    renderSheet();
+    if (state.tab === 'downloads' && prev !== it.status) renderLibrary(document.getElementById('historyList'));
   }
 
   function bindEvents() {
@@ -177,14 +205,20 @@
       }
     } catch (e) {}
     setInterval(function () {
-      if (!state.ready) return;
+      if (!state.ready || document.hidden) return;
       invoke('download_list').then(function (list) {
+        var sig = libSig(list);
         state.items = list || [];
         paintPlayer();
-        if (state.tab === 'downloads') renderLibrary(document.getElementById('historyList'));
         renderTasks();
+        renderActiveBox();
+        renderSheet();
+        if (state.tab === 'downloads' && sig !== state.libSig) {
+          state.libSig = sig;
+          renderLibrary(document.getElementById('historyList'));
+        }
       }).catch(function () {});
-    }, 5000);
+    }, 2500);
   }
 
   /* ---------------- 播放页 ---------------- */
@@ -226,6 +260,9 @@
       if (it && it.status === 'done') {
         b.innerHTML = '✓ 已下载';
         b.classList.add('lv-dl-done');
+      } else if (it && it.status === 'paused') {
+        b.innerHTML = '已暂停 ' + Math.round(it.progress || 0) + '%';
+        b.classList.add('lv-dl-busy');
       } else if (it && isActive(it)) {
         b.innerHTML = '下载中 ' + Math.round(it.progress || 0) + '%';
         b.classList.add('lv-dl-busy');
@@ -292,12 +329,73 @@
     if (it && it.status === 'done') { toast('这一集已经下载了，去「历史 → 已下载」看'); return; }
     if (it && isActive(it)) { openTasksSheet(); return; }
     if (it && it.status === 'failed') {
+      if (it.url) {
+        invoke('download_resume', { id: it.id }).then(function () {
+          toast('接着上次的进度继续下');
+          openTasksSheet();
+          return refresh();
+        }).catch(function (e) { toast('续传失败：' + e); });
+        return;
+      }
       invoke('download_delete', { id: it.id }).catch(function () {});
     }
-    resolveMedia(meta.url).then(function (u) {
-      meta.url = u;
-      return enqueue(meta);
-    }).catch(function (e) { toast('下载失败：' + (e && e.message ? e.message : e)); });
+    ensureNotify().then(function () {
+      resolveMedia(meta.url).then(function (u) {
+        meta.url = u;
+        return enqueue(meta);
+      }).catch(function (e) { toast('下载失败：' + (e && e.message ? e.message : e)); });
+    });
+  }
+
+  /** 第一次下载前解释通知权限；被拒过就只靠下载中心里的「去开启」。 */
+  function ensureNotify() {
+    return invoke('download_notify_state').then(function (st) {
+      return !st || st.enabled !== false;
+    }).catch(function () { return true; }).then(function (ok) {
+      state.notify = ok;
+      if (ok) return true;
+      try { if (localStorage.getItem('lvNotifyAsked') === '1') return true; } catch (e) {}
+      return notifyPrompt();
+    });
+  }
+
+  function notifyPrompt() {
+    return new Promise(function (resolve) {
+      var mask = document.getElementById('lvNotifyPrompt');
+      if (!mask) {
+        mask = document.createElement('div');
+        mask.id = 'lvNotifyPrompt';
+        mask.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.78);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:22px';
+        mask.innerHTML =
+          '<div style="background:#161616;border:1px solid #333;border-radius:14px;max-width:420px;width:100%;padding:20px;color:#ddd">' +
+          '<div style="font-size:17px;font-weight:600;color:#fff;margin-bottom:8px">开启下载通知</div>' +
+          '<div style="font-size:13px;line-height:1.7;color:#aaa">开启后通知栏会显示下载进度、速度和剩余时间，还能直接暂停或取消；锁屏、切到别的 App 也看得到。</div>' +
+          '<div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end">' +
+          '<button id="lvNotifyLater" style="background:transparent;border:1px solid #3a3a3a;color:#aaa;border-radius:8px;padding:8px 14px;font-size:13px">暂不开启</button>' +
+          '<button id="lvNotifyGo" style="background:#00a8d6;border:0;color:#fff;border-radius:8px;padding:8px 16px;font-size:13px">去开启</button></div></div>';
+        document.body.appendChild(mask);
+      }
+      mask.style.display = 'flex';
+      mask.querySelector('#lvNotifyGo').onclick = function () {
+        mask.style.display = 'none';
+        try { localStorage.setItem('lvNotifyAsked', '1'); } catch (e) {}
+        invoke('download_notify_request').catch(function () {});
+        setTimeout(function () {
+          invoke('download_notify_state').then(function (st) {
+            state.notify = !st || st.enabled !== false;
+            renderActiveBox();
+            renderTasks();
+          }).catch(function () {});
+        }, 1800);
+        resolve(true);
+      };
+      mask.querySelector('#lvNotifyLater').onclick = function () {
+        mask.style.display = 'none';
+        try { localStorage.setItem('lvNotifyAsked', '1'); } catch (e) {}
+        state.notify = false;
+        resolve(true);
+      };
+    });
   }
 
   function enqueueNow(meta) {
@@ -535,32 +633,36 @@
     var meta = currentMeta();
     ensureEnv().then(function (ok) {
       if (!ok) return askPermission(meta, function () { enqueueSelected(mask); });
-      var chain = Promise.resolve();
-      var n = 0;
-      picked.forEach(function (idx) {
-        chain = chain.then(function () {
-          if (findFor(meta.title, idx)) return null;
-          return resolveMedia(eps[idx]).then(function (u) {
-            return invoke('download_start', {
-              req: {
-                url: u,
-                title: meta.title,
-                episode_index: idx,
-                episode_label: '第' + (idx + 1) + '集',
-                total_episodes: eps.length,
-                source: meta.source,
-                cover: meta.cover
-              }
-            });
-          }).then(function () { n++; });
-        }).then(function () { return delay(120); });
-      });
-      return chain.then(function () {
-        toast('已加入 ' + n + ' 集到下载队列');
-        mask.style.display = 'none';
-        if (mask.parentNode) mask.parentNode.removeChild(mask);
-        refresh();
-      });
+      return ensureNotify().then(function () { return enqueueSelectedNow(mask, meta, eps, picked); });
+    });
+  }
+
+  function enqueueSelectedNow(mask, meta, eps, picked) {
+    var chain = Promise.resolve();
+    var n = 0;
+    picked.forEach(function (idx) {
+      chain = chain.then(function () {
+        if (findFor(meta.title, idx)) return null;
+        return resolveMedia(eps[idx]).then(function (u) {
+          return invoke('download_start', {
+            req: {
+              url: u,
+              title: meta.title,
+              episode_index: idx,
+              episode_label: '第' + (idx + 1) + '集',
+              total_episodes: eps.length,
+              source: meta.source,
+              cover: meta.cover
+            }
+          });
+        }).then(function () { n++; });
+      }).then(function () { return delay(120); });
+    });
+    return chain.then(function () {
+      toast('已加入 ' + n + ' 集到下载队列');
+      mask.style.display = 'none';
+      if (mask.parentNode) mask.parentNode.removeChild(mask);
+      refresh();
     });
   }
 
@@ -573,6 +675,10 @@
   }
 
   /* ---------------- 历史页：已下载 ---------------- */
+  function libSig(list) {
+    return (list || []).map(function (it) { return it.id + ':' + it.status + ':' + (it.bytes || 0); }).join('|');
+  }
+
   function groupItems() {
     var map = {};
     var out = [];
@@ -597,6 +703,94 @@
     return out;
   }
 
+  /* ---------------- 下载中（历史页顶部 / 播放页浮层共用） ---------------- */
+  function activeList() {
+    return state.items.filter(function (it) { return isActive(it) || it.status === 'failed'; });
+  }
+
+  function actBtn(act, label, id, plain) {
+    return '<button data-act="' + act + '" data-id="' + esc(id) + '" style="background:' +
+      (plain ? 'transparent' : '#2a2a30') + ';border:1px solid #3a3a40;color:' + (plain ? '#999' : '#ddd') +
+      ';border-radius:7px;font-size:12px;padding:5px 10px;margin-left:6px;flex-shrink:0">' + label + '</button>';
+  }
+
+  function taskRow(it) {
+    var pct = Math.round(it.progress || 0);
+    var paused = it.status === 'paused';
+    var failed = it.status === 'failed';
+    var processing = it.status === 'processing';
+    var status;
+    if (processing) {
+      status = '封装 MP4…';
+    } else if (paused) {
+      status = '已暂停 · ' + pct + '%';
+    } else if (failed) {
+      status = '失败：' + (it.error || '未知错误');
+    } else {
+      var sp = fmtSpeed(it.speed_bps), eta = fmtEta(it.eta_secs);
+      status = pct + '%' + (sp ? ' · ' + sp : '') + (eta ? ' · 剩 ' + eta : '');
+    }
+    var btns = '';
+    if (!processing) {
+      if (failed) {
+        btns = actBtn('resume', '重试', it.id) + actBtn('delete', '删除', it.id, true);
+      } else if (paused) {
+        btns = actBtn('resume', '继续', it.id) + actBtn('cancel', '取消', it.id, true);
+      } else {
+        btns = actBtn('pause', '暂停', it.id) + actBtn('cancel', '取消', it.id, true);
+      }
+    }
+    var barColor = failed ? '#ff5f6d' : paused ? '#5a5a63' : '#00a8d6';
+    return '<div style="padding:9px 0;border-bottom:1px solid #222">' +
+      '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
+      '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#ddd">' +
+      esc(it.title) + (itemLabel(it) ? ' · ' + esc(itemLabel(it)) : '') + '</span>' + btns + '</div>' +
+      '<div style="display:flex;gap:8px;align-items:center;margin-top:6px">' +
+      '<div style="flex:1;height:4px;background:#262626;border-radius:9px;overflow:hidden">' +
+      '<div style="width:' + pct + '%;height:100%;background:' + barColor + '"></div></div>' +
+      '<span style="font-size:11px;color:' + (failed ? '#ff8b8b' : '#777') + ';max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(status) + '</span></div></div>';
+  }
+
+  function notifyBanner() {
+    return '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(255,170,60,.08);border:1px solid rgba(255,170,60,.25);border-radius:9px;margin:4px 0 8px">' +
+      '<span style="flex:1;font-size:12px;color:#e8b86a;line-height:1.5">系统通知被关掉了，通知栏看不到下载进度</span>' +
+      '<button data-act="notify" style="flex-shrink:0;background:transparent;border:1px solid rgba(255,170,60,.4);color:#e8b86a;border-radius:7px;font-size:12px;padding:5px 10px">去开启</button></div>';
+  }
+
+  function bindTaskActs(host) {
+    if (!host) return;
+    host.querySelectorAll('button[data-act]').forEach(function (b) {
+      b.onclick = function () {
+        var act = b.getAttribute('data-act');
+        var id = b.getAttribute('data-id');
+        if (act === 'notify') {
+          invoke('download_notify_settings').catch(function () {});
+          toast('已打开通知设置，开启后回来');
+          return;
+        }
+        var cmd = act === 'pause' ? 'download_pause' : act === 'resume' ? 'download_resume' :
+          act === 'cancel' ? 'download_cancel' : 'download_delete';
+        invoke(cmd, { id: id }).then(function () {
+          toast(act === 'pause' ? '已暂停' : act === 'resume' ? '已继续' : act === 'cancel' ? '已取消' : '已删除');
+          return refresh();
+        }).catch(function (e) { toast('操作失败：' + e); });
+      };
+    });
+  }
+
+  function renderActiveBox() {
+    var box = document.getElementById('lvDlActiveBox');
+    if (!box) return;
+    var list = activeList();
+    if (!list.length) { box.innerHTML = ''; return; }
+    var html = '<div style="display:flex;align-items:center;gap:8px;padding:2px 0 4px">' +
+      '<span style="flex:1;font-size:12px;color:#666">下载中 ' + list.length + ' 项</span></div>';
+    if (!state.notify) html += notifyBanner();
+    html += list.map(taskRow).join('');
+    box.innerHTML = html;
+    bindTaskActs(box);
+  }
+
   function renderLibrary(el) {
     if (!el) return;
     var gs = groupItems();
@@ -607,13 +801,18 @@
     if (clear) clear.style.display = 'none';
     if (!gs.length) {
       if (bar) { bar.style.display = 'none'; bar.innerHTML = ''; }
-      el.innerHTML = '<div class="text-center text-gray-500 py-8">还没有下载的片子' +
-        '<div style="font-size:12px;color:#555;margin-top:6px">在播放页点「下载」，下完会出现在这里，断网也能看</div></div>';
+      if (activeList().length) {
+        el.innerHTML = '<div id="lvDlActiveBox"></div>';
+      } else {
+        el.innerHTML = '<div id="lvDlActiveBox"></div><div class="text-center text-gray-500 py-8">还没有下载的片子' +
+          '<div style="font-size:12px;color:#555;margin-top:6px">在播放页点「下载」，下完会出现在这里，断网也能看</div></div>';
+      }
+      renderActiveBox();
       return;
     }
     var total = 0;
     gs.forEach(function (g) { total += g.size; });
-    var parts = ['<div style="display:flex;align-items:center;gap:8px;padding:2px 0 10px"><span style="flex:1;font-size:12px;color:#666">共 ' + gs.length + ' 部 · ' + fmtSize(total) + '</span>' +
+    var parts = ['<div id="lvDlActiveBox"></div>', '<div style="display:flex;align-items:center;gap:8px;padding:2px 0 10px"><span style="flex:1;font-size:12px;color:#666">共 ' + gs.length + ' 部 · ' + fmtSize(total) + '</span>' +
       '<button onclick="LVDownload.enterSelect()" style="background:#242428;border:1px solid #3a3a40;color:#ddd;border-radius:8px;font-size:12px;padding:6px 12px">管理</button></div>'];
     gs.forEach(function (g) {
       var on = !!state.sel[g.key];
@@ -636,6 +835,7 @@
         '<span style="color:#555;font-size:18px">›</span></div>');
     });
     el.innerHTML = parts.join('');
+    renderActiveBox();
     if (bar) {
       if (state.selMode) renderSelBar(bar);
       else { bar.style.display = 'none'; bar.innerHTML = ''; }
@@ -798,41 +998,43 @@
       state.items.forEach(function (it) { if (it.status === 'done') { total += Number(it.bytes) || 0; n++; } });
       usage.textContent = '已下载 ' + n + ' 集 · 占用 ' + fmtSize(total);
     }
+    var qBox = document.getElementById('lvDlQuality');
+    if (qBox) {
+      if (!qBox.__ready) {
+        qBox.__ready = true;
+        qBox.innerHTML = '<button data-q="auto" type="button">自动</button><button data-q="best" type="button">最高</button>';
+      }
+      var cur = state.settings.quality === 'best' ? 'best' : 'auto';
+      qBox.querySelectorAll('[data-q]').forEach(function (b) {
+        var on = b.getAttribute('data-q') === cur;
+        b.style.cssText = 'background:' + (on ? 'rgba(0,204,255,.14)' : '#242428') + ';border:1px solid ' +
+          (on ? 'rgba(0,204,255,.5)' : '#3a3a40') + ';color:' + (on ? '#4fd6ff' : '#bbb') +
+          ';border-radius:8px;font-size:12px;padding:6px 12px';
+        b.onclick = function () {
+          var q = b.getAttribute('data-q');
+          invoke('download_set_quality', { quality: q }).then(function (st) {
+            if (st) state.settings = st;
+            renderSettings();
+            toast(q === 'best' ? '之后新下载用最高画质' : '之后新下载自动 ≈720p');
+          }).catch(function (e) { toast('设置失败：' + e); });
+        };
+      });
+    }
+    var hint = document.getElementById('lvDlQualityHint');
+    if (hint) hint.textContent = state.settings.quality === 'best' ? '最高码率，画质最好、流量最大' : '自动 ≈720p，更快更省流量';
     renderTasks();
   }
 
   function renderTasks() {
     var box = document.getElementById('lvDlTasks');
     if (!box) return;
-    var active = state.items.filter(function (it) { return isActive(it) || it.status === 'failed'; });
-    if (!active.length) {
+    var list = activeList();
+    if (!list.length) {
       box.innerHTML = '<div style="font-size:12px;color:#666;padding:8px 0">没有进行中的下载</div>';
       return;
     }
-    box.innerHTML = active.slice(0, 8).map(function (it) {
-      var pct = Math.round(it.progress || 0);
-      var status = it.status === 'processing' ? '封装 MP4…' : it.status === 'paused' ? '已暂停' :
-        it.status === 'failed' ? ('失败：' + (it.error || '')) : (pct + '%');
-      var actions = '';
-      if (it.status === 'downloading' || it.status === 'queued' || it.status === 'parsing') {
-        actions = '<button data-act="pause" data-id="' + it.id + '" style="background:#2a2a30;border:1px solid #3a3a40;color:#ddd;border-radius:7px;font-size:12px;padding:5px 10px">暂停</button>';
-      } else if (it.status === 'paused') {
-        actions = '<button data-act="resume" data-id="' + it.id + '" style="background:#2a2a30;border:1px solid #3a3a40;color:#ddd;border-radius:7px;font-size:12px;padding:5px 10px">继续</button>';
-      }
-      actions += '<button data-act="cancel" data-id="' + it.id + '" style="background:transparent;border:1px solid #3a3a40;color:#999;border-radius:7px;font-size:12px;padding:5px 10px;margin-left:6px">取消</button>';
-      return '<div style="padding:9px 0;border-bottom:1px solid #222">' +
-        '<div style="display:flex;gap:8px;align-items:center"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#ddd">' + esc(it.title) + (itemLabel(it) ? ' · ' + esc(itemLabel(it)) : '') + '</span>' + actions + '</div>' +
-        '<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><div style="flex:1;height:4px;background:#262626;border-radius:9px;overflow:hidden"><div style="width:' + pct + '%;height:100%;background:' + (it.status === 'failed' ? '#ff5f6d' : '#00a8d6') + '"></div></div>' +
-        '<span style="font-size:11px;color:#777;max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(status) + '</span></div></div>';
-    }).join('');
-    box.querySelectorAll('button[data-act]').forEach(function (b) {
-      b.onclick = function () {
-        var id = b.getAttribute('data-id');
-        var act = b.getAttribute('data-act');
-        var cmd = act === 'pause' ? 'download_pause' : act === 'resume' ? 'download_resume' : 'download_cancel';
-        invoke(cmd, { id: id }).then(function () { refresh(); toast(act === 'pause' ? '已暂停' : act === 'resume' ? '已继续' : '已取消'); }).catch(function (e) { toast('操作失败：' + e); });
-      };
-    });
+    box.innerHTML = (state.notify ? '' : notifyBanner()) + list.slice(0, 8).map(taskRow).join('');
+    bindTaskActs(box);
   }
 
   function openDirPicker() {
@@ -901,21 +1103,34 @@
         '<div style="display:flex;align-items:center;padding:4px 0 8px"><span style="flex:1;font-size:15px;font-weight:600">下载任务</span><button class="lv-dl-x" style="background:transparent;border:1px solid #3a3a3a;color:#aaa;border-radius:999px;padding:4px 12px;font-size:12px">关闭</button></div>' +
         '<div id="lvDlTasksSheetBody"></div></div>';
       document.body.appendChild(mask);
-      mask.querySelector('.lv-dl-x').onclick = function () { mask.style.display = 'none'; };
-      mask.addEventListener('click', function (e) { if (e.target === mask) mask.style.display = 'none'; });
+      mask.querySelector('.lv-dl-x').onclick = function () { closeTasksSheet(); };
+      mask.addEventListener('click', function (e) { if (e.target === mask) closeTasksSheet(); });
     }
     mask.style.display = 'flex';
+    renderSheet();
+    clearInterval(state.sheetTimer);
+    state.sheetTimer = setInterval(renderSheet, 1000);
+  }
+
+  function closeTasksSheet() {
+    var mask = document.getElementById('lvDlTasksSheet');
+    if (mask) mask.style.display = 'none';
+    clearInterval(state.sheetTimer);
+    state.sheetTimer = null;
+  }
+
+  function renderSheet() {
+    var mask = document.getElementById('lvDlTasksSheet');
+    if (!mask || mask.style.display === 'none') return;
     var body = mask.querySelector('#lvDlTasksSheetBody');
-    var active = state.items.filter(function (it) { return isActive(it); });
-    if (!active.length) {
+    if (!body) return;
+    var list = activeList();
+    if (!list.length) {
       body.innerHTML = '<div style="color:#777;font-size:13px;padding:16px 2px">没有进行中的下载</div>';
       return;
     }
-    body.innerHTML = active.map(function (it) {
-      return '<div style="padding:10px 0;border-bottom:1px solid #222">' +
-        '<div style="display:flex;justify-content:space-between;font-size:13px"><span>' + esc(it.title) + (itemLabel(it) ? ' · ' + esc(itemLabel(it)) : '') + '</span><span style="color:#777">' + Math.round(it.progress || 0) + '%</span></div>' +
-        '<div style="height:4px;background:#262626;border-radius:9px;overflow:hidden;margin-top:7px"><div style="width:' + Math.round(it.progress || 0) + '%;height:100%;background:#00a8d6"></div></div></div>';
-    }).join('');
+    body.innerHTML = (state.notify ? '' : notifyBanner()) + list.map(taskRow).join('');
+    bindTaskActs(body);
   }
 
   /* ---------------- 启动 ---------------- */

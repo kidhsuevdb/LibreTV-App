@@ -56,6 +56,12 @@ if (!TV) {
       '    <service\n            android:name=".DownloadService"\n            android:exported="false"\n            android:foregroundServiceType="dataSync" />\n    </application>'
     );
   }
+  if (!m.includes('android:name=".DlActionReceiver"')) {
+    m = m.replace(
+      '    </application>',
+      '        <receiver\n            android:name=".DlActionReceiver"\n            android:exported="false" />\n    </application>'
+    );
+  }
   fs.writeFileSync(MANIFEST, m);
   console.log('✓ 手机清单已加：全盘存储、通知、前台下载服务');
 }
