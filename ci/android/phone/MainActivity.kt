@@ -17,11 +17,14 @@ import java.io.File
  * LibreTV 定制版：页面通过 Rust 的 set_ui_mode 写标记文件，这里轮询读取并切换方向 / 系统栏。
  *
  * 方向规则（唯一状态机）：
- *  - normal     = 竖屏锁定（PORTRAIT）+ 系统栏可见
- *  - fullscreen = 横屏（SENSOR_LANDSCAPE）+ 沉浸式
+ *  - normal              = 竖屏锁定（PORTRAIT）+ 系统栏可见
+ *  - fullscreen          = 横屏（SENSOR_LANDSCAPE）+ 沉浸式
+ *  - fullscreen_portrait = 竖屏（SENSOR_PORTRAIT）+ 沉浸式
  *
+ * 竖屏片（高 > 宽）由播放页判定后写 fullscreen_portrait：只隐藏系统栏、不转屏，
+ * 画面靠 CSS 铺满竖屏，避免 9:16 被横屏压成一条窄缝。
  * 冷启动一律回到 normal，不再从文件恢复上一次的全屏状态；
- * 只有播放页真正进入全屏时才写 fullscreen，离开播放页时由首页重新声明 normal。
+ * 只有播放页真正进入全屏时才写 fullscreen / fullscreen_portrait，离开播放页时由首页重新声明 normal。
  * 所有窗口操作都延后到 decorView attach 之后（onCreate 阶段直接调 insetsController 会 NPE）。
  */
 class MainActivity : TauriActivity() {
@@ -71,7 +74,7 @@ class MainActivity : TauriActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // 拿回焦点只补系统栏，不改方向（方向只由文件决定）
-        if (hasFocus && started && lastMode == "fullscreen") {
+        if (hasFocus && started && isFullscreenMode(lastMode)) {
             try {
                 hideSystemBars(window)
             } catch (_: Throwable) {
@@ -142,14 +145,19 @@ class MainActivity : TauriActivity() {
 
     private fun checkMode() {
         val mode = readMode()
-        val want = if (mode == "fullscreen") {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        val want = orientationFor(mode)
         if (mode == lastMode && requestedOrientation == want) return
         lastMode = mode
         safeApply(mode)
+    }
+
+    private fun isFullscreenMode(mode: String): Boolean = mode.startsWith("fullscreen")
+
+    /** 全屏的两个方向都算全屏；竖屏全屏只是不转屏，沉浸式完全一样。 */
+    private fun orientationFor(mode: String): Int = when (mode) {
+        "fullscreen_portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        "fullscreen_landscape", "fullscreen" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
     private fun safeApply(mode: String) {
@@ -164,8 +172,8 @@ class MainActivity : TauriActivity() {
     private fun applyMode(mode: String) {
         val w: Window = window
         if (!w.decorView.isAttachedToWindow) return
-        if (mode == "fullscreen") {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (isFullscreenMode(mode)) {
+            requestedOrientation = orientationFor(mode)
             hideSystemBars(w)
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT

@@ -150,6 +150,12 @@
     '.lv-tb-sub{color:rgba(255,255,255,.66);font-size:11px;margin-top:2px}',
     '.lv-tb-actions{display:flex;gap:8px;flex-shrink:0}',
     '.lv-tb-btn{border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.38);color:#fff;border-radius:999px;padding:7px 14px;font-size:13px;line-height:1}',
+    '.lv-tb-ic{flex-shrink:0;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.4);color:#fff;display:flex;align-items:center;justify-content:center;padding:0}',
+    '.lv-tb-ic svg{width:18px;height:18px}',
+    /* 竖屏全屏：窄屏把顶栏收一收，标题别被挤没 */
+    '.dplayer.lv-fs-portrait .lv-topbar{padding-top:calc(10px + env(safe-area-inset-top))}',
+    '.dplayer.lv-fs-portrait .lv-tb-btn{padding:6px 10px;font-size:12px}',
+    '.dplayer.lv-fs-portrait .lv-tb-name{font-size:13px}',
     /* 上一集 / 下一集 */
     '.dplayer .lv-prev.lv-disabled,.dplayer .lv-next.lv-disabled{opacity:.28;pointer-events:none}'
   ].join('\n');
@@ -309,6 +315,113 @@
     try { inv('set_ui_mode', { mode: mode }).catch(function () {}); } catch (e) {}
   }
 
+  /* ---------------- 全屏方向：竖屏片竖着全屏 ----------------
+   * 判据是解码后的画面宽高（高 > 宽 = 竖屏），跟内容类别无关。
+   * 顺序：手动「转一下」> 全局设置 > 实测 > 上次实测缓存 > 默认横屏。
+   * 竖屏全屏不转屏，只隐藏系统栏，画面靠 CSS object-fit 铺满。
+   */
+  var FS_DIR_KEY = 'lv-fs-dir';            // auto | portrait | landscape
+  var FS_OVR_PREFIX = 'lv-fs-ovr:';        // 手动「转一下」，按剧名
+  var FS_CACHE_PREFIX = 'lv-fs-cache:';    // 实测缓存，按剧名
+  var fsDirApplied = '';
+  var fsUserFlipped = false;
+  var fsProbeTimers = [];
+
+  function lsRead(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lsWrite(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+  /** 剧名归一化：去掉「第N集 / HD / 全集」这类尾巴，换源换入口还能认成同一部。 */
+  function fsTitleKey(t) {
+    var s = String(t == null ? '' : t).replace(/\s+/g, '');
+    s = s.replace(/第\s*\d+\s*[集话期回]/g, '');
+    s = s.replace(/[（(\[【]\s*(全集|完结|HD|高清|蓝光|4K|1080P|720P|枪版|抢先版)\s*[）)\]】]/gi, '');
+    s = s.replace(/(全集|完结|高清|HD|4K|1080P|720P)$/gi, '');
+    return s.toLowerCase() || 'unknown';
+  }
+  function fsKey() { return fsTitleKey(TITLE || curTitle()); }
+
+  function fsSetting() {
+    var v = lsRead(FS_DIR_KEY);
+    return (v === 'portrait' || v === 'landscape') ? v : 'auto';
+  }
+  function fsOverride() {
+    var v = lsRead(FS_OVR_PREFIX + fsKey());
+    return (v === 'portrait' || v === 'landscape') ? v : '';
+  }
+  function fsCache() {
+    var v = lsRead(FS_CACHE_PREFIX + fsKey());
+    return (v === 'portrait' || v === 'landscape') ? v : '';
+  }
+
+  /** 解码后的帧尺寸才是事实；接近正方形（差 2% 内）按竖屏处理，不折腾转屏。 */
+  function fsMeasured(dp) {
+    var v = dp && dp.video;
+    if (!v) return '';
+    var w = v.videoWidth | 0, h = v.videoHeight | 0;
+    if (!w || !h) return '';
+    if (Math.abs(w - h) <= Math.max(w, h) * 0.02) return 'portrait';
+    return h > w ? 'portrait' : 'landscape';
+  }
+
+  function fsDecide(dp) {
+    var o = fsOverride();
+    if (o) return { dir: o, from: 'override' };
+    var s = fsSetting();
+    if (s !== 'auto') return { dir: s, from: 'setting' };
+    var m = fsMeasured(dp);
+    if (m) { lsWrite(FS_CACHE_PREFIX + fsKey(), m); return { dir: m, from: 'measure' }; }
+    var c = fsCache();
+    if (c) return { dir: c, from: 'cache' };
+    return { dir: 'landscape', from: 'default' };
+  }
+
+  function fsApply(dp, dir) {
+    if (!dp || !dp.container) return;
+    fsDirApplied = dir;
+    try { dp.container.classList.toggle('lv-fs-portrait', dir === 'portrait'); } catch (e) {}
+    setNativeMode(dir === 'portrait' ? 'fullscreen_portrait' : 'fullscreen');
+    var btn = dp.container.querySelector('.lv-tb-flip');
+    if (btn) {
+      var label = dir === 'portrait' ? '切到横屏' : '切到竖屏';
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('data-balloon', label);
+    }
+  }
+
+  function fsClearProbe() {
+    for (var i = 0; i < fsProbeTimers.length; i++) clearTimeout(fsProbeTimers[i]);
+    fsProbeTimers = [];
+  }
+
+  /** 元数据慢：先按已有信息进，最多等 3 秒，实测出来不同才纠正一次。 */
+  function fsArmProbe(dp) {
+    fsClearProbe();
+    var n = 0;
+    var tick = function () {
+      if (!fsOn || fsUserFlipped) return;
+      var m = fsMeasured(dp);
+      if (m) {
+        lsWrite(FS_CACHE_PREFIX + fsKey(), m);
+        if (m !== fsDirApplied && fsSetting() === 'auto' && !fsOverride()) fsApply(dp, m);
+        return;
+      }
+      if (++n >= 12) return;
+      fsProbeTimers.push(setTimeout(tick, 250));
+    };
+    fsProbeTimers.push(setTimeout(tick, 250));
+  }
+
+  /** 顶栏「转一下」：即时切方向，并按剧名记住。 */
+  function fsFlip(dp) {
+    var next = fsDirApplied === 'portrait' ? 'landscape' : 'portrait';
+    fsUserFlipped = true;
+    fsClearProbe();
+    fsApply(dp, next);
+    lsWrite(FS_OVR_PREFIX + fsKey(), next);
+    try { dp.notice('已切到' + (next === 'portrait' ? '竖屏' : '横屏') + '全屏，记住这部剧', 1800); } catch (e) {}
+    setTimeout(function () { showControls(dp); }, 120);
+  }
+
   /* ---------------- 自动隐藏控制栏 ---------------- */
   var ctrlTimer = null;
   function scheduleHide(dp) {
@@ -340,12 +453,20 @@
     bar.innerHTML = '<button class="lv-tb-back" type="button" aria-label="退出全屏">‹</button>' +
       '<div class="lv-tb-title"><div class="lv-tb-name"></div><div class="lv-tb-sub"></div></div>' +
       '<div class="lv-tb-actions">' +
+      '<button class="lv-tb-ic lv-tb-flip" type="button" aria-label="切换横竖屏" data-balloon="切换横竖屏" data-balloon-pos="down">' +
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"/><path d="M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>' +
+      '</button>' +
       '<button class="lv-tb-btn" type="button" data-act="episodes">选集</button>' +
       '<button class="lv-tb-btn" type="button" data-act="sources">换源</button>' +
       '</div>';
     bar.querySelector('.lv-tb-back').addEventListener('click', function (e) {
       e.preventDefault(); e.stopPropagation();
       try { dp.fullScreen.toggle('web'); } catch (_) {}
+    });
+    bar.querySelector('.lv-tb-flip').addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation();
+      fsFlip(dp);
     });
     bar.querySelector('[data-act="episodes"]').addEventListener('click', function (e) {
       e.preventDefault(); e.stopPropagation();
@@ -406,13 +527,20 @@
 
     dp.on('webfullscreen', function () {
       fsOn = true;
-      setNativeMode('fullscreen');
+      fsUserFlipped = false;
+      fsClearProbe();
+      var decision = fsDecide(dp);
+      fsApply(dp, decision.dir);
+      if (decision.from === 'default') fsArmProbe(dp);
       // 锁定状态进全屏会没有解锁入口，直接解除
       try { if (typeof controlsLocked !== 'undefined' && controlsLocked && typeof toggleControlsLock === 'function') toggleControlsLock(); } catch (e) {}
       setTimeout(function () { showControls(dp); }, 200);
     });
     dp.on('webfullscreen_cancel', function () {
       fsOn = false;
+      fsClearProbe();
+      fsDirApplied = '';
+      try { dp.container.classList.remove('lv-fs-portrait'); } catch (e) {}
       setNativeMode('normal');
       setTimeout(function () { showControls(dp); }, 150);
     });
@@ -422,7 +550,13 @@
       clearTimeout(ctrlTimer);
       try { dp.controller.show(); } catch (e) {}
     });
-    dp.on('loadedmetadata', function () { refreshNav(dp); updateTopBar(dp); });
+    dp.on('loadedmetadata', function () {
+      refreshNav(dp);
+      updateTopBar(dp);
+      var m = fsMeasured(dp);
+      if (m) lsWrite(FS_CACHE_PREFIX + fsKey(), m);
+      if (fsOn && m && !fsUserFlipped && m !== fsDirApplied && fsSetting() === 'auto' && !fsOverride()) fsApply(dp, m);
+    });
 
     // 两个全屏图标统一走 web 全屏；#player 容器换集时复用，监听只挂一次
     if (!dp.container.__lvFsClick) {

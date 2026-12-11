@@ -314,6 +314,20 @@
                     <p class="text-xs text-gray-600 mt-1">首页「继续看」和历史页都读这条记录，这里显示最近一次保存结果。</p>
                 </div>
 
+                <!-- 播放设置：全屏方向（播放页读 localStorage['lv-fs-dir']） -->
+                <div class="p-3 bg-[#151515] rounded-lg shadow-inner" id="fsDirBlock">
+                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">播放设置</label>
+                    <div class="mb-3">
+                        <label class="text-sm font-medium text-gray-400">全屏方向</label>
+                        <p class="text-xs text-gray-500 mt-1">竖屏片自动竖着全屏；播放页顶栏的 ⟲ 可以按剧名单独改</p>
+                    </div>
+                    <div class="flex gap-2" id="fsDirChoices">
+                        <button type="button" data-fsdir="auto" class="fsdir-btn px-3 py-1.5 rounded-lg text-sm border border-[#333] bg-[#1a1a1a] text-gray-300">自动</button>
+                        <button type="button" data-fsdir="landscape" class="fsdir-btn px-3 py-1.5 rounded-lg text-sm border border-[#333] bg-[#1a1a1a] text-gray-300">始终横屏</button>
+                        <button type="button" data-fsdir="portrait" class="fsdir-btn px-3 py-1.5 rounded-lg text-sm border border-[#333] bg-[#1a1a1a] text-gray-300">始终竖屏</button>
+                    </div>
+                </div>
+
                 <!-- 一般功能区域 -->
                 <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
                     <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">一般功能</label>
@@ -658,6 +672,46 @@
                 });
             }
         });
+    </script>
+
+    <script>
+        // 全屏方向设置：播放页读 localStorage['lv-fs-dir']（auto / landscape / portrait）
+        (function () {
+            var KEY = 'lv-fs-dir';
+            var ACTIVE = 'border-color:#ec4899;background:rgba(236,72,153,.16);color:#f9a8d4';
+            function current() {
+                try {
+                    var v = localStorage.getItem(KEY);
+                    return (v === 'portrait' || v === 'landscape') ? v : 'auto';
+                } catch (e) { return 'auto'; }
+            }
+            function paint() {
+                var box = document.getElementById('fsDirChoices');
+                if (!box) return;
+                var cur = current();
+                var btns = box.querySelectorAll('.fsdir-btn');
+                for (var i = 0; i < btns.length; i++) {
+                    btns[i].setAttribute('style', btns[i].getAttribute('data-fsdir') === cur ? ACTIVE : '');
+                }
+            }
+            function init() {
+                var box = document.getElementById('fsDirChoices');
+                if (!box) return;
+                box.addEventListener('click', function (e) {
+                    var t = e.target;
+                    while (t && t !== box) {
+                        if (t.getAttribute && t.getAttribute('data-fsdir')) break;
+                        t = t.parentNode;
+                    }
+                    if (!t || t === box || !t.getAttribute) return;
+                    try { localStorage.setItem(KEY, t.getAttribute('data-fsdir')); } catch (err) {}
+                    paint();
+                });
+                paint();
+            }
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+            else init();
+        })();
     </script>
 </body>
 </html>

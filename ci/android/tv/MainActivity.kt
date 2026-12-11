@@ -415,7 +415,7 @@ class MainActivity : TauriActivity() {
 
     private fun checkMode() {
         val mode = readMode()
-        val want = if (mode == "fullscreen") {
+        val want = if (isFullscreenMode(mode)) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -424,6 +424,9 @@ class MainActivity : TauriActivity() {
         lastMode = mode
         safeApply(mode)
     }
+
+    /** 电视永远是 16:9 横屏：播放页发来的 fullscreen_portrait 也按横屏处理。 */
+    private fun isFullscreenMode(mode: String): Boolean = mode.startsWith("fullscreen")
 
     private fun safeApply(mode: String) {
         try {
@@ -437,7 +440,7 @@ class MainActivity : TauriActivity() {
     private fun applyMode(mode: String) {
         val w: Window = window
         if (!w.decorView.isAttachedToWindow) return
-        if (mode == "fullscreen") {
+        if (isFullscreenMode(mode)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             hideSystemBars(w)
         } else {
