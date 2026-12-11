@@ -46,8 +46,9 @@ object Remuxer {
 
     private fun remux(tsPath: String, outPath: String, id: String, home: File): Double {
         val out = File(outPath)
-        out.parentFile?.mkdirs()
-        val tmp = File(out.parentFile, out.name + ".part")
+        val parent = out.parentFile ?: throw IllegalStateException("输出目录不存在")
+        parent.mkdirs()
+        val tmp = File(parent, out.name + ".part")
         if (tmp.exists()) tmp.delete()
 
         val extractor = MediaExtractor()
@@ -118,7 +119,7 @@ object Remuxer {
                     0,
                     size,
                     pts,
-                    if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0)
+                    if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0)
                         MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                 )
                 m.writeSampleData(dst, buf, info)

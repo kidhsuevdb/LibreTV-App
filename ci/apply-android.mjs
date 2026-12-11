@@ -36,7 +36,8 @@ if (!TV) {
     ['android.permission.READ_EXTERNAL_STORAGE', ' android:maxSdkVersion="32"'],
     ['android.permission.POST_NOTIFICATIONS', ''],
     ['android.permission.FOREGROUND_SERVICE', ''],
-    ['android.permission.FOREGROUND_SERVICE_DATA_SYNC', '']
+    ['android.permission.FOREGROUND_SERVICE_DATA_SYNC', ''],
+    ['android.permission.WAKE_LOCK', '']
   ];
   for (const [name, extra] of perms) {
     if (!m.includes(`android:name="${name}"`)) {

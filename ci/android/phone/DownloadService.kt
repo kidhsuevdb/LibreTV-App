@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import org.json.JSONObject
 import java.io.File
 
@@ -18,6 +19,7 @@ import java.io.File
 class DownloadService : Service() {
     private var running = false
     private var worker: Thread? = null
+    private var wake: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -28,6 +30,15 @@ class DownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(1001, buildNotification("准备下载…", 0, true))
+        if (wake == null) {
+            try {
+                val pm = getSystemService(POWER_SERVICE) as PowerManager
+                wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LibreTV:download")
+                wake?.setReferenceCounted(false)
+                wake?.acquire(6 * 60 * 60 * 1000L)
+            } catch (_: Throwable) {
+            }
+        }
         if (!running) {
             running = true
             worker = Thread {
@@ -64,6 +75,11 @@ class DownloadService : Service() {
         running = false
         worker?.interrupt()
         worker = null
+        try {
+            wake?.release()
+        } catch (_: Throwable) {
+        }
+        wake = null
         try {
             stopForeground(true)
         } catch (_: Throwable) {
