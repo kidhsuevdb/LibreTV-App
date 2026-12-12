@@ -145,8 +145,10 @@ pub async fn update_download(app: AppHandle, url: String, name: String) -> Resul
 
 async fn download_to(app: &AppHandle, url: &str, dest: &PathBuf) -> Result<u64, String> {
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .connect_timeout(Duration::from_secs(15))
+        /* 4.0.3 这里写的是 30 秒总超时：40MB 的包在 1MB/s 的镜像上必然超时。
+           4.0.4 改成「长总超时 + 分块停滞检测」：慢但一直有进度就继续下。 */
+        .timeout(Duration::from_secs(1800))
+        .connect_timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| format!("client: {}", e))?;
     let mut resp = client
@@ -165,7 +167,14 @@ async fn download_to(app: &AppHandle, url: &str, dest: &PathBuf) -> Result<u64, 
     let mut got: u64 = 0;
     let mut last = Instant::now();
 
-    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("read: {}", e))? {
+    loop {
+        let next = tokio::time::timeout(Duration::from_secs(90), resp.chunk()).await;
+        let chunk = match next {
+            Ok(Ok(Some(c))) => c,
+            Ok(Ok(None)) => break,
+            Ok(Err(e)) => return Err(format!("read: {}", e)),
+            Err(_) => return Err("下载停滞超过 90 秒".to_string()),
+        };
         if CANCEL.load(Ordering::SeqCst) {
             let _ = fs::remove_file(&tmp);
             return Err("已取消".to_string());

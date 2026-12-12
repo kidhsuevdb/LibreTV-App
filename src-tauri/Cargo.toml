@@ -39,3 +39,8 @@ tokio = { version = "1.35", features = ["macros", "rt-multi-thread", "time", "sy
 # 关掉调试信息后 .so 约 34MB、APK 约 40MB；WebView 调试不受影响。
 [profile.dev]
 debug = 0
+# 安装包要小：4.0.3 的应用内更新下载器是 30 秒总超时，不 strip 的 .so 有 35.8MB、
+# APK 42MB，在只能跑 1MB/s 的镜像上永远下不完。strip 掉符号表后 .so 约 18MB，
+# APK 约 24MB，30 秒窗口才放得下。opt-level=s 再压一部分代码体积。
+strip = "symbols"
+opt-level = "s"
