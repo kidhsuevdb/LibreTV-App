@@ -122,7 +122,49 @@ function normalizeItem(it, k) {
   };
 }
 
+function typeToK(typeName, className) {
+  const t = String(typeName || '') + ' ' + String(className || '');
+  if (/短剧/.test(t)) return 'short';
+  if (/漫剧/.test(t)) return 'manju';
+  if (/综艺/.test(t)) return 'variety';
+  if (/动漫|动画/.test(t)) return 'tv';
+  if (/电影|片/.test(t)) return 'movie';
+  if (/电视剧|连续剧|剧/.test(t)) return 'tv';
+  return '';
+}
+
+// maccms 站多半带采集接口；有接口就别去啃分类页 HTML。
+async function crawlApi(site) {
+  const items = [], seen = {};
+  for (let pg = 1; pg <= 60 && items.length < CAP; pg++) {
+    const url = site.base + '/api.php/provide/vod/?ac=videolist&pg=' + pg;
+    const txt = await fetchText(url);
+    log(site.name, 'api', pg, txt ? ('len ' + txt.length) : 'FAIL');
+    if (!txt) break;
+    let j = null;
+    try { j = JSON.parse(txt.replace(/^\uFEFF/, '')); } catch (e) { log('api 非 JSON', txt.slice(0, 80)); break; }
+    const list = (j && j.list) || [];
+    if (!list.length) break;
+    for (const v of list) {
+      const t = String(v.vod_name || '').trim();
+      if (!t) continue;
+      const y = String(v.vod_year || '');
+      const key = (t + '|' + y).toLowerCase().replace(/\s+/g, '');
+      if (seen[key]) continue;
+      seen[key] = 1;
+      const k = typeToK(v.type_name, v.vod_class) || 'tv';
+      items.push({ t, y, c: String(v.vod_pic || ''), k, id: String(v.vod_id || ''), u: String(v.vod_time || '').slice(0, 10) });
+      if (items.length >= CAP) break;
+    }
+  }
+  return items;
+}
+
 async function crawlSite(site) {
+  const viaApi = await crawlApi(site);
+  log(site.name, '接口合计', viaApi.length);
+  if (viaApi.length >= 20) return viaApi;
+
   const home = await fetchText(site.base + '/');
   if (!home) { log(site.name, '首页打不开，跳过'); return []; }
   const cats = extractCats(home, site.base);
