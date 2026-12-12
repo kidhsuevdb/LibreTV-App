@@ -163,6 +163,27 @@
     }
     return 0;
   }
+  function copyText(t) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(t);
+        toast('下载地址已复制', 'success');
+        return;
+      }
+    } catch (e) {}
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = t;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast('下载地址已复制', 'success');
+    } catch (e) { toast('复制失败，地址：' + t, 'info'); }
+  }
+
   function checkUpdate() {
     var btn = $('lvSetCheck');
     var row = $('lvSetUpdRow');
@@ -193,11 +214,17 @@
         var cur = version();
         if (vcmp(latest, cur) > 0) {
           out.innerHTML = '发现新版本 <b style="color:#f472b6">' + esc(latest) + '</b>（当前 ' + esc(cur) + '）';
+          var rel = 'https://github.com/kidhsuevdb/LibreTV-App/releases/latest';
           var a = document.createElement('a');
           a.className = 'lv-set-link';
-          a.href = 'https://github.com/kidhsuevdb/LibreTV-App/releases/latest';
+          a.href = rel;
           a.target = '_blank';
-          a.textContent = '打开发布页下载';
+          a.rel = 'noopener';
+          a.textContent = '打开发布页下载（地址会自动复制）';
+          a.onclick = function () {
+            /* WebView 对 target=_blank 支持不一致：顺手把地址复制一份，点了没反应也能拿到 */
+            copyText(rel);
+          };
           out.appendChild(document.createElement('br'));
           out.appendChild(a);
         } else {
