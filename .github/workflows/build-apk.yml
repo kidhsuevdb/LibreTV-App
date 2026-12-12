@@ -207,7 +207,7 @@ jobs:
             if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
             const out={
               version:v,
-              notes:v+"：检查更新改为多镜像自动切换（ghfast / jsDelivr / GitHub）+ 4 路分片并行下载，慢通道 20 秒无数据就换下一个；下载完校验 sha256 再拉起安装器。"
+              notes:v+"：检查更新改为多镜像自动切换（ghfast / jsDelivr / GitHub）+ 4 路分片并行下载，慢通道 20 秒无数据就换下一个；下载完校验 sha256 再拉起安装器。",
               releasedAt:new Date().toISOString(),
               assets:map
             };
