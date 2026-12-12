@@ -198,7 +198,7 @@
     'https://raw.githubusercontent.com/kidhsuevdb/LibreTV-App/main/update.json',
     'https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@main/update.json'
   ];
-  var updState = { asset: null, info: null, path: '', triedMirror: false };
+  var updState = { asset: null, info: null, path: '', urls: [], idx: 0 };
   var updTimer = null;
 
   function inv() {
@@ -308,13 +308,27 @@
     if (cp) cp.onclick = function () { copyText(a.url); };
   }
 
-  function startDownload(j, a, mirror) {
+  /* 清单里的下载地址：url（ghfast）→ mirror（jsDelivr）→ mirrors[...]（GitHub 直连等） */
+  function assetUrls(a) {
+    var out = [];
+    var push = function (u) { if (u && out.indexOf(u) < 0) out.push(u); };
+    if (a) {
+      push(a.url);
+      push(a.mirror);
+      if (a.mirrors && a.mirrors.length) {
+        for (var i = 0; i < a.mirrors.length; i++) push(a.mirrors[i]);
+      }
+    }
+    return out;
+  }
+
+  function startDownload(j, a) {
     var v = inv();
     if (!v) return;
-    updState.triedMirror = !!mirror;
     updState.path = '';
-    var url = (mirror && a.mirror) ? a.mirror : a.url;
-    tip('准备下载' + (mirror ? '（镜像）' : '') + '…');
+    var url = updState.urls[updState.idx] || a.url;
+    var tag = updState.idx ? ('（镜像 ' + updState.idx + '/' + (updState.urls.length - 1) + '）') : '';
+    tip('准备下载' + tag + '…');
     fill(0);
     bar(true);
     var begin = function () {
@@ -340,7 +354,9 @@
       copyText(a.url);
       return;
     }
-    startDownload(j, a, false);
+    updState.urls = assetUrls(a);
+    updState.idx = 0;
+    startDownload(j, a);
     if (updTimer) clearInterval(updTimer);
     updTimer = setInterval(function () { pollUpdate(j, a); }, 500);
   }
@@ -368,8 +384,10 @@
         return;
       }
       if (d.phase === 'error') {
-        if (!updState.triedMirror && a.mirror) {
-          startDownload(j, a, true);
+        if (updState.idx + 1 < updState.urls.length) {
+          updState.idx++;
+          fill(0);
+          startDownload(j, a);
           return;
         }
         tip('下载失败：' + (d.msg || '网络异常'));

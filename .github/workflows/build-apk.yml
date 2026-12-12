@@ -154,6 +154,31 @@ jobs:
           path: out
           merge-multiple: true
 
+      - name: Mirror APKs to dl branch (jsDelivr)
+        continue-on-error: true
+        run: |
+          V=$(node -p "require('./package.json').version")
+          DL_OK=0
+          OVER=$(find out -name '*.apk' -size +20M | wc -l)
+          if [ "$OVER" -ne 0 ]; then
+            echo "⚠ 有 APK 超过 jsDelivr 20MB 单文件上限，跳过镜像"
+          else
+            TMP=$(mktemp -d)
+            cp out/*.apk "$TMP"/
+            (
+              cd "$TMP"
+              git init -q
+              git add *.apk
+              git -c user.name="github-actions[bot]" \
+                  -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                  commit -q -m "dl v$V"
+              git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:dl
+            )
+            DL_OK=1
+            echo "✓ 已把双包推到 dl 分支（jsDelivr 源）"
+          fi
+          echo "DL_OK=$DL_OK" >> "$GITHUB_ENV"
+
       - name: Make update.json
         run: |
           V=$(node -p "require('./package.json').version")
@@ -167,10 +192,14 @@ jobs:
               const b=fs.readFileSync(path.join("out",f));
               const sha=crypto.createHash("sha256").update(b).digest("hex");
               const kind=f.indexOf("-tv.apk")>=0?"tv":"phone";
+              const canonical="https://github.com/kidhsuevdb/LibreTV-App/releases/download/v"+v+"/"+f;
+              const gh="https://ghfast.top/"+canonical;
+              const dl=process.env.DL_OK==="1" ? "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/"+f : "";
               map[kind]={
                 name:f,
-                url:"https://github.com/kidhsuevdb/LibreTV-App/releases/download/v"+v+"/"+f,
-                mirror:"https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v"+v+"/"+f,
+                url:gh,
+                mirror:dl||canonical,
+                mirrors:dl?[dl,canonical]:[canonical],
                 sha256:sha,
                 size:b.length
               };
@@ -178,7 +207,7 @@ jobs:
             if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
             const out={
               version:v,
-              notes:v+"：播放器右下角倍速按钮收进齿轮「倍速」（0.5–3.0，跨集保留，电视上键同样可开）；右半屏竖滑改调系统媒体音量（STREAM_MUSIC），气泡显示系统真实音量；初始音量不再被内部 0.7 压制；设置里「检查更新」支持应用内直接升级（发现→立即更新→下载→校验→安装）。",
+              notes:v+"：检查更新改为多镜像自动切换（ghfast / jsDelivr / GitHub）+ 4 路分片并行下载，慢通道 20 秒无数据就换下一个；下载完校验 sha256 再拉起安装器。"
               releasedAt:new Date().toISOString(),
               assets:map
             };
@@ -197,10 +226,10 @@ jobs:
           body: |
             版本 ${{ env.VER }} · 手机 + 电视双包（同一份源码）· 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            - 倍速只保留齿轮「倍速」一个入口（0.5–3.0，跨集保留）；右下角 1.0x 已移除
-            - 右半屏竖滑改调系统媒体音量（STREAM_MUSIC），和音量键、其他播放器一致
-            - 播放器初始音量不再被内部 0.7 压制
-            - 设置 →「检查更新」：发现新版本 → 立即更新 → 下载 → 校验 sha256 → 系统安装器
+            - **检查更新**：清单第一顺位是 ghfast，其后 jsDelivr、GitHub 直连；任一镜像失败自动换下一个
+            - **下载**：4 路 Range 分片并行，20 秒无数据视为停滞并切换；服务器不支持分片时自动退回单流
+            - 下载完成校验 sha256，再拉起系统安装器
+            - 播放器：倍速只留齿轮入口；右竖滑调系统媒体音量（4.0.4 起）
 
       - name: Sync update.json to main
         continue-on-error: true
