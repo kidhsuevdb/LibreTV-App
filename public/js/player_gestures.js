@@ -197,8 +197,13 @@
   /* ---------------- 手势 UI ---------------- */
   function ensureUi(d) {
     if (!d || !d.container) return;
-    if (uiHost === d.container) return;
+    /* 换集/换源会 dp.destroy() 后重建 DPlayer，容器还是同一个 #player，
+       但它的 innerHTML 被整体替换——旧的气泡/面板/预览条已经从 DOM 上掉了，
+       必须整组重建，不能只看 uiHost 是否相同 */
+    var alive = !!(bubble && d.container.contains(bubble));
+    if (uiHost === d.container && alive) return;
     uiHost = d.container;
+    bubble = null; dim = null; rippleBox = null; preview = null; panel = null;
 
     bubble = document.createElement('div');
     bubble.className = 'lv-gest-bubble';
