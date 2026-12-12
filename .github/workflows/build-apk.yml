@@ -178,7 +178,7 @@ jobs:
             if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
             const out={
               version:v,
-              notes:v+"：主栏目统一「片库」；播放器控制栏倍速面板（0.5–3.0，跨集保留）；横滑快进/快退 ±90 秒（气泡跟手、松手即跳）；左亮度/右音量竖滑；双击左右 ±10 秒；应用内下载并安装更新。",
+              notes:v+"：播放器右下角倍速按钮收进齿轮「倍速」（0.5–3.0，跨集保留，电视上键同样可开）；右半屏竖滑改调系统媒体音量（STREAM_MUSIC），气泡显示系统真实音量；初始音量不再被内部 0.7 压制；设置里「检查更新」支持应用内直接升级（发现→立即更新→下载→校验→安装）。",
               releasedAt:new Date().toISOString(),
               assets:map
             };
@@ -197,7 +197,23 @@ jobs:
           body: |
             版本 ${{ env.VER }} · 手机 + 电视双包（同一份源码）· 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            - 主栏目统一「新片 / 片库 / 搜索 / 历史 / 设置」
-            - 控制栏倍速面板（0.5–3.0），跨集保留
-            - 横滑快进 ±90 秒，气泡跟手、松手即跳；左亮度右音量；双击 ±10 秒
-            - 应用内更新：下载 → 校验 sha256 → 系统安装器（update.json 由本次构建生成）
+            - 倍速只保留齿轮「倍速」一个入口（0.5–3.0，跨集保留）；右下角 1.0x 已移除
+            - 右半屏竖滑改调系统媒体音量（STREAM_MUSIC），和音量键、其他播放器一致
+            - 播放器初始音量不再被内部 0.7 压制
+            - 设置 →「检查更新」：发现新版本 → 立即更新 → 下载 → 校验 sha256 → 系统安装器
+
+      - name: Sync update.json to main
+        continue-on-error: true
+        run: |
+          cp out/update.json update.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- update.json; then
+            echo "update.json 无变化，跳过"
+            exit 0
+          fi
+          git add update.json
+          git commit -m "chore(${{ env.VER }}): sync update.json（检查更新只读这一个文件）"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          echo "✓ 已把 ${{ env.VER }} 的清单推回 main"

@@ -1,3 +1,4 @@
+mod audio;
 mod download;
 mod hls;
 mod localserver;
@@ -638,7 +639,9 @@ pub fn run() {
         update::update_download,
         update::update_install,
         update::update_cancel,
-        update::update_clear
+        update::update_clear,
+        audio::audio_volume_get,
+        audio::audio_volume_set
     ])
     .setup(|app| {
       let handle = app.handle().clone();

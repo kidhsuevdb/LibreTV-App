@@ -1,10 +1,10 @@
 /* ============================================================
- * 播放页手势层 + 倍速（4.0.3）
+ * 播放页手势层 + 倍速（4.0.4）
  *
  * 职责边界（只做这四件事，不碰换源/连播/下载/全屏逻辑）：
- *   1. 控制栏「1.0x」按钮 → 速度面板（0.5–3.0），跨集保留
+ *   1. 齿轮「倍速」→ 速度面板（0.5–3.0），跨集保留；控制栏不再放第二个入口
  *   2. 横滑快进/快退：全屏宽 = ±90 秒，气泡跟手、进度条同步预览、松手即跳
- *   3. 竖滑：左半屏亮度（画面遮罩，不要系统权限）、右半屏音量
+ *   3. 竖滑：左半屏亮度（画面遮罩，不要系统权限）、右半屏系统媒体音量（原生）
  *   4. 双击左右 1/3 屏 ±10 秒，带涟漪与累计提示；单击呼出/收起控制栏
  *
  * 手势判定：12px 内锁轴（横/竖），屏幕两端各留 24px 给系统返回手势；
@@ -47,6 +47,49 @@
     try { console.log.apply(console, ['[gest]'].concat([].slice.call(arguments))); } catch (e) {}
   }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  /* ---------------- 系统媒体音量（原生桥） ---------------- */
+  var sysVol = null;      /* 0–1：最近一次读到的系统媒体音量 */
+  var lastVolAt = 0;      /* 上一次原生写入的时间戳，拖动时节流 */
+  var VOL_MIN_MS = 70;
+  var volNativeDead = false;  /* 原生桥调不通：本次手势退回 video.volume，下次起手重试 */
+
+  function nativeInvoke() {
+    try { if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) return window.__TAURI_INTERNALS__.invoke; } catch (e) {}
+    try { if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) return window.__TAURI__.core.invoke; } catch (e) {}
+    return null;
+  }
+  /* 网页版没有原生桥，返回 null，手势退回 video.volume */
+  function readSysVol() {
+    var inv = nativeInvoke();
+    if (!inv) return null;
+    try {
+      return inv('audio_volume_get').then(function (v) {
+        if (typeof v === 'number' && v >= 0) { sysVol = clamp(v / 100, 0, 1); return sysVol; }
+        volNativeDead = true;
+        return null;
+      }).catch(function () { volNativeDead = true; return null; });
+    } catch (e) { volNativeDead = true; return null; }
+  }
+  function writeSysVol(p) {
+    var inv = nativeInvoke();
+    if (!inv) { volNativeDead = true; return null; }
+    try {
+      return inv('audio_volume_set', { percent: Math.round(clamp(p, 0, 1) * 100) }).then(function (v) {
+        if (typeof v === 'number' && v >= 0) { sysVol = clamp(v / 100, 0, 1); return sysVol; }
+        volNativeDead = true;
+        return null;
+      }).catch(function () { volNativeDead = true; return null; });
+    } catch (e) { volNativeDead = true; return null; }
+  }
+  /* 拖动中每 70ms 最多写一次；最终值由 endGesture 补写 */
+  function pushVolume(p) {
+    var now = Date.now();
+    if (now - lastVolAt < VOL_MIN_MS) return false;
+    lastVolAt = now;
+    writeSysVol(p);
+    return true;
+  }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function fmt(sec) {
     sec = Math.max(0, Math.floor(Number(sec) || 0));
@@ -89,12 +132,10 @@
   }
   function updateRateBtn(r) {
     var d = boundDp;
-    if (!d || !d.container) return;
-    var b = d.container.querySelector('.lv-speed-btn');
-    if (b) {
-      b.textContent = rateLabel(r);
-      b.setAttribute('data-balloon', '播放速度 ' + rateLabel(r));
-    }
+    var box = d && d.template && d.template.settingBox;
+    var row = box ? box.querySelector('.dplayer-setting-speed') : null;
+    var val = row ? row.querySelector('.dplayer-toggle') : null;
+    if (val) val.textContent = rateLabel(r);
     if (panel) {
       var items = panel.querySelectorAll('.lv-sp-item');
       for (var i = 0; i < items.length; i++) {
@@ -174,24 +215,29 @@
     return true;
   }
 
-  function addSpeedButton(d) {
-    if (!d || !d.container) return;
-    var right = d.container.querySelector('.dplayer-icons-right');
-    if (!right || right.querySelector('.lv-speed-btn')) return;
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'dplayer-icon lv-speed-btn';
-    b.setAttribute('role', 'button');
-    b.setAttribute('tabindex', '0');
-    b.setAttribute('data-balloon-pos', 'up');
-    b.textContent = rateLabel(readRate());
-    b.addEventListener('click', function (ev) {
-      ev.preventDefault(); ev.stopPropagation();
-      if (panelOpen()) closePanel(); else openPanel();
-    });
-    var anchor = right.querySelector('.dplayer-full-in-icon') || right.querySelector('.dplayer-full-icon');
-    if (anchor && anchor.parentNode === right) right.insertBefore(b, anchor);
-    else right.appendChild(b);
+  /* 齿轮面板里的「倍速」是唯一入口：点它不看 DPlayer 自带的 6 档列表，
+     直接打开我们的 7 档面板（0.5–3.0，跨集保留）。 */
+  function hookGear(d) {
+    var box = (d.template && d.template.settingBox) || (d.container && d.container.querySelector('.dplayer-setting-box'));
+    if (!box) return;
+    var item = box.querySelector('.dplayer-setting-speed');
+    if (!item) return;
+    if (!box.__lvSpeedHooked) {
+      box.__lvSpeedHooked = true;
+      box.addEventListener('click', function (e) {
+        var t = e.target;
+        if (!t || !t.closest || !t.closest('.dplayer-setting-speed')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try { e.stopImmediatePropagation(); } catch (err) {}
+        try { if (d.setting && d.setting.hide) d.setting.hide(); } catch (err) {}
+        openPanel();
+      }, true);
+    }
+    var label = item.querySelector('.dplayer-label');
+    if (label) label.textContent = '倍速';
+    var val = item.querySelector('.dplayer-toggle');
+    if (val) val.textContent = rateLabel(readRate());
   }
 
   /* ---------------- 手势 UI ---------------- */
@@ -317,9 +363,18 @@
     g = {
       x0: x, y0: y, t0: Date.now(), axis: '',
       startTime: currentOf(), dur: durationOf(), rectW: rect.width, rectH: rect.height,
-      vol0: (d.video.volume === undefined ? 1 : d.video.volume),
+      vol0: (sysVol === null ? 1 : sysVol), vol: undefined, native: !!nativeInvoke(),
       bright0: brightLevel, target: undefined, delta: 0, mode: ''
     };
+    volNativeDead = false;   /* 每次起手重试原生桥，失败就在这次手势里退回 video.volume */
+    /* 右半屏起手：读一次系统音量，避免按过音量键后基准还是旧值 */
+    if (x > rect.width / 2) {
+      var gg = g;
+      var pending = readSysVol();
+      if (pending && pending.then) pending.then(function () {
+        if (g === gg && g && !g.axis && sysVol !== null) g.vol0 = sysVol;
+      });
+    }
   }
 
   function onMove(e) {
@@ -360,8 +415,11 @@
         showBubble('<b>亮度 ' + Math.round(brightLevel * 100) + '%</b>', x, rect.height * 0.42);
       } else {
         g.mode = 'volume';
-        try { d.video.volume = clamp(g.vol0 + ratio, 0, 1); } catch (e) {}
-        showBubble('<b>音量 ' + Math.round((d.video.volume || 0) * 100) + '%</b>', x, rect.height * 0.42);
+        g.vol = clamp(g.vol0 + ratio, 0, 1);
+        /* 原生壳调系统媒体音量（STREAM_MUSIC）；网页版才退回播放器自身音量 */
+        if (g.native && !volNativeDead) pushVolume(g.vol);
+        else { try { d.video.volume = g.vol; } catch (e) {} }
+        showBubble('<b>音量 ' + Math.round(g.vol * 100) + '%</b>', x, rect.height * 0.42);
       }
     }
   }
@@ -374,6 +432,8 @@
         try { showToast((g.delta >= 0 ? '快进到 ' : '快退到 ') + fmt(g.target), 'info'); } catch (e) {}
       }
     }
+    /* 拖动节流会吞掉最后一格，松手补写一次，落点和气泡一致 */
+    if (g && g.mode === 'volume' && g.native && !volNativeDead && g.vol !== undefined) writeSysVol(g.vol);
     if (preview) preview.style.display = 'none';
     hideBubble();
     g = null;
@@ -413,8 +473,9 @@
     if (!d || !d.container || !d.video || boundDp === d) return;
     boundDp = d;
     ensureUi(d);
-    addSpeedButton(d);
+    hookGear(d);
     applyRate(readRate(), true);
+    readSysVol();
     try {
       d.video.addEventListener('loadedmetadata', function () { applyRate(readRate(), true); });
       d.video.addEventListener('ratechange', function () { updateRateBtn(d.video.playbackRate); });
@@ -446,7 +507,7 @@
       /* 点空白关面板 */
       c.addEventListener('click', function (e) {
         if (!panelOpen()) return;
-        if (e.target && e.target.closest && e.target.closest('.lv-speed-panel, .lv-speed-btn')) return;
+        if (e.target && e.target.closest && e.target.closest('.lv-speed-panel')) return;
         closePanel();
       }, false);
     }
@@ -463,7 +524,7 @@
     var st = document.createElement('style');
     st.id = 'lvGestCss';
     st.textContent = [
-      '.lv-speed-btn{font-size:12px!important;font-weight:600;letter-spacing:.02em;min-width:42px;text-align:center;line-height:38px!important;padding:0 4px!important;color:#eee}',
+      '.dplayer-setting-speed-panel{display:none!important}',
       '.lv-speed-panel{position:absolute;right:14px;bottom:58px;z-index:120;background:rgba(16,18,22,.96);border:1px solid rgba(255,255,255,.16);border-radius:12px;padding:8px;min-width:118px;box-shadow:0 10px 30px rgba(0,0,0,.55)}',
       '.lv-sp-head{font-size:11px;color:#8b96a8;padding:2px 8px 6px;letter-spacing:.05em}',
       '.lv-sp-item{display:block;width:100%;margin:2px 0;padding:9px 12px;border-radius:8px;border:1px solid transparent;background:transparent;color:#dbe3f0;font-size:14px;text-align:left;cursor:pointer}',

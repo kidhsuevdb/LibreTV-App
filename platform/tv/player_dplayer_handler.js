@@ -72,7 +72,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
     lang: 'zh-cn',
     hotkey: true,
     mutex: true,
-    volume: 0.7,
+    volume: 1,
     screenshot: true,
     preventClickToggle: false,
     airplay: true,

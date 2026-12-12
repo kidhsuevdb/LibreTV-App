@@ -115,7 +115,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
     dp = new DPlayer({
         container: document.getElementById('player'),
         autoplay: true, theme: '#00ccff', preload: 'auto', loop: false, lang: 'zh-cn', 
-        hotkey: true, mutex: true, volume: 0.7, screenshot: true, 
+        hotkey: true, mutex: true, volume: 1, screenshot: true, 
         preventClickToggle: false, airplay: true, chromecast: true,
         contextmenu: [
             { text: '关于 LibreTV', link: 'https://github.com/LibreSpark/LibreTV' },
