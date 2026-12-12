@@ -87,12 +87,17 @@ fn audio_percent<'e, 'o>(
 fn volume_rx(
     webview: &Webview,
     set_to: Option<i32>,
-) -> tokio::sync::oneshot::Receiver<Result<i32, String>> {
+) -> Result<tokio::sync::oneshot::Receiver<Result<i32, String>>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<i32, String>>();
-    webview.jni_handle().exec(move |env, activity, _wv| {
-        let _ = tx.send(audio_percent(env, activity, set_to));
-    });
-    rx
+    /* jni_handle() 在 PlatformWebview 上，Webview 本身没有这个方法 */
+    webview
+        .with_webview(move |platform| {
+            platform.jni_handle().exec(move |env, activity, _wv| {
+                let _ = tx.send(audio_percent(env, activity, set_to));
+            });
+        })
+        .map_err(|e| format!("with_webview: {e}"))?;
+    Ok(rx)
 }
 
 /// 等 WebView 线程回话；命令是 async 的，这里不占主线程。
@@ -112,7 +117,7 @@ async fn wait_volume(
 pub async fn audio_volume_get(webview: Webview) -> Result<i32, String> {
     #[cfg(target_os = "android")]
     {
-        let rx = volume_rx(&webview, None);
+        let rx = volume_rx(&webview, None)?;
         drop(webview);          /* 不把 Webview 带进 await，避免多余的 Send/Sync 约束 */
         wait_volume(rx).await
     }
@@ -128,7 +133,7 @@ pub async fn audio_volume_get(webview: Webview) -> Result<i32, String> {
 pub async fn audio_volume_set(webview: Webview, percent: i32) -> Result<i32, String> {
     #[cfg(target_os = "android")]
     {
-        let rx = volume_rx(&webview, Some(percent));
+        let rx = volume_rx(&webview, Some(percent))?;
         drop(webview);
         wait_volume(rx).await
     }
