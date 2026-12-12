@@ -1,21 +1,29 @@
 {
-  "version": "4.0.4",
-  "notes": "4.0.4：播放器右下角倍速按钮收进齿轮「倍速」（0.5–3.0，跨集保留，电视上键同样可开）；右半屏竖滑改调系统媒体音量（STREAM_MUSIC），气泡显示系统真实音量；初始音量不再被内部 0.7 压制；设置里「检查更新」支持应用内直接升级（发现→立即更新→下载→校验→安装）。",
-  "releasedAt": "2026-12-12T12:16:19.888Z",
+  "version": "4.0.5",
+  "notes": "4.0.5：检查更新改为多镜像自动切换（ghfast / jsDelivr / GitHub）+ 4 路分片并行下载，慢通道 20 秒无数据就换下一个；下载完校验 sha256 再拉起安装器。",
+  "releasedAt": "2026-12-12T13:57:18.322Z",
   "assets": {
     "phone": {
-      "name": "LibreTV-4.0.4-phone.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-phone.apk",
-      "mirror": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-phone.apk",
-      "sha256": "1f49160c0db51059335353f51c9ab97987b6f51c460ff607add212545711cd94",
-      "size": 16182079
+      "name": "LibreTV-4.0.5-phone.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.5/LibreTV-4.0.5-phone.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.5-phone.apk",
+      "mirrors": [
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.5-phone.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.5/LibreTV-4.0.5-phone.apk"
+      ],
+      "sha256": "3586612aba20427cfffbdca9d657e9d97bb98f410f971921877985790cf88d45",
+      "size": 16233287
     },
     "tv": {
-      "name": "LibreTV-4.0.4-tv.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-tv.apk",
-      "mirror": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-tv.apk",
-      "sha256": "3a39aef237f5b45014101df7746bec6cef2fc0ef9c3d936c09d08352dd024561",
-      "size": 13040058
+      "name": "LibreTV-4.0.5-tv.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.5/LibreTV-4.0.5-tv.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.5-tv.apk",
+      "mirrors": [
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.5-tv.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.5/LibreTV-4.0.5-tv.apk"
+      ],
+      "sha256": "a7825d00ca0e28f9ddb1d6c9a9b9c3b679fb7f9424e81a72dce04858f251f0e5",
+      "size": 13094598
     }
   }
 }
