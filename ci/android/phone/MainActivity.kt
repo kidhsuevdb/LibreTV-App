@@ -64,6 +64,13 @@ class MainActivity : TauriActivity() {
         writeHome()
         super.onCreate(savedInstanceState)
         writeNotifyState()
+        // 3.9.3：冷启动先「认领」上次会话残留的请求值。
+        // 这三个标记只在「值变了」时才该触发；而 last* 是内存变量，每次启动都是空串，
+        // 文件里上次留下的时间戳就会被当成新请求重放一次 —— 通知设置页每次启动自动
+        // 弹出的根因就在这里（值是 3.7.0 那次「去开启」写进去的，一直没被清）。
+        lastPermReq = readFlag("lv_perm_req")
+        lastNotifyReq = readFlag("lv_notify_req")
+        lastNotifySettings = readFlag("lv_notify_settings")
         // 冷启动：清掉上次残留的全屏标记，先按竖屏走
         writeMode("normal")
         lastMode = "normal"
@@ -128,6 +135,7 @@ class MainActivity : TauriActivity() {
             if (v.isNotEmpty() && v != "0" && v != lastPermReq) {
                 lastPermReq = v
                 askStoragePermission()
+                clearFlag("lv_perm_req")
             }
         }
 
@@ -140,6 +148,7 @@ class MainActivity : TauriActivity() {
             if (v.isNotEmpty() && v != "0" && v != lastNotifyReq) {
                 lastNotifyReq = v
                 askNotifyPermission()
+                clearFlag("lv_notify_req")
             }
         }
         val nset = File(filesDir, "lv_notify_settings")
@@ -148,6 +157,7 @@ class MainActivity : TauriActivity() {
             if (v.isNotEmpty() && v != "0" && v != lastNotifySettings) {
                 lastNotifySettings = v
                 openNotifySettings()
+                clearFlag("lv_notify_settings")
             }
         }
 
@@ -194,6 +204,22 @@ class MainActivity : TauriActivity() {
                 } catch (_: Throwable) {
                 }
             }
+        }
+    }
+
+    /** 读一个标记文件的当前值；不存在就当空串。 */
+    private fun readFlag(name: String): String = try {
+        val f = File(filesDir, name)
+        if (f.exists()) f.readText().trim() else ""
+    } catch (_: Throwable) {
+        ""
+    }
+
+    /** 处理完把标记归零，下次启动不会再当成新请求。 */
+    private fun clearFlag(name: String) {
+        try {
+            File(filesDir, name).writeText("0")
+        } catch (_: Throwable) {
         }
     }
 
