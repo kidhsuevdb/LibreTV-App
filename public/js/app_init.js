@@ -61,7 +61,6 @@ function initializeApp() {
         localStorage.setItem('yellowFilterEnabled', 'true');
         localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
         localStorage.setItem('doubanEnabled', 'true');
-        localStorage.setItem('doubanApiMode', 'false');
         localStorage.setItem('hasInitializedDefaults', 'true');
     }
 
@@ -78,24 +77,6 @@ function initializeApp() {
         adFilterToggle.checked = localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) !== 'false'; // 默认为true
     }
 
-    // 设置豆瓣API模式开关初始状态
-    const doubanApiModeToggle = document.getElementById('doubanApiModeToggle');
-    if (doubanApiModeToggle) {
-        const useNewAndOldApi = localStorage.getItem('doubanApiMode') !== 'false'; // Default true
-        doubanApiModeToggle.checked = useNewAndOldApi;
-        const toggleBg = doubanApiModeToggle.nextElementSibling;
-        const toggleDot = toggleBg ? toggleBg.nextElementSibling : null;
-        if (toggleBg && toggleDot) {
-            if (useNewAndOldApi) {
-                toggleBg.classList.add('bg-pink-600');
-                toggleDot.classList.add('translate-x-6');
-            } else {
-                toggleBg.classList.remove('bg-pink-600');
-                toggleDot.classList.remove('translate-x-6');
-            }
-        }
-    }
-    
     // 设置事件监听器
     // setupEventListeners(); // Moved to app_event_listeners.js
     if (typeof setupEventListeners === 'function') setupEventListeners(); else console.error("setupEventListeners not found");

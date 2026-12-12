@@ -42,36 +42,6 @@ function setupEventListeners() {
         });
     }
 
-    // 豆瓣API模式开关事件绑定
-    const doubanApiModeToggle = document.getElementById('doubanApiModeToggle');
-    if (doubanApiModeToggle) {
-        doubanApiModeToggle.addEventListener('change', function(e) {
-            const isChecked = e.target.checked;
-            localStorage.setItem('doubanApiMode', isChecked); // Stores "true" or "false" as strings
-
-            const toggleBg = e.target.nextElementSibling;
-            const toggleDot = toggleBg ? toggleBg.nextElementSibling : null;
-            if (toggleBg && toggleDot) {
-                if (isChecked) {
-                    toggleBg.classList.add('bg-pink-600');
-                    toggleDot.classList.add('translate-x-6');
-                } else {
-                    toggleBg.classList.remove('bg-pink-600');
-                    toggleDot.classList.remove('translate-x-6');
-                }
-            }
-            sessionStorage.removeItem('homePageState'); 
-
-            for (let i = 0; i < sessionStorage.length; i++) {
-                const key = sessionStorage.key(i);
-                if (key && key.startsWith('douban_api_cache_')) {
-                    sessionStorage.removeItem(key);
-                    i--; 
-                }
-            }
-            if (typeof showToast === 'function') showToast('豆瓣API模式已更新。相关内容将在下次访问时刷新以应用更改。', 'info'); else console.log('Douban API mode updated.');
-        });
-    }
 }
 
 // 重置搜索区域 (Now primarily means navigating to home tab)

@@ -30,7 +30,7 @@ input[type="submit"] {
 /* 4) 底部导航是 fixed 定位（72px 高），正文底部多留一点，最后一行卡片不被压住 */
 main.flex-grow { padding-bottom: 88px !important; }
 
-/* 5) 全屏方向是手机专属设置：电视永远 16:9 横屏，不给用户一个点了没用的开关 */
-#fsDirBlock {
+/* 5) 播放/下载是手机专属设置：电视永远 16:9 横屏、也没有下载模块 */
+#lvPlayHead, #fsDirBlock, #lvDlHead, #lvDlSettings {
   display: none !important;
 }

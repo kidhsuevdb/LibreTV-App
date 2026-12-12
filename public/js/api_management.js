@@ -67,7 +67,7 @@
     var st = document.createElement('style');
     st.id = 'lvSrcCss';
     st.textContent = [
-      '.lv-src-card{background:#151515;border:1px solid #242424;border-radius:12px;padding:12px 12px 10px;margin-bottom:14px}',
+      '.lv-src-card{background:#151515;border:1px solid #242424;border-radius:12px;padding:12px 12px 10px}',
       '.lv-src-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}',
       '.lv-src-title{font-size:14px;color:#e5e7eb;font-weight:600;line-height:1.3}',
       '.lv-src-title small{display:block;font-weight:400;font-size:11px;color:#7b869c;margin-top:3px}',

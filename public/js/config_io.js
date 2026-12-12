@@ -28,10 +28,11 @@ async function importConfig() {
             const dataHash = await sha256(JSON.stringify(config.data));
             if (dataHash !== config.hash) throw '配置文件哈希值不匹配'; // Corrected error throwing
             
+            if (!(await confirmImport(config.data))) return;
             for (let item in config.data) {
                 localStorage.setItem(item, config.data[item]);
             }
-            if (typeof showToast === 'function') showToast('配置文件导入成功，3 秒后自动刷新本页面。', 'success'); else console.log("Config imported successfully.");
+            if (typeof showToast === 'function') showToast('备份已导入，3 秒后自动刷新本页面。', 'success'); else console.log("Config imported successfully.");
             setTimeout(() => {
                 window.location.reload();
             }, 3000);
@@ -49,11 +50,14 @@ async function exportConfig() {
     const settingsToExport = [
         'selectedAPIs',
         'customAPIs',
+        'lvWebSitesV1',        // 网页源
+        'lvSrcKnownV1',        // 源：曾经通过/启用的记录
+        'lvSrcOverridesV1',    // 源：本地改过的地址
         'yellowFilterEnabled',
-        // 'adFilteringEnabled', // This key was in the original list but might be PLAYER_CONFIG.adFilteringStorage
-        PLAYER_CONFIG.adFilteringStorage, // Using the constant from original app.js
+        PLAYER_CONFIG.adFilteringStorage,
+        'autoplayEnabled',
+        'lv-fs-dir',
         'doubanEnabled',
-        'doubanApiMode', // Added from initializeApp defaults
         'hasInitializedDefaults'
     ];
     settingsToExport.forEach(key => {
@@ -98,4 +102,31 @@ function saveStringAsFile(content, fileName) {
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
+}
+
+// 4.0.2：导入前列出会覆盖的内容（整包覆盖），确认后才写
+function confirmImport(data) {
+    return new Promise(function (resolve) {
+        var keys = Object.keys(data || {});
+        var hasHist = keys.indexOf('viewingHistory') >= 0;
+        var hasSrc = keys.indexOf('customAPIs') >= 0 || keys.indexOf('selectedAPIs') >= 0;
+        var hasWeb = keys.indexOf('lvWebSitesV1') >= 0;
+        var lines = [];
+        if (hasSrc) lines.push('· 采集源与勾选状态');
+        if (hasWeb) lines.push('· 网页源清单');
+        if (hasHist) lines.push('· 观看记录与播放进度');
+        lines.push('· 开关与播放设置');
+        var ui = window.LVSrcUI;
+        if (!ui) {
+            resolve(window.confirm('会覆盖当前设置、源和观看记录，确定导入？'));
+            return;
+        }
+        ui.sheet('导入备份', '<div class="lv-src-confirm">这个包会整包覆盖下面这些内容（共 ' + keys.length + ' 项）：<br>'
+            + lines.join('<br>') + '<br><br>现有的不在包里的项不会保留。</div>'
+            + '<div class="lv-src-btnrow"><button class="lv-src-btn" type="button" data-no>取消</button>'
+            + '<button class="lv-src-btn pri" type="button" data-yes>覆盖导入</button></div>', function (m) {
+            m.querySelector('[data-no]').addEventListener('click', function () { ui.closeSheet(); resolve(false); });
+            m.querySelector('[data-yes]').addEventListener('click', function () { ui.closeSheet(); resolve(true); });
+        });
+    });
 }

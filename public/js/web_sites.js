@@ -19,13 +19,10 @@
   if (window.LVWebSites) return;
 
   var KEY = 'lvWebSitesV1';
-  var MIG = 'lvWebSitesSeedV';
-  var REMOVED = 'lvWebSitesRemovedV1';
   var STATUS_KEY = 'lvWebSiteStatusV1';
   var CAT_KEY = 'lvWebCatalogLocalV2';
-  var SEED_VER = 3;
-  /* 4.0.1：明确下线的站，升级时从已有列表里清掉（用户再手动加不受限） */
-  var DROPPED = ['https://www.77dpw.vip', 'https://4k01.pianku.online'];
+  /* 4.0.2：网页源全部平权，没有「推荐站 / 自定义」之分：
+     首次安装给一份初始清单，之后只认用户自己的增删，永不再合并、不设黑名单。 */
   var UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
 
   /* 稀饭动漫的自建后端（Supabase 兼容）。key 是站方公开在 JS 里的
@@ -104,39 +101,6 @@
     for (var i = 0; i < SEED.length; i++) out.push(SEED[i]);
     return out;
   }
-  function removedList() {
-    try { var a = JSON.parse(localStorage.getItem(REMOVED) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
-  }
-  function dayKey(u) { return normUrl(u); }
-
-  function dropRemoved(arr) {
-    var out = [];
-    arr.forEach(function (s) {
-      if (!s || !s.url) return;
-      if (DROPPED.indexOf(normUrl(s.url)) >= 0) return;
-      out.push(s);
-    });
-    return out;
-  }
-
-  function mergeSeed(cur) {
-    var removed = removedList();
-    var have = {};
-    cur.forEach(function (s) { if (s && s.url) have[dayKey(s.url)] = 1; });
-    var added = 0;
-    SEED.forEach(function (s) {
-      if (have[dayKey(s.url)]) return;
-      if (removed.indexOf(dayKey(s.url)) >= 0) return;
-      cur.push({
-        name: s.name, url: s.url, kind: s.kind, detail: s.detail,
-        cap: s.cap, on: !!s.on, added: true
-      });
-      added++;
-    });
-    if (added) log('补充推荐站点', added);
-    return cur;
-  }
-
   function list() {
     var raw = null;
     try { raw = localStorage.getItem(KEY); } catch (e) {}
@@ -146,21 +110,7 @@
     }
     if (!Array.isArray(arr)) {
       arr = defaults();
-      try {
-        localStorage.setItem(KEY, JSON.stringify(arr));
-        localStorage.setItem(MIG, String(SEED_VER));
-      } catch (e) {}
-      return arr;
-    }
-    var ver = 0;
-    try { ver = parseInt(localStorage.getItem(MIG) || '0', 10) || 0; } catch (e) {}
-    if (ver < SEED_VER) {
-      arr = dropRemoved(arr);
-      arr = mergeSeed(arr);
-      try {
-        localStorage.setItem(KEY, JSON.stringify(arr));
-        localStorage.setItem(MIG, String(SEED_VER));
-      } catch (e) {}
+      save(arr);
     }
     return arr;
   }
@@ -181,7 +131,7 @@
     var arr = list();
     var u = normUrl(url);
     for (var i = 0; i < arr.length; i++) if (normUrl(arr[i].url) === u) return false;
-    var site = { name: (name || u.replace(/^https?:\/\//, '')).slice(0, 16), url: u, kind: 'browse', detail: '', cap: 'browse', on: true, added: true };
+    var site = { name: (name || u.replace(/^https?:\/\//, '')).slice(0, 16), url: u, kind: 'browse', detail: '', cap: 'browse', on: true };
     arr.push(site);
     save(arr);
     detect(site); /* 异步摸一下它是不是苹果CMS，是就升级成可搜 */
@@ -206,11 +156,6 @@
   function remove(url) {
     var u = normUrl(url);
     save(list().filter(function (s) { return normUrl(s.url) !== u; }));
-    try {
-      var r = removedList();
-      if (r.indexOf(u) < 0) r.push(u);
-      localStorage.setItem(REMOVED, JSON.stringify(r));
-    } catch (e) {}
   }
   function toggle(url, on) {
     var u = normUrl(url);
@@ -220,15 +165,6 @@
     }));
     try { localStorage.removeItem(CAT_KEY); } catch (e) {}
   }
-  function restore() {
-    try { localStorage.setItem(REMOVED, '[]'); } catch (e) {}
-    var arr = list();
-    arr = mergeSeed(arr);
-    save(arr);
-    try { localStorage.setItem(MIG, String(SEED_VER)); } catch (e) {}
-    renderSettings();
-  }
-
   /* ---------------- 搜索：按 kind 分派 ---------------- */
   function withQuery(tpl, q) {
     return String(tpl || '').replace(/\{q\}/g, encodeURIComponent(q));
@@ -527,10 +463,9 @@
   function rowHtml(site) {
     var u = normUrl(site.url);
     var badge = site.cap === 'browse' ? '<span class="lv-src-tag" style="color:#fbbf24;border-color:#7c5a17">仅浏览</span>' : '';
-    var added = site.added ? '<span class="lv-src-tag">自定义</span>' : '';
     return '<div class="lv-src-row" data-web="' + esc(u) + '">'
       + '<span class="' + dotOf(site) + '"></span>'
-      + '<div class="lv-src-main"><div class="lv-src-name">' + esc(site.name || hostOf(u)) + badge + added + '</div>'
+      + '<div class="lv-src-main"><div class="lv-src-name">' + esc(site.name || hostOf(u)) + badge + '</div>'
       + '<div class="lv-src-host">' + esc(hostOf(u)) + '</div></div>'
       + '<button class="lv-src-switch ' + (site.on ? 'on' : '') + '" role="switch" aria-checked="' + !!site.on + '" data-wtoggle="' + esc(u) + '" type="button"></button>'
       + '<button class="lv-src-more" type="button" data-wmore="' + esc(u) + '">⋯</button>'
@@ -636,8 +571,8 @@
   function askRemove(site) {
     var ui = window.LVSrcUI;
     if (!ui) { remove(site.url); renderSettings(); return; }
-    ui.sheet('删除网页源', '<div class="lv-src-confirm">「' + esc(site.name || hostOf(site.url)) + '」会从列表和搜索里删掉。'
-      + '删掉的推荐站不会被新版本复活；想找回可以点「恢复推荐站点」。</div>'
+    ui.sheet('删除网页源', '<div class="lv-src-confirm">「' + esc(site.name || hostOf(site.url)) + '」会从列表和搜索里删掉，'
+      + '新版本也不会再自动加回来。需要时重新添加即可。</div>'
       + '<div class="lv-src-btnrow"><button class="lv-src-btn" data-no>取消</button>'
       + '<button class="lv-src-btn pri" data-yes>删除</button></div>', function (m) {
       m.querySelector('[data-no]').addEventListener('click', ui.closeSheet);
@@ -740,7 +675,6 @@
     remove: remove,
     toggle: toggle,
     update: update,
-    restore: restore,
     search: search,
     isWeb: isWeb,
     siteOfCode: siteOfCode,

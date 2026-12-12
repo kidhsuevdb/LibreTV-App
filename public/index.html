@@ -208,125 +208,83 @@
             <div class="flex justify-between items-center mb-6">
                 <h3 class="text-2xl font-bold gradient-text">设置</h3>
             </div>
-            <div class="space-y-5 max-w-2xl mx-auto">
-                 <!-- 4.0.1 数据源：采集源 / 网页源分开两张卡，由 api_management.js / web_sites.js 渲染 -->
+            <div class="lv-set-body max-w-2xl mx-auto">
+                 <!-- 4.0.2 设置页：按使用频率分区；数据源两张卡由 api_management.js / web_sites.js 渲染 -->
+                <div class="lv-set-h">数据源</div>
                 <div id="srcApiCard" class="lv-src-card"></div>
                 <div id="srcWebCard" class="lv-src-card"></div>
 
-                <!-- 内容过滤设置区域 -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">功能开关</label>
-                    
-                    <!-- 黄色内容过滤开关 -->
-                    <div class="flex flex-col mb-3 pb-3 border-b border-[#222] relative">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <label class="text-sm font-medium text-gray-400">黄色内容过滤</label>
-                                <p class="text-xs text-gray-500 mt-1 filter-description">过滤"伦理片"等黄色内容</p>
-                            </div>
-                            <div class="relative inline-block w-12 align-middle select-none">
-                                <input type="checkbox" id="yellowFilterToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                                <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                                <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
-                            </div>
-                        </div>
-                        <!-- 警告提示将在这里动态插入 -->
-                    </div>
-                    
-                    <!-- 广告过滤开关 -->
-                    <div class="flex items-center justify-between mb-3 pb-3 border-b border-[#222]">
+                <div class="lv-set-h" id="lvPlayHead">播放</div>
+                <div class="lv-set-card" id="fsDirBlock">
+                    <div class="lv-set-row" style="border-bottom:0;padding-bottom:0">
                         <div>
-                            <label class="text-sm font-medium text-gray-400">分片广告过滤</label>
-                            <p class="text-xs text-gray-500 mt-1">关闭可减少旧版浏览器卡顿</p>
-                        </div>
-                        <div class="relative inline-block w-12 align-middle select-none">
-                            <input type="checkbox" id="adFilterToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                            <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
+                            <div class="lv-set-name">全屏方向</div>
+                            <div class="lv-set-sub">竖屏片自动竖着全屏；播放页顶栏的 ⟲ 可按剧名单独改</div>
                         </div>
                     </div>
-                    
-                    <!-- 豆瓣热门开关 -->
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <label class="text-sm font-medium text-gray-400">豆瓣热门推荐</label>
-                            <p class="text-xs text-gray-500 mt-1">首页显示豆瓣热门影视内容</p>
-                        </div>
-                        <div class="relative inline-block w-12 align-middle select-none">
-                            <input type="checkbox" id="doubanToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                                <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                                <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Douban API Mode Switch -->
-                    <div class="flex items-center justify-between pt-3 border-t border-[#222] mt-3">
-                        <div>
-                            <label for="doubanApiModeToggle" class="text-sm font-medium text-gray-400">豆瓣API模式</label>
-                            <p class="text-xs text-gray-500 mt-1">选择使用全部豆瓣接口或仅旧接口</p>
-                        </div>
-                        <div class="relative inline-block w-12 align-middle select-none">
-                            <input type="checkbox" id="doubanApiModeToggle" name="doubanApiModeToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                            <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
-                        </div>
+                    <div class="lv-set-seg" id="fsDirChoices">
+                        <button type="button" data-fsdir="auto" class="fsdir-btn">自动</button>
+                        <button type="button" data-fsdir="landscape" class="fsdir-btn">始终横屏</button>
+                        <button type="button" data-fsdir="portrait" class="fsdir-btn">始终竖屏</button>
                     </div>
                 </div>
 
-                <!-- 播放记录状态（3.4.2：续看/历史落库自查） -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <label class="block text-sm font-medium text-gray-400 mb-2 border-b border-[#333] pb-1">播放记录</label>
-                    <div id="lvSaveStatus" class="text-xs text-gray-500">还没有记录</div>
-                    <p class="text-xs text-gray-600 mt-1">首页「继续看」和历史页都读这条记录，这里显示最近一次保存结果。</p>
-                </div>
-
-                <!-- 播放设置：全屏方向（播放页读 localStorage['lv-fs-dir']） -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner" id="fsDirBlock">
-                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">播放设置</label>
-                    <div class="mb-3">
-                        <label class="text-sm font-medium text-gray-400">全屏方向</label>
-                        <p class="text-xs text-gray-500 mt-1">竖屏片自动竖着全屏；播放页顶栏的 ⟲ 可以按剧名单独改</p>
-                    </div>
-                    <div class="flex gap-2" id="fsDirChoices">
-                        <button type="button" data-fsdir="auto" class="fsdir-btn px-3 py-1.5 rounded-lg text-sm border border-[#333] bg-[#1a1a1a] text-gray-300">自动</button>
-                        <button type="button" data-fsdir="landscape" class="fsdir-btn px-3 py-1.5 rounded-lg text-sm border border-[#333] bg-[#1a1a1a] text-gray-300">始终横屏</button>
-                        <button type="button" data-fsdir="portrait" class="fsdir-btn px-3 py-1.5 rounded-lg text-sm border border-[#333] bg-[#1a1a1a] text-gray-300">始终竖屏</button>
-                    </div>
-                </div>
-
-                <!-- 下载设置（手机版；电视包不加载 download_ui.js，这里保持隐藏） -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner" id="lvDlSettings" style="display:none">
-                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">下载设置</label>
-                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+                <div class="lv-set-h" id="lvDlHead">下载</div>
+                <div class="lv-set-card" id="lvDlSettings" style="display:none">
+                    <div class="lv-set-row">
                         <div style="flex:1;min-width:0">
-                            <div style="font-size:13px;color:#ddd">保存位置</div>
-                            <div id="lvDlPath" style="font-size:11px;color:#777;margin-top:3px;word-break:break-all">Download/LibreTV</div>
+                            <div class="lv-set-name">保存位置</div>
+                            <div id="lvDlPath" class="lv-set-sub">Download/LibreTV</div>
                         </div>
-                        <button id="lvDlChange" type="button" style="background:#242428;border:1px solid #3a3a40;color:#ddd;border-radius:8px;font-size:12px;padding:7px 12px;flex-shrink:0">更改</button>
+                        <button id="lvDlChange" type="button" class="lv-set-btn">更改</button>
                     </div>
-                    <div id="lvDlUsage" style="font-size:11px;color:#777;margin-bottom:10px">还没有下载</div>
-                    <div style="display:flex;align-items:center;gap:10px;margin:0 0 10px">
+                    <div id="lvDlUsage" class="lv-set-sub" style="padding:0 0 10px">还没有下载</div>
+                    <div class="lv-set-row">
                         <div style="flex:1;min-width:0">
-                            <div style="font-size:13px;color:#ddd">下载清晰度</div>
-                            <div id="lvDlQualityHint" style="font-size:11px;color:#777;margin-top:3px">自动 ≈720p，更快更省流量</div>
+                            <div class="lv-set-name">下载清晰度</div>
+                            <div id="lvDlQualityHint" class="lv-set-sub">自动 ≈720p，更快更省流量</div>
                         </div>
                         <div id="lvDlQuality" style="display:flex;gap:6px;flex-shrink:0"></div>
                     </div>
-                    <div style="border-top:1px solid #222;padding-top:10px">
-                        <div style="font-size:13px;color:#ddd;margin-bottom:4px">下载任务</div>
+                    <div style="border-top:1px solid #1d2330;padding-top:10px;margin-top:2px">
+                        <div class="lv-set-name" style="margin-bottom:6px">下载任务</div>
                         <div id="lvDlTasks"></div>
                     </div>
-                    <p class="text-xs text-gray-600 mt-2">改路径只影响之后新下载的片子；下载时切后台也会继续。</p>
+                    <div class="lv-set-note">改路径只影响之后新下载的片子；下载时切后台也会继续。</div>
                 </div>
 
-                <!-- 一般功能区域 -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">一般功能</label>
-                    <button onclick="importConfig()" class="px-4 py-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg mb-2">导入配置</button>
-                    <button onclick="exportConfig()" class="px-4 py-2 mb-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">导出配置</button>
-                    <button onclick="clearLocalStorage()" class="px-4 py-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">清除Cookie</button>
+                <div class="lv-set-h">内容与过滤</div>
+                <div class="lv-set-card">
+                    <div class="lv-set-row">
+                        <div>
+                            <div class="lv-set-name">黄色内容过滤</div>
+                            <p class="lv-set-sub filter-description">过滤"伦理片"等黄色内容</p>
+                        </div>
+                        <div class="lv-set-switch">
+                            <input type="checkbox" id="yellowFilterToggle">
+                            <div class="toggle-bg"></div>
+                            <div class="toggle-dot"></div>
+                        </div>
+                    </div>
+                    <div class="lv-set-row" style="border-bottom:0">
+                        <div>
+                            <div class="lv-set-name">分片广告过滤</div>
+                            <div class="lv-set-sub">关闭可减少旧版浏览器卡顿</div>
+                        </div>
+                        <div class="lv-set-switch">
+                            <input type="checkbox" id="adFilterToggle">
+                            <div class="toggle-bg"></div>
+                            <div class="toggle-dot"></div>
+                        </div>
+                    </div>
                 </div>
+
+                <div class="lv-set-h">备份与清理</div>
+                <div class="lv-set-card" id="lvSetDataCard"></div>
+
+                <div class="lv-set-h">关于</div>
+                <div class="lv-set-card" id="lvSetAboutCard"></div>
+
             </div>
         </div>
 
@@ -536,6 +494,7 @@
     <script src="js/app_event_listeners.js"></script>
     <script src="js/web_browser.js"></script>
     <script src="js/web_sites.js"></script>
+    <script src="js/settings_page.js"></script>
     <script src="js/pinyin_data.js"></script>
     <script src="js/query_plan.js"></script>
     <script src="js/search_rank.js"></script>
@@ -587,7 +546,6 @@
     <script src="js/download_ui.js"></script>
 
     <!-- 版本检测脚本 -->
-    <script src="js/version-check.js"></script>
 
     <!-- 弹窗显示脚本 -->
     <script>
