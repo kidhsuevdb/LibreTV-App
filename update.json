@@ -1,0 +1,21 @@
+{
+  "version": "4.0.3",
+  "notes": "4.0.3：主栏目统一「片库」；播放器控制栏倍速面板（0.5–3.0，跨集保留）；横滑快进/快退 ±90 秒（气泡跟手、松手即跳）；左亮度/右音量竖滑；双击左右 ±10 秒；应用内下载并安装更新。",
+  "releasedAt": "2026-12-12T11:13:31.548Z",
+  "assets": {
+    "phone": {
+      "name": "LibreTV-4.0.3-phone.apk",
+      "url": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.3/LibreTV-4.0.3-phone.apk",
+      "mirror": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.3/LibreTV-4.0.3-phone.apk",
+      "sha256": "0f30d849275df6bc74c72d8956b6166a3845613358392f4ecd1cbba4d9ee0329",
+      "size": 41707407
+    },
+    "tv": {
+      "name": "LibreTV-4.0.3-tv.apk",
+      "url": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.3/LibreTV-4.0.3-tv.apk",
+      "mirror": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.3/LibreTV-4.0.3-tv.apk",
+      "sha256": "05b23a1201f60d7866387413210e102a88a8971ed2dfd3e05fc53d9fff66f5f5",
+      "size": 31981698
+    }
+  }
+}
