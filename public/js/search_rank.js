@@ -172,16 +172,23 @@
       var g = map[k];
       var ck = g.base || ('@' + k);
       var c = cMap[ck];
-      if (!c) { c = cMap[ck] = { base: ck, groups: [], score: -1, year: 0 }; clusters.push(c); }
+      if (!c) { c = cMap[ck] = { base: ck, groups: [], score: -1, year: 0, tier: 9 }; clusters.push(c); }
       c.groups.push(g);
       if (g.score > c.score) c.score = g.score;
+      if (g.tier < c.tier) c.tier = g.tier;
       if ((g.best && g.best.__lv.year || 0) > c.year) c.year = g.best.__lv.year;
     });
     clusters.forEach(function (c) {
-      // 簇内：先按相关度，再按季数升序（没有季标记的排最后）
+      // 簇内：季数严格升序（第一季→第九季），没有季标记的按第一季算。
+      // 3.9 起不再让相关度插队：同一个主体的各季必须按顺序排，
+      // 否则「九恶妃」第二季分数高就会排到第一季前面。
+      // 先剔掉本簇里 tier 9（完全不像）的噪声季，避免它按季号挤到前面。
+      var good = c.groups.filter(function (g) { return g.tier < 9; });
+      if (good.length) c.groups = good;
       c.groups.sort(function (a, b) {
-        if (b.score !== a.score) return b.score - a.score;
-        return (a.season || 999) - (b.season || 999);
+        var as = a.season || 1, bs = b.season || 1;
+        if (as !== bs) return as - bs;
+        return b.score - a.score;
       });
     });
     clusters.sort(function (a, b) {
@@ -221,7 +228,106 @@
       });
     });
 
-    return { groups: groups, topTier: groups.length ? groups[0].tier : 9, query: q, refs: refs };
+    var shows = buildShows(clusters);
+    return { groups: groups, shows: shows, topTier: groups.length ? groups[0].tier : 9, query: q, refs: refs };
+  }
+
+  /* ---------------- 3.9：一部剧一条 ---------------- */
+
+  /** 去掉标题里的季数修饰，留下干净的剧名（保留原文标点与大小写）。 */
+  function stripSeasonLabel(title) {
+    var t = String(title || '');
+    var m = t.match(/第\s*([0-9]{1,3}|[零〇一二两三四五六七八九十]{1,3})\s*[季部篇]/);
+    if (m) return (t.slice(0, m.index) + t.slice(m.index + m[0].length)).trim();
+    m = t.match(/[（(]\s*(?:第)?\s*([0-9]{1,3}|[零〇一二两三四五六七八九十]{1,3})\s*[）)]\s*$/);
+    if (m) return t.slice(0, m.index).trim();
+    m = t.match(/(?:season|S)\s*([0-9]{1,2})\s*$/i);
+    if (m) return t.slice(0, m.index).trim();
+    return t;
+  }
+
+  /** 一个季的源清单（去重，带集数备注，便于弹层里显示「3 源」）。 */
+  function seasonSources(g) {
+    var out = [], seen = {};
+    (g.items || []).forEach(function (it) {
+      var name = String(it.source_name || it.source_code || '');
+      if (!name || seen[name]) return;
+      seen[name] = 1;
+      out.push({
+        name: name,
+        code: String(it.source_code || ''),
+        vod_id: it.vod_id,
+        remarks: String(it.vod_remarks || '')
+      });
+    });
+    return out;
+  }
+
+  /**
+   * 把「主体 → 各季」的簇摊平成搜索结果要的一张卡：
+   * { title, cover, seasons:[{season,label,best,cands,sources}], seasonCount, sources }
+   * 有正分结果时丢掉 0 分的簇（假搜索源返回的全库噪声就靠这一步清掉）。
+   */
+  function buildShows(clusters) {
+    // 有强匹配（T0~T5）时，T9 的簇整簇丢掉：假搜索源（zuid/wujin）返回的全库
+    // 噪声就是靠这一步清掉的；全部都是 T9 时保留，免得一个词都搜不出来。
+    var anyGood = false;
+    clusters.forEach(function (c) { if (c.tier <= 5) anyGood = true; });
+    var shows = [];
+    (clusters || []).forEach(function (c) {
+      if (anyGood && c.tier > 5) return;
+      var seasons = [];
+      (c.groups || []).forEach(function (g) {
+        if (!g.best) return;
+        seasons.push({
+          season: g.season || 0,
+          label: g.season ? '第' + g.season + '季' : '',
+          best: g.best,
+          cands: g.cands || [],
+          cover: g.cover || '',
+          sources: seasonSources(g),
+          tier: g.tier,
+          score: g.score
+        });
+      });
+      if (!seasons.length) return;
+      // 同一部剧有多季时，没写季数的那条按第一季算（否则会漏第 1 季）
+      if (seasons.length > 1) {
+        seasons.forEach(function (s) {
+          if (!s.season) { s.season = 1; s.label = '第1季'; }
+        });
+        seasons.sort(function (a, b) { return a.season - b.season; });
+      }
+      var srcAll = [], seenS = {};
+      seasons.forEach(function (s) {
+        s.sources.forEach(function (x) {
+          if (seenS[x.name]) return;
+          seenS[x.name] = 1;
+          srcAll.push(x.name);
+        });
+      });
+      var first = seasons[0];
+      var title = stripSeasonLabel(String((first.best && first.best.vod_name) || ''));
+      shows.push({
+        base: c.base,
+        title: title || String((first.best && first.best.vod_name) || ''),
+        cover: first.cover || '',
+        seasons: seasons,
+        seasonCount: seasons.length,
+        seasonLabels: seasons.map(function (s) { return s.label; }),
+        sources: srcAll,
+        year: c.year || 0,
+        score: c.score,
+        best: first.best,
+        hasSeasons: seasons.length > 1 || (first.season > 0)
+      });
+    });
+    shows.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.year !== a.year) return b.year - a.year;
+      return 0;
+    });
+    return shows;
   }
 
   /* ---------------- 别名表 ---------------- */
@@ -319,9 +425,11 @@
   window.LVSearchRank = {
     norm: norm,
     parseSeason: parseSeason,
+    stripSeasonLabel: stripSeasonLabel,
     dice: dice,
     scoreOne: scoreOne,
     rank: rank,
+    buildShows: buildShows,
     loadAliases: loadAliases,
     aliasCanonicals: aliasCanonicals,
     suggest: suggest

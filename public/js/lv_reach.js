@@ -32,12 +32,72 @@
     try { localStorage.setItem(K, JSON.stringify({ ts: Date.now(), map: map || {} })); } catch (e) {}
   }
 
-  function apiOf(key) {
+  /* ==== 3.9：搜索语义上不可用的源（跟"可达"不是一回事，是接口本身不认 wd） ==== */
+  // zuid / wujin：带 wd 也返回全库，搜什么都出 12 万条无关内容
+  // tyyszy：直接回纯文本「暂不支持搜索」
+  var SEARCH_BROKEN_HOSTS = [
+    'api.zuidapi.com',
+    'api.wujinapi.com',
+    'api.wujinapi.me',
+    'tyyszy.com'
+  ];
+  // 空壳/挑战页：能连上但不是接口，选中只会拖慢搜索
+  var SHELL_HOSTS = [
+    'json.heimuer.xyz',
+    'heimuer.xyz',
+    'wolongzyw.com',
+    'mozhuazy.com',
+    'dbzy.com',
+    'zy.xiaomaomi.cc'
+  ];
+  function hostOf(u) {
+    var m = String(u || '').match(/^https?:\/\/([^\/]+)/i);
+    return m ? m[1].toLowerCase() : '';
+  }
+  function inList(u, list) {
+    var h = hostOf(u);
+    if (!h) return false;
+    for (var i = 0; i < list.length; i++) {
+      if (h === list[i] || h.slice(-(list[i].length + 1)) === '.' + list[i]) return true;
+    }
+    return false;
+  }
+
+  /** 取某个源的基址：内置源查 API_SITES，自定义源（custom_N）问 getCustomApiInfo */
+  function baseOf(key) {
+    key = String(key || '');
     try {
+      if (key.indexOf('custom_') === 0) {
+        var idx = key.replace('custom_', '');
+        var c = (typeof getCustomApiInfo === 'function') ? getCustomApiInfo(idx) : null;
+        return c && (c.url || c.api) ? String(c.url || c.api) : '';
+      }
       var sites = window.API_SITES || {};
       var s = sites[key];
       return s && s.api ? String(s.api) : '';
     } catch (e) { return ''; }
+  }
+
+  function apiOf(key) {
+    var base = baseOf(key);
+    if (base) return base;
+    // 兜底：老调用方传进来的可能直接是 URL
+    return /^https?:\/\//i.test(String(key || '')) ? String(key) : '';
+  }
+
+  /** 这个源在搜索里能不能用（语义 + 空壳两层判断） */
+  function searchUsable(key) {
+    var base = baseOf(key);
+    if (!base) return true;              // 认不出来就别挡，交给请求自己失败
+    if (inList(base, SEARCH_BROKEN_HOSTS)) return false;
+    if (inList(base, SHELL_HOSTS)) return false;
+    return true;
+  }
+  function brokeReason(key) {
+    var base = baseOf(key);
+    if (inList(base, SEARCH_BROKEN_HOSTS)) return 'search-unsupported';
+    if (inList(base, SHELL_HOSTS)) return 'not-an-api';
+    return '';
   }
 
   var UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
@@ -175,6 +235,9 @@
 
   window.LVReach = {
     status: status,
+    baseOf: baseOf,
+    searchUsable: searchUsable,
+    brokeReason: brokeReason,
     isBad: isBad,
     allBad: allBad,
     probe: probe,
