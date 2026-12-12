@@ -301,6 +301,27 @@
     host.innerHTML = html.join('');
     hideOldHome();
     backfillResume();
+    mountWebNew(host);
+  }
+
+  /* 4.0：网页站新上。数据跟着「你启用的网页站」走，不是云端固定清单 */
+  function mountWebNew(host) {
+    if (!window.LVWebCatalog || typeof window.LVWebCatalog.homeSection !== 'function') return;
+    window.LVWebCatalog.homeSection(8).then(function (items) {
+      if (!items || !items.length) return;
+      var wrap = host.querySelector ? host.querySelector('.lvf-wrap') : null;
+      if (!wrap) return;
+      if (wrap.querySelector('.lvf-sec-web_new')) return;
+      var sec = {
+        id: 'web_new', kind: 'rail', title: '网页站新上',
+        why: '你启用的网页站 · 最近更新 ' + items.length + ' 部',
+        items: items
+      };
+      var html = buildSection(sec, LF.items.length);
+      if (!html) return;
+      wrap.insertAdjacentHTML('beforeend', html);
+      LF.items = LF.items.concat(items);
+    }).catch(function () {});
   }
 
   function hideOldHome() {

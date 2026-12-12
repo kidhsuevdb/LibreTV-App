@@ -11,7 +11,9 @@ const OUT = new URL('../remote/web_catalog.json', import.meta.url);
 
 // 第一版只接 maccms 站（麦田）。Omofun/dmtt 是自研站，等单独适配器。
 const SITES = [
-  { name: '麦田影院', base: 'https://www.mtyy1.com', kind: 'maccms' }
+  { name: '麦田影院', base: 'https://www.mtyy1.com', kind: 'maccms' },
+  { name: '77dpw', base: 'https://www.77dpw.vip', kind: 'maccms' },
+  { name: '4K片库', base: 'https://4k01.pianku.online', kind: 'maccms' }
 ];
 
 function log() {

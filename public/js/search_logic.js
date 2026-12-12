@@ -50,6 +50,8 @@ function lvBuildBackends() {
     try {
         if (window.LVWebSites && typeof LVWebSites.enabled === 'function') {
             LVWebSites.enabled().forEach(function (site) {
+                /* 4.0：没有搜索适配器的站（cap=browse）不进搜索，只在空态和设置里当入口 */
+                if (site && site.cap === 'browse') return;
                 out.push({
                     key: 'web:' + site.url, kind: 'web', id: site.url, site: site, name: site.name || site.url,
                     status: 'pending', hits: 0, ms: 0, items: [], phases: 0

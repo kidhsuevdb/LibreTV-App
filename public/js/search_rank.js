@@ -122,6 +122,20 @@
     return /^web:/.test(String(item && item.source_code || ''));
   }
 
+  var _siteTailRe = null, _siteTailSig = '';
+  var FALLBACK_SITES = ['麦田影院', 'dmtt', 'omofun', '红果搬运站'];
+  function siteTailRe() {
+    var names = (window.LVWebSites && typeof window.LVWebSites.names === 'function') ? window.LVWebSites.names() : [];
+    if (!names.length) names = FALLBACK_SITES.slice();
+    var sig = names.join('|');
+    if (sig === _siteTailSig) return _siteTailRe;
+    _siteTailSig = sig;
+    _siteTailRe = names.length
+      ? new RegExp('[-_－—|]\\s*(?:' + sig + ')\\s*$', 'i')
+      : null;
+    return _siteTailRe;
+  }
+
   /** 网页 suggest 的标题常带 SEO 尾巴，先清掉再参与归并 */
   function cleanWebTitle(title) {
     var s = String(title || '');
@@ -133,8 +147,10 @@
     s = s.replace(/^\s*(?:电视剧|连续剧|动漫|动画|电影|综艺|纪录片|短剧|漫剧)\s*[·:：\-]\s*/, '');
     s = s.replace(/\s*\|\s*[^|]{1,24}$/, ' ');
     s = s.replace(/\s+-\s+[^-]{1,24}$/, ' ');
-    // 站名尾巴：「老友记 第七季-麦田影院」
-    s = s.replace(/[-_－—|]\s*(?:麦田影院|dmtt|omofun|红果搬运站)\s*$/i, ' ');
+    // 站名尾巴：「老友记 第七季-麦田影院」。4.0 起从站点清单动态生成，
+    // 加站不用再改这里。
+    var tail = siteTailRe();
+    if (tail) s = s.replace(tail, ' ');
     s = s.replace(/(在线观看|免费观看|免费在线|高清完整版|完整版|高清|全集|手机播放|在线播放|在线|免费|迅雷下载)+/g, ' ');
     s = s.replace(/[-_－—]?\s*第\s*\d{1,4}\s*集\s*$/, ' ');
     s = s.replace(/(\d{1,4})\s*集\s*(全|完结)/g, ' ');
