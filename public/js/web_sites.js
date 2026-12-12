@@ -50,10 +50,6 @@
     {
       name: 'Omofun 动漫', url: 'https://www.omofuna.com', kind: 'maccms',
       detail: '', cap: 'search', on: true
-    },
-    {
-      name: '红果搬运站', url: 'https://www.hongguoapp.cn', kind: 'maccms',
-      detail: '/voddetail/{id}.html', cap: 'search', on: false
     }
   ];
 

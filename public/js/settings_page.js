@@ -131,7 +131,7 @@
 
   /* ---------------- 关于 / 更新 ---------------- */
   function version() {
-    try { if (window.SITE_CONFIG && SITE_CONFIG.version) return SITE_CONFIG.version; } catch (e) {}
+    try { if (typeof SITE_CONFIG !== 'undefined' && SITE_CONFIG.version) return SITE_CONFIG.version; } catch (e) {}
     return '4.0.2';
   }
   function httpText(url, ms) {
