@@ -78,18 +78,33 @@ function pageUrl(cat, n) {
 
 function extractItems(html, base) {
   const out = [];
-  const re = /<a[^>]+href="([^"]*\/voddetail\/(\d+)\.html)"[^>]*>([\s\S]{0,400}?)<\/a>/g;
+  const seen = {};
+  const anchors = [];
+  const re = /href="([^"]*voddetail\/(\d+)\.html[^"]*)"/g;
   let m;
-  while ((m = re.exec(html))) {
-    const id = m[2];
-    const inner = m[3];
-    const titleM = inner.match(/title="([^"]{1,120})"/) || inner.match(/alt="([^"]{1,120})"/);
-    let title = titleM ? titleM[1] : stripTags(inner);
+  while ((m = re.exec(html))) anchors.push({ id: m[2], at: m.index });
+  for (let i = 0; i < anchors.length; i++) {
+    const id = anchors[i].id;
+    if (seen[id]) continue;
+    seen[id] = 1;
+    const next = anchors[i + 1] ? anchors[i + 1].at : html.length;
+    const block = html.slice(anchors[i].at, Math.min(next, anchors[i].at + 1400));
+    let title = '';
+    let tm = block.match(/title="([^"]{1,120})"/) || block.match(/alt="([^"]{1,120})"/);
+    if (tm) title = tm[1];
+    if (!title) {
+      tm = block.match(/<h[34][^>]*>([\s\S]{1,200}?)<\/h[34]>/);
+      if (tm) title = stripTags(tm[1]);
+    }
+    if (!title) {
+      tm = block.match(/>([^<>]{2,60})<\/a>/);
+      if (tm) title = stripTags(tm[1]);
+    }
     title = String(title || '').replace(/&amp;/g, '&').trim();
     if (!title || title.length < 2) continue;
-    const picM = inner.match(/(?:data-original|data-src|src)="([^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
+    const picM = block.match(/(?:data-original|data-src|src)="([^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
     const pic = picM ? picM[1] : '';
-    const yearM = inner.match(/(19|20)\d{2}/);
+    const yearM = block.match(/(19|20)\d{2}/);
     const year = yearM ? yearM[0] : '';
     out.push({ id, t: title, c: pic, y: year, u: '' });
   }
@@ -121,6 +136,9 @@ async function crawlSite(site) {
     for (let n = 1; n <= MAX_PAGES && items.length < CAP; n++) {
       const url = pageUrl(cat, n);
       const html = await fetchText(url);
+      const links = html ? (html.match(/voddetail\//g) || []).length : -1;
+      log(site.name, cat.label, 'page', n, 'html', html ? html.length : 'FAIL', 'detailLinks', links);
+      if (html && !links) log('sample', String(html).replace(/\s+/g, ' ').slice(0, 500));
       if (!html) { empty++; if (empty >= 2) break; continue; }
       const list = extractItems(html, site.base);
       if (!list.length) { empty++; if (empty >= 2) break; continue; }
