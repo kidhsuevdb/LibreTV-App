@@ -247,6 +247,22 @@
     return best;
   }
 
+  /* 4.0.2：黄色过滤从旧搜索迁到新流水线（旧 search_module 已不加载） */
+  var YELLOW_BANNED = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒',
+    'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播',
+    '色情片', '同性片', '福利视频', '福利片'];
+  function yellowFilterOn() {
+    try { return localStorage.getItem('yellowFilterEnabled') === 'true'; } catch (e) { return false; }
+  }
+  function notAdultType(item) {
+    var tn = String((item && item.type_name) || '');
+    if (!tn) return true;
+    for (var i = 0; i < YELLOW_BANNED.length; i++) {
+      if (tn.indexOf(YELLOW_BANNED[i]) >= 0) return false;
+    }
+    return true;
+  }
+
   /**
    * 排序 + 聚簇 + 合并
    * @param query 原始查询
@@ -259,6 +275,7 @@
     var refs = buildRefs(query, canonicals);
 
     var list = (items || []).slice();
+    if (yellowFilterOn()) list = list.filter(notAdultType);
     list.forEach(function (item) {
       var web = isWebItem(item);
       var title = web ? cleanWebTitle(item && item.vod_name) : String(item && item.vod_name || '');
