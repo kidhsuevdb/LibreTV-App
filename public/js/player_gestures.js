@@ -157,6 +157,22 @@
     } catch (e) {}
   }
   function panelOpen() { return !!(panel && panel.style.display !== 'none'); }
+  /* 电视：面板开着时，方向键只在面板里选档，别让几何寻焦跑到后面的选集/换源按钮上 */
+  function panelStep(dir) {
+    if (!panel || panel.style.display === 'none') return false;
+    var items = panel.querySelectorAll('.lv-sp-item');
+    if (!items.length) return false;
+    var idx = -1;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].classList.contains('tv-focus')) { idx = i; break; }
+    }
+    var step = (dir === 'up' || dir === 'left') ? -1 : 1;
+    var next = idx < 0 ? 0 : clamp(idx + step, 0, items.length - 1);
+    try {
+      if (window.__tvFocus) window.__tvFocus(items[next]); else items[next].focus();
+    } catch (e) {}
+    return true;
+  }
 
   function addSpeedButton(d) {
     if (!d || !d.container) return;
@@ -232,7 +248,7 @@
   function isUiTarget(t) {
     if (!t || !t.closest) return false;
     try {
-      return !!t.closest('.dplayer-controller, .lv-topbar, .lv-speed-panel, .dplayer-setting-box, .dplayer-notice, .lv-src-mask, .lv-sheet');
+      return !!t.closest('.dplayer-controller, .dplayer-mobile-play, .lv-topbar, .lv-speed-panel, .dplayer-setting-box, .dplayer-notice, .lv-src-mask, .lv-sheet');
     } catch (e) { return false; }
   }
 
@@ -470,6 +486,7 @@
     open: openPanel,
     close: closePanel,
     rate: readRate,
+    step: panelStep,
     setRate: function (r) { applyRate(clamp(parseFloat(r) || 1, 0.25, 4)); }
   };
 

@@ -191,14 +191,14 @@
 
   /* ---------- 应用内更新（4.0.3） ----------
      发布侧：一个版本一个 release（v<版本>），里面放手机/电视两个 APK + update.json。
-     客户端：读 update.json → 应用内下载（Rust）→ 校验 sha256 → 系统安装器（Kotlin）。
+     客户端：读 update.json → 应用内下载（Rust，失败自动换镜像）→ 校验 sha256 → 系统安装器（Kotlin）。
      4.0.2 里没有安装代码，所以 4.0.2 → 4.0.3 这一次仍要手动装；之后才能一键。 */
   var UPD_URLS = [
     'https://ghfast.top/https://raw.githubusercontent.com/kidhsuevdb/LibreTV-App/main/update.json',
     'https://raw.githubusercontent.com/kidhsuevdb/LibreTV-App/main/update.json',
     'https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@main/update.json'
   ];
-  var updState = { phase: '', asset: null, info: null };
+  var updState = { asset: null, info: null, path: '', triedMirror: false };
   var updTimer = null;
 
   function inv() {
@@ -210,12 +210,31 @@
     try { if (window.__TV_MODE) return true; } catch (e) {}
     try { return !!(document.body && document.body.classList.contains('tv-rail')); } catch (e) { return false; }
   }
+  /* 走原生 HTTP 拿 update.json：WebView 的 fetch 有 CORS，ghfast 这类镜像常常没有
+     Access-Control-Allow-Origin，直接用 fetch 会失败；原生请求没有这个限制 */
+  function getText(url, ms) {
+    var v = inv();
+    var nativeP = null;
+    if (v) {
+      try {
+        nativeP = v('make_http_request', {
+          options: { url: url, method: 'GET', headers: { 'User-Agent': UA }, timeout_secs: Math.max(3, Math.round((ms || 9000) / 1000)) }
+        }).then(function (r) {
+          if (!r || r.status < 200 || r.status >= 400 || !r.body) throw new Error('http ' + (r && r.status));
+          return r.body;
+        });
+      } catch (e) { nativeP = null; }
+    }
+    var fetchP = function () { return httpText(url, ms); };
+    if (nativeP) return nativeP.catch(fetchP);
+    return fetchP();
+  }
   function firstOk(urls, ms) {
     var i = 0;
     function step() {
       if (i >= urls.length) return Promise.reject(new Error('no url'));
       var u = urls[i++];
-      return httpText(u, ms || 8000).then(function (t) {
+      return getText(u, ms || 9000).then(function (t) {
         if (!t || !t.trim()) throw new Error('empty');
         return t;
       }).catch(step);
@@ -228,20 +247,18 @@
     return (v / 1048576).toFixed(1) + ' MB';
   }
   function updBox() { return $('lvSetUpdBox'); }
-  function boxHtml(html) {
-    var b = updBox();
-    if (b) b.innerHTML = html;
-  }
-  function showRow(on) {
-    var r = $('lvSetUpdRow');
-    if (r) r.style.display = on ? 'flex' : 'none';
-  }
+  function boxHtml(html) { var b = updBox(); if (b) b.innerHTML = html; }
+  function showRow(on) { var r = $('lvSetUpdRow'); if (r) r.style.display = on ? 'flex' : 'none'; }
   function setBtn(txt, dis) {
     var b = $('lvSetCheck');
     if (!b) return;
     b.disabled = !!dis;
     b.textContent = txt;
   }
+  function tip(t) { var el = $('lvUpdTip'); if (el) el.textContent = t; }
+  function tipHtml(t) { var el = $('lvUpdTip'); if (el) el.innerHTML = t; }
+  function bar(on) { var b = $('lvUpdBar'); if (b) b.style.display = on ? 'block' : 'none'; }
+  function fill(pct) { var f = $('lvUpdFill'); if (f) f.style.width = pct + '%'; }
 
   function checkUpdate() {
     if (!updBox()) return;
@@ -263,7 +280,7 @@
       if (!a || !a.url) throw new Error('no asset');
       updState.info = j;
       updState.asset = a;
-      renderFound(j, a, key);
+      renderFound(j, a);
     }).catch(function () {
       setBtn('检查更新', false);
       showRow(false);
@@ -271,7 +288,7 @@
     });
   }
 
-  function renderFound(j, a, key) {
+  function renderFound(j, a) {
     var cur = version();
     setBtn('重新检查', false);
     var html = ''
@@ -282,34 +299,48 @@
       + '<button class="lv-set-btn pri" type="button" id="lvUpdGo">立即更新</button>'
       + '<button class="lv-set-btn" type="button" id="lvUpdCopy">复制直链</button>'
       + '</div>'
-      + '<div class="lv-upd-bar" id="lvUpdBar" style="display:none"><i id="lvUpdFill"></i></div>'
+      + '<div class="lv-upd-bar" id="lvUpdBar"><i id="lvUpdFill"></i></div>'
       + '<div class="lv-set-note2" id="lvUpdTip"></div>';
     boxHtml(html);
-    $('lvUpdGo').addEventListener('click', function () { startUpdate(j, a); });
-    $('lvUpdCopy').addEventListener('click', function () { copyText(a.url); });
+    var go = $('lvUpdGo');
+    if (go) go.onclick = function () { startUpdate(j, a); };
+    var cp = $('lvUpdCopy');
+    if (cp) cp.onclick = function () { copyText(a.url); };
+  }
+
+  function startDownload(j, a, mirror) {
+    var v = inv();
+    if (!v) return;
+    updState.triedMirror = !!mirror;
+    updState.path = '';
+    var url = (mirror && a.mirror) ? a.mirror : a.url;
+    tip('准备下载' + (mirror ? '（镜像）' : '') + '…');
+    fill(0);
+    bar(true);
+    var begin = function () {
+      try {
+        var p = v('update_download', { url: url, name: a.name || ('LibreTV-' + j.version + '-update.apk') });
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) {}
+    };
+    /* clear 和 download 都写同一个状态文件，不能并发 */
+    var cl = null;
+    try { cl = v('update_clear'); } catch (e) {}
+    if (cl && cl.then) cl.then(begin).catch(begin); else begin();
   }
 
   function startUpdate(j, a) {
     var go = $('lvUpdGo');
     if (go) go.disabled = true;
-    var bar = $('lvUpdBar');
-    if (bar) bar.style.display = 'block';
-    var tip = $('lvUpdTip');
     var v = inv();
     if (!v) {
-      /* 网页版/老壳：没有原生下载与安装，退回发布页 */
-      if (tip) tip.textContent = '当前环境不支持应用内安装，已打开下载页。';
+      /* 网页版/老壳：没有原生下载与安装，退回直链 */
+      tip('当前环境不支持应用内安装，已打开下载页。');
       try { window.open(a.url, '_blank'); } catch (e) {}
       copyText(a.url);
       return;
     }
-    updState.phase = 'downloading';
-    if (tip) tip.textContent = '准备下载…';
-    try { v('update_clear'); } catch (e) {}
-    try {
-      var p = v('update_download', { url: a.url, name: a.name || ('LibreTV-' + j.version + '-update.apk') });
-      if (p && p.catch) p.catch(function () {});
-    } catch (e) {}
+    startDownload(j, a, false);
     if (updTimer) clearInterval(updTimer);
     updTimer = setInterval(function () { pollUpdate(j, a); }, 500);
   }
@@ -321,33 +352,54 @@
       var st;
       try { st = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return; }
       var d = st && st.download;
-      var ins = st && st.install;
-      var tip = $('lvUpdTip');
-      var fill = $('lvUpdFill');
-      if (d && d.phase === 'downloading') {
+      if (!d) return;
+      if (d.phase === 'downloading') {
         var pct = d.total > 0 ? Math.min(100, Math.round(d.got / d.total * 100)) : 0;
-        if (fill) fill.style.width = pct + '%';
-        if (tip) tip.textContent = '下载中 ' + pct + '%' + (d.total ? '（' + mb(d.got) + ' / ' + mb(d.total) + '）' : '');
+        fill(pct);
+        tip('下载中 ' + pct + '%' + (d.total ? '（' + mb(d.got) + ' / ' + mb(d.total) + '）' : ''));
         return;
       }
-      if (d && d.phase === 'done') {
-        if (fill) fill.style.width = '100%';
-        if (tip) tip.textContent = '下载完成，正在校验并拉起安装器…';
+      if (d.phase === 'done') {
+        fill(100);
+        updState.path = d.path;
+        tip('下载完成，正在校验并拉起安装器…');
         clearInterval(updTimer); updTimer = null;
-        try { v('update_install', { path: d.path, sha256: a.sha256 || '' }); } catch (e) {}
-        updTimer = setInterval(function () { pollInstall(j, a); }, 500);
+        installNow(j, a);
         return;
       }
-      if (d && d.phase === 'error') {
-        if (tip) tip.textContent = '下载失败：' + (d.msg || '网络异常');
+      if (d.phase === 'error') {
+        if (!updState.triedMirror && a.mirror) {
+          startDownload(j, a, true);
+          return;
+        }
+        tip('下载失败：' + (d.msg || '网络异常'));
         failUpdate(j, a);
         return;
       }
-      if (d && d.phase === 'cancel') {
-        if (tip) tip.textContent = '已取消';
+      if (d.phase === 'cancel') {
+        tip('已取消');
         failUpdate(j, a);
       }
     }).catch(function () {});
+  }
+
+  function installNow(j, a) {
+    var v = inv();
+    if (!v || !updState.path) return;
+    bar(true);
+    tip('正在拉起安装器…');
+    try { v('update_install', { path: updState.path, sha256: a.sha256 || '' }); } catch (e) {}
+    if (updTimer) clearInterval(updTimer);
+    var tries = 0;
+    updTimer = setInterval(function () {
+      if (++tries > 60) {   /* 30 秒没回音：给出口，不再干等 */
+        clearInterval(updTimer); updTimer = null;
+        tip('安装器没有响应，可以点「复制直链」手动下载安装。');
+        failUpdate(j, a);
+        return;
+      }
+      pollInstall(j, a);
+    }, 500);
   }
 
   function pollInstall(j, a) {
@@ -358,22 +410,26 @@
       try { st = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return; }
       var ins = st && st.install;
       if (!ins || !ins.phase) return;
-      var tip = $('lvUpdTip');
       if (ins.phase === 'installing') {
-        if (tip) tip.textContent = '已拉起系统安装器，点「安装」完成升级。';
+        tip('已拉起系统安装器，点「安装」完成升级。');
         clearInterval(updTimer); updTimer = null;
-        var go = $('lvUpdGo'); if (go) { go.disabled = false; go.textContent = '完成'; }
+        var go = $('lvUpdGo');
+        if (go) { go.disabled = false; go.textContent = '完成'; go.onclick = null; }
         return;
       }
       if (ins.phase === 'need_permission') {
-        if (tip) tip.innerHTML = '需要允许「安装未知应用」。<br>设置里打开后回到这里再点一次「立即更新」即可。';
+        tipHtml('需要允许「安装未知应用」。<br>设置里打开后回到这里点「重试安装」。');
         clearInterval(updTimer); updTimer = null;
         var g2 = $('lvUpdGo');
-        if (g2) { g2.disabled = false; g2.textContent = '重试安装'; }
+        if (g2) {
+          g2.disabled = false;
+          g2.textContent = '重试安装';
+          g2.onclick = function () { installNow(j, a); };
+        }
         return;
       }
       if (ins.phase === 'error') {
-        if (tip) tip.textContent = '安装失败：' + (ins.msg || '未知错误');
+        tip('安装失败：' + (ins.msg || '未知错误'));
         clearInterval(updTimer); updTimer = null;
         failUpdate(j, a);
       }
@@ -382,14 +438,13 @@
 
   function failUpdate(j, a) {
     if (updTimer) { clearInterval(updTimer); updTimer = null; }
+    bar(false);
     var go = $('lvUpdGo');
     if (go) {
       go.disabled = false;
       go.textContent = '重试';
       go.onclick = function () { startUpdate(j, a); };
     }
-    var bar = $('lvUpdBar');
-    if (bar) bar.style.display = 'none';
   }
 
   function resetAll() {

@@ -170,6 +170,7 @@ jobs:
               map[kind]={
                 name:f,
                 url:"https://github.com/kidhsuevdb/LibreTV-App/releases/download/v"+v+"/"+f,
+                mirror:"https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v"+v+"/"+f,
                 sha256:sha,
                 size:b.length
               };

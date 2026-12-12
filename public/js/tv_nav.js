@@ -741,7 +741,9 @@
         return 'handled';
       }
       if (name === 'UP' || name === 'DOWN' || name === 'LEFT' || name === 'RIGHT') {
-        move(name === 'UP' ? 'up' : name === 'DOWN' ? 'down' : name === 'LEFT' ? 'left' : 'right');
+        var dir = name === 'UP' ? 'up' : name === 'DOWN' ? 'down' : name === 'LEFT' ? 'left' : 'right';
+        if (sp.step && sp.step(dir)) return 'handled';
+        move(dir);
         return 'handled';
       }
     }
