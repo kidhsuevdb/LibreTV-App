@@ -103,7 +103,7 @@
       '.lv-src-menu button{display:block;width:100%;background:none;border:0;border-bottom:1px solid #232b3a;color:#dbe3f0;text-align:left;padding:10px 12px;font-size:12.5px;cursor:pointer}',
       '.lv-src-menu button:last-child{border-bottom:0}',
       '.lv-src-menu button.danger{color:#f87171}',
-      '#lvSrcMask{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:2147483000;display:flex;align-items:flex-end;justify-content:center}',
+      '#lvSrcMask{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.62);z-index:2147483000;display:flex;align-items:flex-end;justify-content:center}',
       '#lvSrcMask .lv-src-panel{width:100%;max-width:640px;max-height:82vh;overflow:auto;background:#141414;border:1px solid #2c2c2c;border-radius:16px 16px 0 0;padding:14px;color:#eee;box-sizing:border-box}',
       '.lv-src-sheet-h{display:flex;align-items:center;justify-content:space-between;font-size:14px;margin-bottom:10px}',
       '.lv-src-sheet-h button{background:none;border:0;color:#93a3bd;font-size:13px;cursor:pointer}',
@@ -452,6 +452,7 @@
         return;
       }
       if (known.indexOf(id) < 0) return;
+      if (!pool().siteOf(id)) return;
       seen[id] = 1;
       off.push(id);
     });
