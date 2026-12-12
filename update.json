@@ -5,15 +5,15 @@
   "assets": {
     "phone": {
       "name": "LibreTV-4.0.4-phone.apk",
-      "url": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-phone.apk",
-      "mirror": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-phone.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-phone.apk",
+      "mirror": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-phone.apk",
       "sha256": "1f49160c0db51059335353f51c9ab97987b6f51c460ff607add212545711cd94",
       "size": 16182079
     },
     "tv": {
       "name": "LibreTV-4.0.4-tv.apk",
-      "url": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-tv.apk",
-      "mirror": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-tv.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-tv.apk",
+      "mirror": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-tv.apk",
       "sha256": "3a39aef237f5b45014101df7746bec6cef2fc0ef9c3d936c09d08352dd024561",
       "size": 13040058
     }
