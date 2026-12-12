@@ -23,7 +23,9 @@
   var REMOVED = 'lvWebSitesRemovedV1';
   var STATUS_KEY = 'lvWebSiteStatusV1';
   var CAT_KEY = 'lvWebCatalogLocalV2';
-  var SEED_VER = 2;
+  var SEED_VER = 3;
+  /* 4.0.1：明确下线的站，升级时从已有列表里清掉（用户再手动加不受限） */
+  var DROPPED = ['https://www.77dpw.vip', 'https://4k01.pianku.online'];
   var UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
 
   /* 稀饭动漫的自建后端（Supabase 兼容）。key 是站方公开在 JS 里的
@@ -34,14 +36,6 @@
   var SEED = [
     {
       name: '麦田影院', url: 'https://www.mtyy1.com', kind: 'maccms',
-      detail: '/voddetail/{id}.html', cap: 'search', on: true
-    },
-    {
-      name: '77dpw', url: 'https://www.77dpw.vip', kind: 'maccms',
-      detail: '/voddetail/{id}.html', cap: 'search', on: true
-    },
-    {
-      name: '4K片库', url: 'https://4k01.pianku.online', kind: 'maccms',
       detail: '/voddetail/{id}.html', cap: 'search', on: true
     },
     {
@@ -115,6 +109,16 @@
   }
   function dayKey(u) { return normUrl(u); }
 
+  function dropRemoved(arr) {
+    var out = [];
+    arr.forEach(function (s) {
+      if (!s || !s.url) return;
+      if (DROPPED.indexOf(normUrl(s.url)) >= 0) return;
+      out.push(s);
+    });
+    return out;
+  }
+
   function mergeSeed(cur) {
     var removed = removedList();
     var have = {};
@@ -151,6 +155,7 @@
     var ver = 0;
     try { ver = parseInt(localStorage.getItem(MIG) || '0', 10) || 0; } catch (e) {}
     if (ver < SEED_VER) {
+      arr = dropRemoved(arr);
       arr = mergeSeed(arr);
       try {
         localStorage.setItem(KEY, JSON.stringify(arr));
@@ -505,72 +510,225 @@
     });
   }
 
-  /* ---------------- 设置块 ---------------- */
-  function mountSettings() {
-    var host = document.getElementById('apiCheckboxes');
-    if (!host || document.getElementById('lvWebSitesBlock')) return;
-    var box = document.createElement('div');
-    box.id = 'lvWebSitesBlock';
-    box.className = 'grid grid-cols-2 gap-2 mt-3';
-    box.innerHTML =
-      '<div class="api-group-title" style="grid-column:1/-1">网页源（没有采集接口，用内嵌浏览器看）</div>'
-      + '<div id="lvWebSitesList" style="grid-column:1/-1"></div>'
-      + '<div style="grid-column:1/-1;display:flex;gap:6px;margin-top:4px">'
-      + '  <input id="lvWebName" placeholder="名字" style="width:30%;background:#111;border:1px solid #333;color:#e5e7eb;border-radius:6px;padding:4px 6px;font-size:12px">'
-      + '  <input id="lvWebUrl" placeholder="https://站点" style="flex:1;background:#111;border:1px solid #333;color:#e5e7eb;border-radius:6px;padding:4px 6px;font-size:12px">'
-      + '  <button id="lvWebAdd" type="button" style="background:#1b2130;border:1px solid #2d3748;color:#e2e8f0;border-radius:6px;padding:4px 10px;font-size:12px">添加</button>'
-      + '</div>'
-      + '<div style="grid-column:1/-1;margin-top:2px">'
-      + '  <button id="lvWebRestore" type="button" style="background:none;border:0;color:#7b869c;font-size:11px;padding:0">恢复推荐站点</button>'
+  /* ---------------- 设置卡片（4.0.1：独立成卡，不再塞进 API 滚动区） ---------------- */
+  function hostOf(u) {
+    var m = String(u || '').match(/^https?:\/\/([^\/]+)/i);
+    return m ? m[1] : String(u || '').replace(/^https?:\/\//i, '');
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  function dotOf(site) {
+    var st = siteStatus(site.url);
+    return st === 'ok' ? 'lv-src-dot ok' : (st === 'bad' ? 'lv-src-dot bad' : 'lv-src-dot');
+  }
+  function rowHtml(site) {
+    var u = normUrl(site.url);
+    var badge = site.cap === 'browse' ? '<span class="lv-src-tag" style="color:#fbbf24;border-color:#7c5a17">仅浏览</span>' : '';
+    var added = site.added ? '<span class="lv-src-tag">自定义</span>' : '';
+    return '<div class="lv-src-row" data-web="' + esc(u) + '">'
+      + '<span class="' + dotOf(site) + '"></span>'
+      + '<div class="lv-src-main"><div class="lv-src-name">' + esc(site.name || hostOf(u)) + badge + added + '</div>'
+      + '<div class="lv-src-host">' + esc(hostOf(u)) + '</div></div>'
+      + '<button class="lv-src-switch ' + (site.on ? 'on' : '') + '" role="switch" aria-checked="' + !!site.on + '" data-wtoggle="' + esc(u) + '" type="button"></button>'
+      + '<button class="lv-src-more" type="button" data-wmore="' + esc(u) + '">⋯</button>'
       + '</div>';
-    host.appendChild(box);
-    box.setAttribute('tabindex', '-1');
-
-    box.querySelector('#lvWebAdd').style.cursor = 'pointer';
-    box.querySelector('#lvWebAdd').addEventListener('click', function () {
-      var n = box.querySelector('#lvWebName').value.trim();
-      var u = box.querySelector('#lvWebUrl').value.trim();
-      if (!u) { if (typeof showToast === 'function') showToast('先填站点地址', 'info'); return; }
-      if (!add(n, u)) { if (typeof showToast === 'function') showToast('这个站已经在列表里了', 'info'); return; }
-      box.querySelector('#lvWebName').value = '';
-      box.querySelector('#lvWebUrl').value = '';
-      renderSettings();
+  }
+  function update(url, patch) {
+    var u = normUrl(url);
+    var arr = list().map(function (s) {
+      if (normUrl(s.url) !== u) return s;
+      if (patch && patch.name) s.name = String(patch.name).slice(0, 24);
+      if (patch && patch.url && normUrl(patch.url) !== u) {
+        s.url = normUrl(patch.url);
+        s.kind = 'browse';
+        s.cap = 'browse';
+        s.detail = '';
+        detect(s);
+      }
+      return s;
     });
-    box.querySelector('#lvWebRestore').addEventListener('click', function () {
-      restore();
-      if (typeof showToast === 'function') showToast('推荐站点已补回', 'success');
+    save(arr);
+    return true;
+  }
+  function checkOne(site) {
+    return suggest(site, '测试').then(function (arr) {
+      if (arr && arr.length) { mark(site, true); return true; }
+      return request(normUrl(site.url) + '/', { timeout: 9 }).then(function (html) {
+        var ok = !!html && html.length > 400;
+        mark(site, ok);
+        return ok;
+      }).catch(function () { mark(site, false); return false; });
+    }).catch(function () { mark(site, false); return false; });
+  }
+  function checkAll() {
+    var sites = enabled().slice();
+    if (!sites.length) { if (typeof showToast === 'function') showToast('没有启用的网页源', 'info'); return; }
+    var i = 0, ok = 0;
+    function step() {
+      if (i >= sites.length) {
+        renderSettings();
+        if (typeof showToast === 'function') showToast('体检完成：' + ok + '/' + sites.length + ' 可搜', ok ? 'success' : 'warning');
+        return;
+      }
+      var s = sites[i++];
+      checkOne(s).then(function (r) { if (r) ok++; step(); });
+    }
+    if (typeof showToast === 'function') showToast('正在体检 ' + sites.length + ' 个站…', 'info');
+    step();
+  }
+  function openMenu(btn, site) {
+    var old = document.querySelector('.lv-src-menu');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var m = document.createElement('div');
+    m.className = 'lv-src-menu lv-panel';
+    m.innerHTML = '<button type="button" data-act="test">测试这个站</button>'
+      + '<button type="button" data-act="edit">编辑名称/地址</button>'
+      + '<button type="button" data-act="remove" class="danger">删除</button>';
+    document.body.appendChild(m);
+    var r = btn.getBoundingClientRect();
+    m.style.top = (r.bottom + window.scrollY + 4) + 'px';
+    m.style.left = Math.max(8, Math.min(r.right - 132, window.innerWidth - 140)) + 'px';
+    function away(e) { if (!m.contains(e.target) && e.target !== btn) cleanup(); }
+    function cleanup() { if (m.parentNode) m.parentNode.removeChild(m); document.removeEventListener('click', away, true); }
+    setTimeout(function () { document.addEventListener('click', away, true); }, 0);
+    m.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var act = b.getAttribute('data-act');
+        cleanup();
+        if (act === 'test') {
+          if (typeof showToast === 'function') showToast('正在测试 ' + site.name + '…', 'info');
+          checkOne(site).then(function (ok) {
+            renderSettings();
+            if (typeof showToast === 'function') showToast(ok ? '能搜到' : '没通：可能被墙或站内搜索变了', ok ? 'success' : 'warning');
+          });
+        }
+        if (act === 'edit') editSite(site);
+        if (act === 'remove') askRemove(site);
+      });
     });
-    renderSettings();
+  }
+  function editSite(site) {
+    var ui = window.LVSrcUI;
+    if (!ui) return;
+    ui.sheet('编辑网页源', '<div class="lv-src-form" style="margin-top:0">'
+      + '<input id="lvWebEdName" placeholder="名称" value="' + esc(site.name || '') + '">'
+      + '<input id="lvWebEdUrl" placeholder="https://站点" value="' + esc(normUrl(site.url)) + '">'
+      + '<div class="row"><button class="lv-src-btn" data-no>取消</button><button class="lv-src-btn pri" data-yes>保存</button></div>'
+      + '</div>', function (m) {
+      m.querySelector('[data-no]').addEventListener('click', ui.closeSheet);
+      m.querySelector('[data-yes]').addEventListener('click', function () {
+        var nm = m.querySelector('#lvWebEdName').value.trim();
+        var u = m.querySelector('#lvWebEdUrl').value.trim();
+        if (!/^https?:\/\/.+/i.test(u)) { if (typeof showToast === 'function') showToast('地址要 http(s) 开头', 'warning'); return; }
+        update(site.url, { name: nm, url: u });
+        ui.closeSheet();
+        renderSettings();
+        if (typeof showToast === 'function') showToast('已保存，正在测试…', 'info');
+        var cur = null;
+        list().forEach(function (x) { if (normUrl(x.url) === normUrl(u)) cur = x; });
+        if (cur) checkOne(cur).then(function () { renderSettings(); });
+      });
+    });
+  }
+  function askRemove(site) {
+    var ui = window.LVSrcUI;
+    if (!ui) { remove(site.url); renderSettings(); return; }
+    ui.sheet('删除网页源', '<div class="lv-src-confirm">「' + esc(site.name || hostOf(site.url)) + '」会从列表和搜索里删掉。'
+      + '删掉的推荐站不会被新版本复活；想找回可以点「恢复推荐站点」。</div>'
+      + '<div class="lv-src-btnrow"><button class="lv-src-btn" data-no>取消</button>'
+      + '<button class="lv-src-btn pri" data-yes>删除</button></div>', function (m) {
+      m.querySelector('[data-no]').addEventListener('click', ui.closeSheet);
+      m.querySelector('[data-yes]').addEventListener('click', function () {
+        remove(site.url);
+        ui.closeSheet();
+        renderSettings();
+        if (typeof showToast === 'function') showToast('已删除 ' + (site.name || hostOf(site.url)), 'info');
+      });
+    });
+  }
+  function addFlow() {
+    var ui = window.LVSrcUI;
+    if (!ui) return;
+    ui.sheet('添加网页源', '<div class="lv-src-form" style="margin-top:0">'
+      + '<input id="lvWebAddName" placeholder="名称（可留空）">'
+      + '<input id="lvWebAddUrl" placeholder="https://站点">'
+      + '<div class="lv-src-confirm" style="font-size:11px;color:#7b869c">先确认站点打得开，再看它有没有站内搜索；没有就只能浏览。</div>'
+      + '<div class="row"><button class="lv-src-btn" data-no>取消</button><button class="lv-src-btn pri" data-yes>测试并添加</button></div>'
+      + '</div>', function (m) {
+      m.querySelector('[data-no]').addEventListener('click', ui.closeSheet);
+      m.querySelector('[data-yes]').addEventListener('click', function () {
+        var nm = m.querySelector('#lvWebAddName').value.trim();
+        var u = m.querySelector('#lvWebAddUrl').value.trim();
+        if (!/^https?:\/\/.+/i.test(u)) { if (typeof showToast === 'function') showToast('地址要 http(s) 开头', 'warning'); return; }
+        var btn = m.querySelector('[data-yes]');
+        btn.disabled = true; btn.textContent = '测试中…';
+        var base = normUrl(u);
+        request(base + '/', { timeout: 10 }).then(function (html) {
+          if (!html || html.length < 400) throw new Error('页面打不开');
+          if (!add(nm, base)) { ui.closeSheet(); renderSettings(); if (typeof showToast === 'function') showToast('这个站已经在列表里了', 'info'); return; }
+          ui.closeSheet();
+          renderSettings();
+          if (typeof showToast === 'function') showToast('已添加，正在检测站内搜索…', 'success');
+        }).catch(function (e) {
+          btn.disabled = false; btn.textContent = '测试并添加';
+          if (typeof showToast === 'function') showToast('没打开：' + (e && e.message || '超时') + '，没有加入', 'warning');
+        });
+      });
+    });
   }
 
   function renderSettings() {
-    var listEl = document.getElementById('lvWebSitesList');
-    if (!listEl) return;
-    listEl.innerHTML = list().map(function (s) {
-      var u = normUrl(s.url);
-      var tag = s.cap === 'browse' ? '<span style="font-size:10px;color:#f59e0b;border:1px solid #7c5a17;border-radius:4px;padding:0 3px;margin-left:2px">仅浏览</span>' : '';
-      return '<div class="flex items-center justify-between" style="padding:4px 0;border-bottom:1px solid #1d2330">'
-        + '<label class="flex items-center" style="gap:6px;cursor:pointer;min-width:0">'
-        + '<input type="checkbox" data-web="' + u + '" ' + (s.on ? 'checked' : '') + ' class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]">'
-        + '<span style="font-size:12px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + String(s.name || u).replace(/[<>&]/g, '') + '</span>'
-        + tag
-        + '<span data-dot="' + u + '" style="font-size:10px">○</span>'
-        + '</label>'
-        + '<button type="button" data-del="' + u + '" style="background:none;border:0;color:#f87171;font-size:12px;cursor:pointer">删除</button>'
-        + '</div>';
-    }).join('') || '<div style="font-size:12px;color:#6b7280">还没有网页源</div>';
+    if (window.LVSrcUI && LVSrcUI.ensureCss) { try { LVSrcUI.ensureCss(); } catch (e) {} }
+    var card = document.getElementById('srcWebCard');
+    if (!card) return;
+    var arr = list();
+    var on = arr.filter(function (s) { return s && s.on; });
+    var off = arr.filter(function (s) { return s && !s.on; });
+    card.innerHTML = ''
+      + '<div class="lv-src-head"><div class="lv-src-title">网页源'
+      + '<small>站内搜索 + 内嵌浏览器；不占采集接口</small></div>'
+      + '<div class="lv-src-actions"><button class="lv-src-btn" id="lvWebCheck" type="button">体检</button></div></div>'
+      + '<div class="lv-src-meta">已启用 <b style="color:#ec4899">' + on.length + '</b> · 共 ' + arr.length + ' 个</div>'
+      + '<div class="lv-src-list">' + (on.length ? on.map(rowHtml).join('') : '<div class="lv-src-meta">还没有启用的网页源</div>') + '</div>'
+      + (off.length ? '<div class="lv-src-fold" id="srcWebOff"><span>已停用 ' + off.length + ' 个</span><span style="float:right">▸</span></div>'
+        + '<div class="lv-src-offlist hidden" id="srcWebOffList">' + off.map(rowHtml).join('') + '</div>' : '')
+      + '<button class="lv-src-add" id="lvWebAdd" type="button">＋ 添加网页源</button>';
 
-    listEl.querySelectorAll('input[data-web]').forEach(function (el) {
-      el.addEventListener('change', function () {
-        toggle(el.getAttribute('data-web'), el.checked);
-      });
-    });
-    listEl.querySelectorAll('button[data-del]').forEach(function (el) {
-      el.addEventListener('click', function () {
-        remove(el.getAttribute('data-del'));
+    card.querySelectorAll('[data-wtoggle]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var u = b.getAttribute('data-wtoggle');
+        var s = null;
+        list().forEach(function (x) { if (normUrl(x.url) === u) s = x; });
+        if (!s) return;
+        toggle(s.url, !s.on);
         renderSettings();
       });
     });
+    card.querySelectorAll('[data-wmore]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var u = b.getAttribute('data-wmore');
+        var s = null;
+        list().forEach(function (x) { if (normUrl(x.url) === u) s = x; });
+        if (s) openMenu(b, s);
+      });
+    });
+    var offEl = document.getElementById('srcWebOff');
+    if (offEl) {
+      offEl.addEventListener('click', function () {
+        var listEl = document.getElementById('srcWebOffList');
+        if (!listEl) return;
+        listEl.classList.toggle('hidden');
+        offEl.querySelector('span:last-child').textContent = listEl.classList.contains('hidden') ? '▸' : '▾';
+      });
+    }
+    var chk = document.getElementById('lvWebCheck');
+    if (chk) chk.addEventListener('click', checkAll);
+    var addBtn = document.getElementById('lvWebAdd');
+    if (addBtn) addBtn.addEventListener('click', addFlow);
     paintStatus();
   }
 
@@ -581,6 +739,7 @@
     add: add,
     remove: remove,
     toggle: toggle,
+    update: update,
     restore: restore,
     search: search,
     isWeb: isWeb,
@@ -589,22 +748,11 @@
     openById: openById,
     detailUrl: detailUrl,
     siteStatus: siteStatus,
+    checkAll: checkAll,
     localCatalog: localCatalog,
+    renderSettings: renderSettings,
     _catalogOf: catalogOf,
     _suggest: suggest,
-    mountSettings: mountSettings
+    mountSettings: renderSettings
   };
-
-  function tryMount() { try { mountSettings(); } catch (e) {} }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { setTimeout(tryMount, 600); });
-  } else {
-    setTimeout(tryMount, 600);
-  }
-  var tries = 0;
-  var timer = setInterval(function () {
-    tries++;
-    if (document.getElementById('lvWebSitesBlock') || tries > 40) { clearInterval(timer); return; }
-    tryMount();
-  }, 1500);
 })();

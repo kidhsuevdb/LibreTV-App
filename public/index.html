@@ -209,59 +209,10 @@
                 <h3 class="text-2xl font-bold gradient-text">设置</h3>
             </div>
             <div class="space-y-5 max-w-2xl mx-auto">
-                 <!-- 数据源设置区域 -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">数据源设置</label>
-                    
-                    <!-- 批量操作按钮 -->
-                    <div class="flex space-x-2 mb-3">
-                        <button onclick="selectAllAPIs(true)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">全选</button>
-                        <button onclick="selectAllAPIs(false)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">全不选</button>
-                        <button onclick="selectAllAPIs(true, true)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">全选普通资源</button>
-                    </div>
-                    
-                    <!-- API选择区域 - 使用滚动区域 -->
-                    <div class="max-h-40 overflow-y-auto bg-[#191919] p-2 rounded-lg mb-3">
-                        <div id="apiCheckboxes">
-                            <!-- 这里将动态插入API复选框 -->
-                        </div>
-                    </div>
-                    
-                    <!-- API信息显示 -->
-                    <div class="text-xs text-gray-500 flex justify-between items-center">
-                        <span>已选API数量：<span id="selectedApiCount" class="text-white">0</span></span>
-                        <span id="siteStatus" class="ml-2"></span>
-                    </div>
-                </div>
+                 <!-- 4.0.1 数据源：采集源 / 网页源分开两张卡，由 api_management.js / web_sites.js 渲染 -->
+                <div id="srcApiCard" class="lv-src-card"></div>
+                <div id="srcWebCard" class="lv-src-card"></div>
 
-                <!-- 自定义API管理区域 -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <div class="flex justify-between items-center mb-2">
-                        <label class="block text-sm font-medium text-gray-400 border-b border-[#333] w-full pb-1">自定义API</label>
-                        <button onclick="showAddCustomApiForm()" class="bg-[#333] hover:bg-[#444] text-white w-6 h-6 rounded-full text-center leading-none text-lg ml-1">+</button>
-                    </div>
-                    <div id="customApisList" class="max-h-32 overflow-y-auto mb-2">
-                        <!-- 自定义API将显示在这里 -->
-                    </div>
-                    
-                    <!-- 添加自定义API表单 (默认隐藏) -->
-                    <div id="addCustomApiForm" class="hidden mt-2 p-2 bg-[#191919] rounded-lg">
-                        <input type="text" id="customApiName" placeholder="API名称" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                        <input type="text" id="customApiUrl" placeholder="https://abc.com" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                        <!-- 新增 detail 地址输入框 -->
-                        <input type="text" id="customApiDetail" placeholder="detail地址（可选）" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                        <!-- 添加成人内容切换 -->
-                        <div class="flex items-center mb-2">
-                            <input type="checkbox" id="customApiIsAdult" class="form-checkbox h-4 w-4 text-pink-500 bg-[#222] border border-[#333]">
-                            <label for="customApiIsAdult" class="ml-2 text-xs text-pink-400">黄色资源站</label>
-                        </div>
-                        <div class="flex space-x-2">
-                            <button onclick="addCustomApi()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs">添加</button>
-                            <button onclick="cancelAddCustomApi()" class="bg-[#444] hover:bg-[#555] text-white px-3 py-1 rounded text-xs">取消</button>
-                        </div>
-                    </div>
-                </div>
-                
                 <!-- 内容过滤设置区域 -->
                 <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
                     <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">功能开关</label>
@@ -566,6 +517,7 @@
         window._jsSha256 = window.sha256;
     </script>
     <script src="js/config.js"></script>
+    <script src="js/source_pool.js"></script>
     <!-- 3.4.2：观看记录/续看唯一数据层；首次启动把 3.4.1 之前的坏记录整份清掉 -->
     <script src="js/resume_core.js"></script>
     <script>try { window.LVHist && window.LVHist.migrate(); } catch (e) {}</script>

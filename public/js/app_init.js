@@ -56,35 +56,15 @@ function initializeApp() {
     // 渲染搜索历史
     if (typeof renderSearchHistory === 'function') renderSearchHistory(); else console.warn("renderSearchHistory not found, assuming it's in another module like ui.js or history.js");
     
-    // 设置默认API选择（如果是第一次加载）
+    // 4.0.1：源由 source_pool.js 统一迁移/默认；这里只处理非源类的首装开关。
     if (!localStorage.getItem('hasInitializedDefaults')) {
-        // 首装兜底源：与 remote/sources.json 一致的 6 个实测可用源。
-        // 旧的 天涯/小猫咪/暴风/电影天堂/如意 实测全部连不上，不能再当默认。
-        var FALLBACK_SOURCES = [
-            { name: '360资源', url: 'https://360zy.com' },
-            { name: '魔都资源', url: 'https://www.mdzyapi.com' },
-            { name: '非凡资源', url: 'https://ffzy.tv' },
-            { name: '量子资源', url: 'https://lzizy1.com' },
-            { name: '红牛资源', url: 'https://www.hongniuzy2.com' },
-            { name: '火狐资源', url: 'https://hhzyapi.com' }
-        ];
-        localStorage.setItem('customAPIs', JSON.stringify(FALLBACK_SOURCES));
-        selectedAPIs = FALLBACK_SOURCES.map(function (s, i) { return 'custom_' + i; });
-        localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-        
-        // 默认选中过滤开关
         localStorage.setItem('yellowFilterEnabled', 'true');
-        localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true'); // Assuming PLAYER_CONFIG is global or defined elsewhere
-        
-        // 默认启用豆瓣功能
+        localStorage.setItem(PLAYER_CONFIG.adFilteringStorage, 'true');
         localStorage.setItem('doubanEnabled', 'true');
-        // 默认关闭新旧豆瓣API模式（即使用旧API）
         localStorage.setItem('doubanApiMode', 'false');
-
-        // 标记已初始化默认值
         localStorage.setItem('hasInitializedDefaults', 'true');
     }
-    
+
     // 设置黄色内容过滤开关初始状态
     const yellowFilterToggle = document.getElementById('yellowFilterToggle');
     if (yellowFilterToggle) {

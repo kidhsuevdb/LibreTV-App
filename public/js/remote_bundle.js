@@ -94,32 +94,41 @@
     });
   }
 
-  /* ---------- 1. 远程源 ---------- */
+  /* ---------- 1. 远程源：只做「池子增补」，不再覆盖用户的勾选 ---------- */
   function syncSources() {
     return getJSON('sources.json', 6000).then(function (data) {
       if (!data || !Array.isArray(data.sources) || !data.sources.length) return false;
       var ver = String(data.version || data.sources.length);
       if (localStorage.getItem(K_VER) === ver) return false;
-      var list = data.sources.filter(function (s) {
-        return s && s.url && /^https?:\/\//.test(s.url);
-      }).map(function (s) {
-        return {
-          name: String(s.name || '源'),
-          url: String(s.url).replace(/\/+$/, ''),
-          detail: s.detail || '',
-          isAdult: !!s.adult
-        };
+      var sites = (typeof API_SITES !== 'undefined') ? API_SITES : null;
+      if (!sites) return false;
+      var added = 0;
+      data.sources.forEach(function (s) {
+        if (!s || !s.url || !/^https?:\/\//.test(s.url)) return;
+        var u = String(s.url).replace(/\/+$/, '');
+        var id = String(s.id || '').replace(/[^a-zA-Z0-9_]/g, '');
+        if (!id) id = 'r' + Math.abs(hash(u)).toString(36);
+        if (sites[id]) return;
+        var dup = false;
+        Object.keys(sites).forEach(function (k) {
+          if (String(sites[k].api || '').replace(/\/+$/, '') === u) dup = true;
+        });
+        if (dup) return;
+        sites[id] = { api: u, name: String(s.name || id), detail: String(s.detail || '') };
+        added++;
       });
-      if (!list.length) return false;
-      localStorage.setItem('customAPIs', JSON.stringify(list));
-      localStorage.setItem('selectedAPIs', JSON.stringify(list.map(function (_, i) {
-        return 'custom_' + i;
-      })));
-      localStorage.setItem('hasInitializedDefaults', 'true');
       localStorage.setItem(K_VER, ver);
-      log('源已更新到', ver, list.length + '个');
-      return true;
+      log('池子增补', added, '个，版本', ver);
+      if (added && window.LVSourceSettings && LVSourceSettings.render) {
+        try { LVSourceSettings.render(); } catch (e) {}
+      }
+      return false; /* 不再整页 reload */
     });
+  }
+  function hash(str) {
+    var h = 0, i;
+    for (i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    return h;
   }
 
   /* ---------- 2. 封面修复 ---------- */
@@ -224,32 +233,6 @@
     } catch (e) {
       log('observer fail', e);
     }
-  }
-
-  /* ---------- 1. 远程源 ---------- */
-  function syncSources() {
-    return getJSON('sources.json', 6000).then(function (data) {
-      if (!data || !Array.isArray(data.sources) || !data.sources.length) return false;
-      var ver = String(data.version || data.sources.length);
-      if (localStorage.getItem(K_VER) === ver) return false;
-      var list = data.sources.filter(function (s) {
-        return s && s.url && /^https?:\/\//.test(s.url);
-      }).map(function (s) {
-        return {
-          name: String(s.name || '源'),
-          url: String(s.url).replace(/\/+$/, ''),
-          detail: s.detail || '',
-          isAdult: !!s.adult
-        };
-      });
-      if (!list.length) return false;
-      localStorage.setItem('customAPIs', JSON.stringify(list));
-      localStorage.setItem('selectedAPIs', JSON.stringify(list.map(function (_, i) { return 'custom_' + i; })));
-      localStorage.setItem('hasInitializedDefaults', 'true');
-      localStorage.setItem(K_VER, ver);
-      log('源已更新到', ver, list.length + '个');
-      return true;
-    });
   }
 
   /* ---------- 2. 封面修复 ---------- */

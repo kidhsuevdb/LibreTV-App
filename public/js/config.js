@@ -43,9 +43,9 @@ const API_SITES = {
         name: '小猫咪资源',
     },
     ffzy: {
-        api: 'http://ffzy5.tv',
+        api: 'https://ffzy.tv',
         name: '非凡影视',
-        detail: 'http://ffzy5.tv',
+        detail: 'https://ffzy.tv',
     },
     heimuer: {
         api: 'https://json.heimuer.xyz',
@@ -137,6 +137,11 @@ const API_SITES = {
     guangsu: {
         api: 'https://api.guangsuapi.com',
         name: '光速资源'
+    },
+    // 4.0.1：TVBox 汇总里实测可用的新源（1080P 主列表，分片 206）
+    dyttcj: {
+        api: 'https://api.dyttcj.com',
+        name: '天堂资源'
     },
     testSource: {
         api: 'https://www.example.com',
@@ -309,3 +314,7 @@ const DOUBAN_CHART_GENRE_IDS = {
     "黑色电影": 31
     // IDs 9 和 21 似乎不存在
 };
+
+// 4.0.1：显式挂到 window。search_logic / lv_reach / player_rail 都按 window.API_SITES 取，
+// 顶层 const 不会自动成为 window 属性，之前内置源在搜索里被静默跳过。
+if (typeof window !== 'undefined') window.API_SITES = API_SITES;

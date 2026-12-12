@@ -1,390 +1,598 @@
-// 初始化API复选框
-function initAPICheckboxes() {
-    const container = document.getElementById('apiCheckboxes');
-    if (!container) {
-        console.error("API checkboxes container not found!");
-        return;
-    }
-    container.innerHTML = '';
+/* ============================================================
+ * 4.0.1 · 设置页「采集源」卡片（原内置 API + 自定义 API 合并）
+ *
+ * 设计原则：
+ *   1. 一张卡只放一种能力：采集源（直连 API）与网页源分开。
+ *   2. 行 = 源：状态灯 / 名称 / 域名 / 延迟 / 开关 / ⋯（测试·改地址·停用）
+ *   3. 生命周期：内置源只停用不删除，可改地址；自定义源才真删。
+ *   4. 「更新源」= 全池深度测（搜索→m3u8→首分片），通过的自动收录并勾选。
+ *
+ * 兼容 Chromium 74；不碰搜索/播放逻辑，只改 selectedAPIs 与 API_SITES 地址。
+ * ============================================================ */
+(function () {
+  'use strict';
 
-    // 添加普通API组标题
-    const normaldiv = document.createElement('div');
-    normaldiv.id = 'normaldiv';
-    normaldiv.className = 'grid grid-cols-2 gap-2';
-    const normalTitle = document.createElement('div');
-    normalTitle.className = 'api-group-title';
-    normalTitle.textContent = '普通资源';
-    normaldiv.appendChild(normalTitle);
-    
-    // 创建普通API源的复选框
-    Object.keys(API_SITES).forEach(apiKey => { // Assuming API_SITES is global or defined elsewhere
-        const api = API_SITES[apiKey];
-        if (api.adult) return; // 跳过成人内容API，稍后添加
-        
-        const checked = selectedAPIs.includes(apiKey); // selectedAPIs from app_globals.js
-        
-        const checkbox = document.createElement('div');
-        checkbox.className = 'flex items-center';
-        checkbox.innerHTML = `
-            <input type="checkbox" id="api_${apiKey}" 
-                   class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]" 
-                   ${checked ? 'checked' : ''} 
-                   data-api="${apiKey}">
-            <label for="api_${apiKey}" class="ml-1 text-xs text-gray-400 truncate">${api.name}</label>
-        `;
-        normaldiv.appendChild(checkbox);
-        
-        // 添加事件监听器
-        checkbox.querySelector('input').addEventListener('change', function() {
-            updateSelectedAPIs();
-            checkAdultAPIsSelected();
-        });
+  var K_LAST = 'lvSrcLastV1';
+  var running = false;
+
+  function log() {
+    try { console.log.apply(console, ['[srcui]'].concat([].slice.call(arguments))); } catch (e) {}
+  }
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
-    container.appendChild(normaldiv);
-
-    // 添加成人API列表
-    addAdultAPI();
-
-    // 初始检查成人内容状态
-    checkAdultAPIsSelected();
-}
-
-// 添加成人API列表
-function addAdultAPI() {
-    // Assuming HIDE_BUILTIN_ADULT_APIS is global or defined elsewhere
-    if (!HIDE_BUILTIN_ADULT_APIS && (localStorage.getItem('yellowFilterEnabled') === 'false')) {
-        const container = document.getElementById('apiCheckboxes');
-        if (!container) return;
-
-        // 添加成人API组标题
-        const adultdiv = document.createElement('div');
-        adultdiv.id = 'adultdiv';
-        adultdiv.className = 'grid grid-cols-2 gap-2';
-        const adultTitle = document.createElement('div');
-        adultTitle.className = 'api-group-title adult';
-        adultTitle.innerHTML = `黄色资源采集站 <span class="adult-warning">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-        </span>`;
-        adultdiv.appendChild(adultTitle);
-        
-        // 创建成人API源的复选框
-        Object.keys(API_SITES).forEach(apiKey => { // Assuming API_SITES is global
-            const api = API_SITES[apiKey];
-            if (!api.adult) return; // 仅添加成人内容API
-            
-            const checked = selectedAPIs.includes(apiKey); // selectedAPIs from app_globals.js
-            
-            const checkbox = document.createElement('div');
-            checkbox.className = 'flex items-center';
-            checkbox.innerHTML = `
-                <input type="checkbox" id="api_${apiKey}" 
-                       class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333] api-adult" 
-                       ${checked ? 'checked' : ''} 
-                       data-api="${apiKey}">
-                <label for="api_${apiKey}" class="ml-1 text-xs text-pink-400 truncate">${api.name}</label>
-            `;
-            adultdiv.appendChild(checkbox);
-            
-            // 添加事件监听器
-            checkbox.querySelector('input').addEventListener('change', function() {
-                updateSelectedAPIs();
-                checkAdultAPIsSelected();
-            });
-        });
-        container.appendChild(adultdiv);
+  }
+  function readLast() {
+    try { return JSON.parse(localStorage.getItem(K_LAST) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function writeLast(m) {
+    try { localStorage.setItem(K_LAST, JSON.stringify(m)); } catch (e) {}
+  }
+  function lastOf(id) { return readLast()[id] || null; }
+  function hostOf(u) {
+    var m = String(u || '').match(/^https?:\/\/([^\/]+)/i);
+    return m ? m[1] : String(u || '').replace(/^https?:\/\//i, '');
+  }
+  function fmtMs(ms) {
+    if (!ms && ms !== 0) return '';
+    return ms < 1000 ? ms + 'ms' : (ms / 1000).toFixed(1) + 's';
+  }
+  function fmtAgo(ts) {
+    if (!ts) return '还没体检';
+    var d = new Date(ts);
+    function p(n) { return n < 10 ? '0' + n : n; }
+    return (d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function pool() { return window.LVSourcePool || null; }
+  function sel() {
+    return Array.isArray(selectedAPIs) ? selectedAPIs : [];
+  }
+  function setSel(a) {
+    selectedAPIs = a;
+    try { localStorage.setItem('selectedAPIs', JSON.stringify(a)); } catch (e) {}
+    if (typeof window.LVSourcePool !== 'undefined' && LVSourcePool.markKnown) {
+      LVSourcePool.markKnown(a.filter(function (id) { return id.indexOf('custom_') !== 0; }));
     }
-}
+    try { if (window.LVReach && LVReach.reset) LVReach.reset(); } catch (e) {}
+    updateCounts();
+  }
+  function isCustom(id) { return /^custom_\d+$/.test(id); }
+  function customIndexOf(id) { return parseInt(String(id).slice(7), 10); }
 
-// 检查是否有成人API被选中
-function checkAdultAPIsSelected() {
-    const adultBuiltinCheckboxes = document.querySelectorAll('#apiCheckboxes .api-adult:checked');
-    const customApiCheckboxes = document.querySelectorAll('#customApisList .api-adult:checked'); // Assuming #customApisList exists
-    
-    const hasAdultSelected = adultBuiltinCheckboxes.length > 0 || customApiCheckboxes.length > 0;
-    
-    const yellowFilterToggle = document.getElementById('yellowFilterToggle');
-    if (!yellowFilterToggle) return;
+  /* ---------------- 样式 ---------------- */
+  function injectCss() {
+    if ($('lvSrcCss')) return;
+    var st = document.createElement('style');
+    st.id = 'lvSrcCss';
+    st.textContent = [
+      '.lv-src-card{background:#151515;border:1px solid #242424;border-radius:12px;padding:12px 12px 10px;margin-bottom:14px}',
+      '.lv-src-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}',
+      '.lv-src-title{font-size:14px;color:#e5e7eb;font-weight:600;line-height:1.3}',
+      '.lv-src-title small{display:block;font-weight:400;font-size:11px;color:#7b869c;margin-top:3px}',
+      '.lv-src-actions{display:flex;gap:6px;flex-shrink:0}',
+      '.lv-src-btn{background:#1e2534;border:1px solid #2d3748;color:#dbe3f0;border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer}',
+      '.lv-src-btn[disabled]{opacity:.5}',
+      '.lv-src-btn.pri{background:#be185d;border-color:#be185d;color:#fff}',
+      '.lv-src-meta{font-size:11px;color:#6b7280;margin:6px 0 2px}',
+      '.lv-src-row{display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #1d2330;min-height:40px}',
+      '.lv-src-row:last-child{border-bottom:0}',
+      '.lv-src-dot{width:8px;height:8px;border-radius:50%;background:#4b5563;flex:0 0 auto}',
+      '.lv-src-dot.ok{background:#34d399;box-shadow:0 0 6px rgba(52,211,153,.6)}',
+      '.lv-src-dot.bad{background:#f87171}',
+      '.lv-src-main{flex:1;min-width:0}',
+      '.lv-src-name{font-size:12.5px;color:#dbe3f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.lv-src-name .lv-src-tag{font-size:9px;color:#93c5fd;border:1px solid #1e40af;border-radius:4px;padding:0 3px;margin-left:4px;vertical-align:1px}',
+      '.lv-src-host{font-size:10.5px;color:#6b7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}',
+      '.lv-src-ms{font-size:10.5px;color:#8b95a7;flex:0 0 auto}',
+      '.lv-src-ms.bad{color:#f87171}',
+      '.lv-src-switch{width:34px;height:19px;border-radius:10px;background:#374151;border:0;position:relative;flex:0 0 auto;cursor:pointer}',
+      '.lv-src-switch:after{content:"";position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:50%;background:#e5e7eb;transition:transform .15s}',
+      '.lv-src-switch.on{background:#be185d}',
+      '.lv-src-switch.on:after{transform:translateX(15px)}',
+      '.lv-src-more{background:none;border:0;color:#8b95a7;font-size:18px;line-height:1;padding:2px 4px;cursor:pointer}',
+      '.lv-src-fold{font-size:11.5px;color:#7b869c;padding:8px 2px 2px;cursor:pointer;user-select:none}',
+      '.lv-src-offlist{opacity:.75}',
+      '.lv-src-add{width:100%;background:none;border:1px dashed #333c4d;color:#93a3bd;border-radius:8px;padding:7px;font-size:12px;margin-top:8px;cursor:pointer}',
+      '.lv-src-form{margin-top:8px;background:#101318;border:1px solid #242b38;border-radius:10px;padding:8px}',
+      '.lv-src-form input{width:100%;box-sizing:border-box;background:#0b0e13;border:1px solid #2a3242;color:#e5e7eb;border-radius:7px;padding:6px 8px;font-size:12px;margin-bottom:6px}',
+      '.lv-src-form .row{display:flex;gap:6px}',
+      '.lv-src-form .row .lv-src-btn{flex:1}',
+      '.lv-src-menu{position:absolute;right:10px;background:#1b2130;border:1px solid #2d3748;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.55);z-index:60;overflow:hidden;min-width:132px}',
+      '.lv-src-menu button{display:block;width:100%;background:none;border:0;border-bottom:1px solid #232b3a;color:#dbe3f0;text-align:left;padding:10px 12px;font-size:12.5px;cursor:pointer}',
+      '.lv-src-menu button:last-child{border-bottom:0}',
+      '.lv-src-menu button.danger{color:#f87171}',
+      '#lvSrcMask{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:2147483000;display:flex;align-items:flex-end;justify-content:center}',
+      '#lvSrcMask .lv-src-panel{width:100%;max-width:640px;max-height:82vh;overflow:auto;background:#141414;border:1px solid #2c2c2c;border-radius:16px 16px 0 0;padding:14px;color:#eee;box-sizing:border-box}',
+      '.lv-src-sheet-h{display:flex;align-items:center;justify-content:space-between;font-size:14px;margin-bottom:10px}',
+      '.lv-src-sheet-h button{background:none;border:0;color:#93a3bd;font-size:13px;cursor:pointer}',
+      '.lv-src-prog{height:5px;background:#232b3a;border-radius:3px;overflow:hidden;margin:6px 0 10px}',
+      '.lv-src-prog i{display:block;height:100%;background:#ec4899;width:0;transition:width .2s}',
+      '.lv-src-log{font-size:11.5px;line-height:1.7;max-height:44vh;overflow:auto;color:#9aa4b5}',
+      '.lv-src-log .ok{color:#34d399}',
+      '.lv-src-log .bad{color:#f87171}',
+      '.lv-src-confirm{font-size:13px;color:#c7d0de;line-height:1.6;margin:4px 0 14px}',
+      '.lv-src-btnrow{display:flex;gap:8px}',
+      '.lv-src-btnrow .lv-src-btn{flex:1;padding:9px 10px;font-size:13px}',
+      '@media(max-width:360px){.lv-src-ms{display:none}}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
 
-    const yellowFilterContainer = yellowFilterToggle.closest('div').parentNode;
-    const filterDescription = yellowFilterContainer.querySelector('p.filter-description');
-    
-    if (hasAdultSelected) {
-        yellowFilterToggle.checked = false;
-        yellowFilterToggle.disabled = true;
-        localStorage.setItem('yellowFilterEnabled', 'false');
-        
-        yellowFilterContainer.classList.add('filter-disabled');
-        if (filterDescription) {
-            filterDescription.innerHTML = '<strong class="text-pink-300">选中黄色资源站时无法启用此过滤</strong>';
-        }
-        
-        const existingTooltip = yellowFilterContainer.querySelector('.filter-tooltip');
-        if (existingTooltip) existingTooltip.remove();
-    } else {
-        yellowFilterToggle.disabled = false;
-        yellowFilterContainer.classList.remove('filter-disabled');
-        
-        if (filterDescription) {
-            filterDescription.innerHTML = '过滤"伦理片"等黄色内容';
-        }
-        
-        const existingTooltip = yellowFilterContainer.querySelector('.filter-tooltip');
-        if (existingTooltip) existingTooltip.remove();
-    }
-}
-
-// 渲染自定义API列表
-function renderCustomAPIsList() {
-    const container = document.getElementById('customApisList');
-    if (!container) return;
-    
-    if (customAPIs.length === 0) { // customAPIs from app_globals.js
-        container.innerHTML = '<p class="text-xs text-gray-500 text-center my-2">未添加自定义API</p>';
-        return;
-    }
-    
-    container.innerHTML = '';
-    customAPIs.forEach((api, index) => {
-        const apiItem = document.createElement('div');
-        apiItem.className = 'flex items-center justify-between p-1 mb-1 bg-[#222] rounded';
-        const textColorClass = api.isAdult ? 'text-pink-400' : 'text-white';
-        const adultTag = api.isAdult ? '<span class="text-xs text-pink-400 mr-1">(18+)</span>' : '';
-        const detailLine = api.detail ? `<div class="text-xs text-gray-400 truncate">detail: ${api.detail}</div>` : '';
-        apiItem.innerHTML = `
-            <div class="flex items-center flex-1 min-w-0">
-                <input type="checkbox" id="custom_api_${index}" 
-                       class="form-checkbox h-3 w-3 text-blue-600 mr-1 ${api.isAdult ? 'api-adult' : ''}" 
-                       ${selectedAPIs.includes('custom_' + index) ? 'checked' : ''} 
-                       data-custom-index="${index}">
-                <div class="flex-1 min-w-0">
-                    <div class="text-xs font-medium ${textColorClass} truncate">
-                        ${adultTag}${api.name}
-                    </div>
-                    <div class="text-xs text-gray-500 truncate">${api.url}</div>
-                    ${detailLine}
-                </div>
-            </div>
-            <div class="flex items-center">
-                <button class="text-blue-500 hover:text-blue-700 text-xs px-1" onclick="editCustomApi(${index})">✎</button>
-                <button class="text-red-500 hover:text-red-700 text-xs px-1" onclick="removeCustomApi(${index})">✕</button>
-            </div>
-        `;
-        container.appendChild(apiItem);
-        apiItem.querySelector('input').addEventListener('change', function() {
-            updateSelectedAPIs();
-            checkAdultAPIsSelected();
-        });
+  /* ---------------- 共享弹层 ---------------- */
+  function closeSheet() {
+    var m = $('lvSrcMask');
+    if (m && m.parentNode) m.parentNode.removeChild(m);
+  }
+  function sheet(title, bodyHtml, onMount) {
+    closeSheet();
+    var mask = document.createElement('div');
+    mask.id = 'lvSrcMask';
+    mask.className = 'lv-src-mask';
+    mask.innerHTML = '<div class="lv-src-panel"><div class="lv-src-sheet-h"><span>' + esc(title) + '</span>'
+      + '<button type="button" data-x>关闭</button></div>' + bodyHtml + '</div>';
+    document.body.appendChild(mask);
+    mask.addEventListener('click', function (e) {
+      if (e.target === mask) closeSheet();
     });
-}
+    var x = mask.querySelector('[data-x]');
+    if (x) x.addEventListener('click', closeSheet);
+    if (onMount) onMount(mask);
+    return mask;
+  }
+  window.LVSrcUI = { sheet: sheet, closeSheet: closeSheet, esc: esc, ensureCss: injectCss, toast: function (m, t) { if (typeof showToast === 'function') showToast(m, t || 'info'); } };
 
-// 编辑自定义API
-function editCustomApi(index) {
-    if (index < 0 || index >= customAPIs.length) return; // customAPIs from app_globals.js
-    const api = customAPIs[index];
-    document.getElementById('customApiName').value = api.name;
-    document.getElementById('customApiUrl').value = api.url;
-    document.getElementById('customApiDetail').value = api.detail || '';
-    const isAdultInput = document.getElementById('customApiIsAdult');
-    if (isAdultInput) isAdultInput.checked = api.isAdult || false;
-    const form = document.getElementById('addCustomApiForm');
-    if (form) {
-        form.classList.remove('hidden');
-        const buttonContainer = form.querySelector('div:last-child');
-        buttonContainer.innerHTML = `
-            <button type="button" onclick="updateCustomApi(${index})" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs">更新</button>
-            <button type="button" onclick="cancelEditCustomApi()" class="bg-[#444] hover:bg-[#555] text-white px-3 py-1 rounded text-xs">取消</button>
-        `;
+  function confirmBox(title, msg, okText, cb, danger) {
+    sheet(title, '<div class="lv-src-confirm">' + esc(msg) + '</div>'
+      + '<div class="lv-src-btnrow"><button class="lv-src-btn" data-no>取消</button>'
+      + '<button class="lv-src-btn ' + (danger ? 'pri' : '') + '" data-yes>' + esc(okText) + '</button></div>',
+      function (m) {
+        m.querySelector('[data-no]').addEventListener('click', closeSheet);
+        m.querySelector('[data-yes]').addEventListener('click', function () { closeSheet(); cb(); });
+      });
+  }
+
+  /* ---------------- 行 ---------------- */
+  function dotClass(id) {
+    var l = lastOf(id);
+    if (!l) return '';
+    return l.ok ? 'ok' : 'bad';
+  }
+  function msText(id) {
+    var l = lastOf(id);
+    if (!l) return '';
+    return l.ok ? fmtMs(l.ms) : (l.reason || '不可用');
+  }
+  function builtinName(id) {
+    var p = pool();
+    return p ? p.nameOf(id) : id;
+  }
+  function builtinApi(id) {
+    var p = pool();
+    var s = p ? p.siteOf(id) : null;
+    return s ? s.api : '';
+  }
+  function customName(i) {
+    var c = (typeof customAPIs !== 'undefined' && customAPIs) ? customAPIs[i] : null;
+    return c ? (c.name || '自定义源') : '';
+  }
+  function customUrl(i) {
+    var c = (typeof customAPIs !== 'undefined' && customAPIs) ? customAPIs[i] : null;
+    return c ? (c.url || c.api || '') : '';
+  }
+
+  function rowHtml(id) {
+    var custom = isCustom(id);
+    var i = custom ? customIndexOf(id) : -1;
+    var name = custom ? customName(i) : builtinName(id);
+    var url = custom ? customUrl(i) : builtinApi(id);
+    var on = sel().indexOf(id) >= 0;
+    var tag = custom ? '<span class="lv-src-tag">自定义</span>' : '';
+    var extra = custom ? '' : (pool() && pool().overrideOf(id) ? '<span class="lv-src-tag" style="color:#fbbf24;border-color:#92400e">改址</span>' : '');
+    return '<div class="lv-src-row" data-id="' + esc(id) + '">'
+      + '<span class="lv-src-dot ' + dotClass(id) + '"></span>'
+      + '<div class="lv-src-main"><div class="lv-src-name">' + esc(name) + tag + extra + '</div>'
+      + '<div class="lv-src-host">' + esc(hostOf(url)) + '</div></div>'
+      + '<span class="lv-src-ms ' + (lastOf(id) && !lastOf(id).ok ? 'bad' : '') + '">' + esc(msText(id)) + '</span>'
+      + '<button class="lv-src-switch ' + (on ? 'on' : '') + '" role="switch" aria-checked="' + on + '" data-toggle="' + esc(id) + '" type="button"></button>'
+      + '<button class="lv-src-more" type="button" data-more="' + esc(id) + '">⋯</button>'
+      + '</div>';
+  }
+
+  /* ---------------- 菜单 ---------------- */
+  function openMenu(btn, id) {
+    var old = document.querySelector('.lv-src-menu');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var custom = isCustom(id);
+    var items = '<button type="button" data-act="test">测试这个源</button>';
+    if (!custom) items += '<button type="button" data-act="edit">改地址</button>';
+    if (custom) items += '<button type="button" data-act="edit">编辑名称/地址</button>';
+    items += '<button type="button" data-act="' + (custom ? 'remove' : 'stop') + '" class="danger">' + (custom ? '删除' : '停用') + '</button>';
+    var m = document.createElement('div');
+    m.className = 'lv-src-menu lv-panel';
+    m.innerHTML = items;
+    document.body.appendChild(m);
+    var r = btn.getBoundingClientRect();
+    m.style.top = (r.bottom + window.scrollY + 4) + 'px';
+    m.style.left = Math.max(8, Math.min(r.right - 132, window.innerWidth - 140)) + 'px';
+    m.style.right = 'auto';
+    m.style.position = 'absolute';
+    function away(e) {
+      if (!m.contains(e.target) && e.target !== btn) { cleanup(); }
     }
-}
-
-// 更新自定义API
-function updateCustomApi(index) {
-    if (index < 0 || index >= customAPIs.length) return; // customAPIs from app_globals.js
-    const nameInput = document.getElementById('customApiName');
-    const urlInput = document.getElementById('customApiUrl');
-    const detailInput = document.getElementById('customApiDetail');
-    const isAdultInput = document.getElementById('customApiIsAdult');
-    const name = nameInput.value.trim();
-    let url = urlInput.value.trim();
-    const detail = detailInput ? detailInput.value.trim() : '';
-    const isAdult = isAdultInput ? isAdultInput.checked : false;
-    if (!name || !url) {
-        if (typeof showToast === 'function') showToast('请输入API名称和链接', 'warning'); else console.warn('showToast not defined');
-        return;
+    function cleanup() {
+      if (m.parentNode) m.parentNode.removeChild(m);
+      document.removeEventListener('click', away, true);
     }
-    if (!/^https?:\/\/.+/.test(url)) {
-        if (typeof showToast === 'function') showToast('API链接格式不正确，需以http://或https://开头', 'warning'); else console.warn('showToast not defined');
-        return;
-    }
-    if (url.endsWith('/')) url = url.slice(0, -1);
-    customAPIs[index] = { name, url, detail, isAdult }; // customAPIs from app_globals.js
-    localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
-    renderCustomAPIsList();
-    checkAdultAPIsSelected();
-    restoreAddCustomApiButtons();
-    nameInput.value = '';
-    urlInput.value = '';
-    if (detailInput) detailInput.value = '';
-    if (isAdultInput) isAdultInput.checked = false;
-    document.getElementById('addCustomApiForm').classList.add('hidden');
-    if (typeof showToast === 'function') showToast('已更新自定义API: ' + name, 'success'); else console.log('Updated custom API: ' + name);
-}
+    setTimeout(function () { document.addEventListener('click', away, true); }, 0);
+    m.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var act = b.getAttribute('data-act');
+        cleanup();
+        if (act === 'test') testOne(id);
+        if (act === 'edit') editSource(id);
+        if (act === 'stop') stopSource(id);
+        if (act === 'remove') removeCustom(id);
+      });
+    });
+  }
 
-// 取消编辑自定义API
-function cancelEditCustomApi() {
-    document.getElementById('customApiName').value = '';
-    document.getElementById('customApiUrl').value = '';
-    document.getElementById('customApiDetail').value = '';
-    const isAdultInput = document.getElementById('customApiIsAdult');
-    if (isAdultInput) isAdultInput.checked = false;
-    
-    document.getElementById('addCustomApiForm').classList.add('hidden');
-    restoreAddCustomApiButtons();
-}
+  /* ---------------- 动作 ---------------- */
+  function toggle(id, on) {
+    var a = sel().slice();
+    var at = a.indexOf(id);
+    if (on && at < 0) a.push(id);
+    if (!on && at >= 0) a.splice(at, 1);
+    setSel(a);
+    render();
+  }
+  function stopSource(id) {
+    toggle(id, false);
+    LVSrcUI.toast('已停用，源还在「已停用」里，随时能开回来', 'info');
+  }
+  function removeCustom(id) {
+    var i = customIndexOf(id);
+    var name = customName(i);
+    confirmBox('删除自定义源', '「' + name + '」会从列表和勾选里一起删掉，确定？', '删除', function () {
+      resetCustomSelection(id);
+      render();
+      LVSrcUI.toast('已删除 ' + name, 'info');
+    }, true);
+  }
+  function resetCustomSelection(id) {
+    var i = customIndexOf(id);
+    customAPIs.splice(i, 1);
+    try { localStorage.setItem('customAPIs', JSON.stringify(customAPIs)); } catch (e) {}
+    var a = sel().filter(function (x) { return x !== id; }).map(function (x) {
+      var m = /^custom_(\d+)$/.exec(x);
+      if (!m) return x;
+      var n = parseInt(m[1], 10);
+      return n > i ? 'custom_' + (n - 1) : x;
+    });
+    setSel(a);
+  }
 
-// 恢复自定义API添加按钮
-function restoreAddCustomApiButtons() {
-    const form = document.getElementById('addCustomApiForm');
-    if (!form) return;
-    const buttonContainer = form.querySelector('div:last-child');
-    if (!buttonContainer) return;
-    buttonContainer.innerHTML = `
-        <button type="button" onclick="addCustomApi()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs">添加</button>
-        <button type="button" onclick="cancelAddCustomApi()" class="bg-[#444] hover:bg-[#555] text-white px-3 py-1 rounded text-xs">取消</button>
-    `;
-}
+  function testOne(id) {
+    LVSrcUI.toast('正在测试 ' + (isCustom(id) ? customName(customIndexOf(id)) : builtinName(id)) + '…', 'info');
+    var target = id;
+    var api = isCustom(id) ? customUrl(customIndexOf(id)) : builtinApi(id);
+    if (!api) { LVSrcUI.toast('没有地址', 'warning'); return; }
+    // 自定义源临时塞进 API_SITES 让测试统一走同一个入口
+    var tmpId = isCustom(id) ? ('__custom_test__' + customIndexOf(id)) : id;
+    var sites = (typeof API_SITES !== 'undefined') ? API_SITES : null;
+    if (!sites || !pool()) { LVSrcUI.toast('源池未加载', 'warning'); return; }
+    var backup = sites[tmpId];
+    sites[tmpId] = { api: api, name: 'tmp' };
+    pool().deepTest(tmpId).then(function (r) {
+      if (!backup) delete sites[tmpId]; else sites[tmpId] = backup;
+      var last = readLast();
+      last[target] = { ok: r.ok, ms: r.ms, reason: r.reason, at: Date.now() };
+      writeLast(last);
+      render();
+      LVSrcUI.toast(r.ok ? ('通了 · ' + fmtMs(r.ms)) : ('不通：' + (r.reason || '未知')), r.ok ? 'success' : 'warning');
+    });
+  }
 
-// 更新选中的API列表
-function updateSelectedAPIs() {
-    const builtInApiCheckboxes = document.querySelectorAll('#apiCheckboxes input:checked');
-    const builtInApis = Array.from(builtInApiCheckboxes).map(input => input.dataset.api);
-    
-    const customApiCheckboxes = document.querySelectorAll('#customApisList input:checked');
-    const customApiIndices = Array.from(customApiCheckboxes).map(input => 'custom_' + input.dataset.customIndex);
-    
-    selectedAPIs = [...builtInApis, ...customApiIndices]; // selectedAPIs from app_globals.js
-    localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-    updateSelectedApiCount();
-}
-
-// 更新选中的API数量显示
-function updateSelectedApiCount() {
-    const countEl = document.getElementById('selectedApiCount');
-    if (countEl) {
-        countEl.textContent = selectedAPIs.length; // selectedAPIs from app_globals.js
-    }
-}
-
-// 全选或取消全选API
-function selectAllAPIs(selectAll = true, excludeAdult = false) {
-    const checkboxes = document.querySelectorAll('#apiCheckboxes input[type="checkbox"]');
-    checkboxes.forEach(checkbox => {
-        if (excludeAdult && checkbox.classList.contains('api-adult')) {
-            checkbox.checked = false;
+  function editSource(id) {
+    var custom = isCustom(id);
+    var i = custom ? customIndexOf(id) : -1;
+    var name = custom ? customName(i) : builtinName(id);
+    var url = custom ? customUrl(i) : builtinApi(id);
+    sheet(custom ? '编辑自定义源' : '改地址', '<div class="lv-src-form" style="margin-top:0">'
+      + '<input id="lvEdName" placeholder="名称" value="' + esc(name) + '">'
+      + '<input id="lvEdUrl" placeholder="https://站点" value="' + esc(url) + '">'
+      + '<div class="row"><button class="lv-src-btn" data-no>取消</button><button class="lv-src-btn pri" data-yes>保存并测试</button></div>'
+      + '</div>', function (m) {
+      m.querySelector('[data-no]').addEventListener('click', closeSheet);
+      m.querySelector('[data-yes]').addEventListener('click', function () {
+        var nm = m.querySelector('#lvEdName').value.trim();
+        var u = m.querySelector('#lvEdUrl').value.trim();
+        if (!/^https?:\/\/.+/i.test(u)) { LVSrcUI.toast('地址要 http(s) 开头', 'warning'); return; }
+        if (custom) {
+          var c = customAPIs[i];
+          c.name = nm || c.name;
+          c.url = u.replace(/\/+$/, '');
+          try { localStorage.setItem('customAPIs', JSON.stringify(customAPIs)); } catch (e) {}
+          closeSheet();
+          render();
+          LVSrcUI.toast('已保存，正在测试…', 'info');
+          testOne(id);
         } else {
-            checkbox.checked = selectAll;
+          var ok = pool().setOverride(id, u);
+          closeSheet();
+          render();
+          if (!ok) { LVSrcUI.toast('地址不合法', 'warning'); return; }
+          LVSrcUI.toast('地址已改，正在测试…', 'info');
+          testOne(id);
         }
+      });
     });
-    updateSelectedAPIs();
-    checkAdultAPIsSelected();
-}
+  }
 
-// 显示添加自定义API表单
-function showAddCustomApiForm() {
-    const form = document.getElementById('addCustomApiForm');
-    if (form) {
-        form.classList.remove('hidden');
-    }
-}
-
-// 取消添加自定义API
-function cancelAddCustomApi() {
-    const form = document.getElementById('addCustomApiForm');
-    if (form) {
-        form.classList.add('hidden');
-        document.getElementById('customApiName').value = '';
-        document.getElementById('customApiUrl').value = '';
-        document.getElementById('customApiDetail').value = '';
-        const isAdultInput = document.getElementById('customApiIsAdult');
-        if (isAdultInput) isAdultInput.checked = false;
-        restoreAddCustomApiButtons();
-    }
-}
-
-// 添加自定义API
-function addCustomApi() {
-    const nameInput = document.getElementById('customApiName');
-    const urlInput = document.getElementById('customApiUrl');
-    const detailInput = document.getElementById('customApiDetail');
-    const isAdultInput = document.getElementById('customApiIsAdult');
-    const name = nameInput.value.trim();
-    let url = urlInput.value.trim();
-    const detail = detailInput ? detailInput.value.trim() : '';
-    const isAdult = isAdultInput ? isAdultInput.checked : false;
-
-    if (!name || !url) {
-        if (typeof showToast === 'function') showToast('请输入API名称和链接', 'warning'); else console.warn('showToast not defined');
-        return;
-    }
-    if (!/^https?:\/\/.+/.test(url)) {
-        if (typeof showToast === 'function') showToast('API链接格式不正确，需以http://或https://开头', 'warning'); else console.warn('showToast not defined');
-        return;
-    }
-    if (url.endsWith('/')) {
-        url = url.slice(0, -1);
-    }
-    customAPIs.push({ name, url, detail, isAdult }); // customAPIs from app_globals.js
-    localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
-    const newApiIndex = customAPIs.length - 1;
-    selectedAPIs.push('custom_' + newApiIndex); // selectedAPIs from app_globals.js
-    localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-    
-    renderCustomAPIsList();
-    updateSelectedApiCount();
-    checkAdultAPIsSelected();
-    nameInput.value = '';
-    urlInput.value = '';
-    if (detailInput) detailInput.value = '';
-    if (isAdultInput) isAdultInput.checked = false;
-    document.getElementById('addCustomApiForm').classList.add('hidden');
-    if (typeof showToast === 'function') showToast('已添加自定义API: ' + name, 'success'); else console.log('Added custom API: ' + name);
-}
-
-// 移除自定义API
-function removeCustomApi(index) {
-    if (index < 0 || index >= customAPIs.length) return; // customAPIs from app_globals.js
-    
-    const apiName = customAPIs[index].name;
-    customAPIs.splice(index, 1); // customAPIs from app_globals.js
-    localStorage.setItem('customAPIs', JSON.stringify(customAPIs));
-    
-    const customApiId = 'custom_' + index;
-    selectedAPIs = selectedAPIs.filter(id => id !== customApiId); // selectedAPIs from app_globals.js
-    
-    selectedAPIs = selectedAPIs.map(id => {
-        if (id.startsWith('custom_')) {
-            const currentIndex = parseInt(id.replace('custom_', ''));
-            if (currentIndex > index) {
-                return 'custom_' + (currentIndex - 1);
-            }
+  function addSource() {
+    sheet('添加采集源', '<div class="lv-src-form" style="margin-top:0">'
+      + '<input id="lvAddName" placeholder="名称（可留空）">'
+      + '<input id="lvAddUrl" placeholder="https://采集站地址">'
+      + '<div class="lv-src-confirm" style="font-size:11px;color:#7b869c">会先测搜索、m3u8 和首分片，通过才加入。</div>'
+      + '<div class="row"><button class="lv-src-btn" data-no>取消</button><button class="lv-src-btn pri" data-yes>测试并添加</button></div>'
+      + '</div>', function (m) {
+      m.querySelector('[data-no]').addEventListener('click', closeSheet);
+      m.querySelector('[data-yes]').addEventListener('click', function () {
+        var nm = m.querySelector('#lvAddName').value.trim();
+        var u = m.querySelector('#lvAddUrl').value.trim();
+        if (!/^https?:\/\/.+/i.test(u)) { LVSrcUI.toast('地址要 http(s) 开头', 'warning'); return; }
+        u = u.replace(/\/+$/, '');
+        var btn = m.querySelector('[data-yes]');
+        btn.disabled = true;
+        btn.textContent = '测试中…';
+        var builtin = pool().urlToBuiltinId(u);
+        if (builtin) {
+          closeSheet();
+          setSel(sel().concat([builtin]).filter(function (v, i2, arr) { return arr.indexOf(v) === i2; }));
+          render();
+          LVSrcUI.toast('这个地址已在池子里，已勾选 ' + builtinName(builtin), 'success');
+          return;
         }
-        return id;
+        customAPIs.push({ name: nm || hostOf(u), url: u, detail: '', isAdult: false });
+        try { localStorage.setItem('customAPIs', JSON.stringify(customAPIs)); } catch (e) {}
+        var cid = 'custom_' + (customAPIs.length - 1);
+        var sites = (typeof API_SITES !== 'undefined') ? API_SITES : null;
+        sites['__add_test__'] = { api: u, name: 'tmp' };
+        pool().deepTest('__add_test__').then(function (r) {
+          delete sites['__add_test__'];
+          if (!r.ok) {
+            customAPIs.pop();
+            try { localStorage.setItem('customAPIs', JSON.stringify(customAPIs)); } catch (e) {}
+            btn.disabled = false;
+            btn.textContent = '测试并添加';
+            LVSrcUI.toast('没通过：' + (r.reason || '未知') + '，没有加入', 'warning');
+            return;
+          }
+          closeSheet();
+          setSel(sel().concat([cid]).filter(function (v, i2, arr) { return arr.indexOf(v) === i2; }));
+          render();
+          LVSrcUI.toast('已加入并启用 · ' + fmtMs(r.ms), 'success');
+        });
+      });
     });
-    localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
-    
-    renderCustomAPIsList();
-    updateSelectedApiCount();
-    checkAdultAPIsSelected();
-    if (typeof showToast === 'function') showToast('已移除自定义API: ' + apiName, 'info'); else console.log('Removed custom API: ' + apiName);
-}
+  }
 
-// 获取自定义API信息
-function getCustomApiInfo(customApiIndex) {
-    const index = parseInt(customApiIndex);
-    if (isNaN(index) || index < 0 || index >= customAPIs.length) { // customAPIs from app_globals.js
-        return null;
+  /* ---------------- 更新源 ---------------- */
+  function updateAll() {
+    if (running) return;
+    running = true;
+    var btn = $('lvApiUpdate');
+    if (btn) { btn.disabled = true; btn.textContent = '测试中…'; }
+    var total = pool().allIds().length;
+    var done = 0, okCount = 0;
+    var mask = sheet('更新源 · 全池深度测',
+      '<div class="lv-src-meta" id="lvUpMeta">准备中… 共 ' + total + ' 个</div>'
+      + '<div class="lv-src-prog"><i id="lvUpBar"></i></div>'
+      + '<div class="lv-src-log" id="lvUpLog"></div>'
+      + '<div class="lv-src-btnrow" style="margin-top:10px"><button class="lv-src-btn" data-cancel>取消</button></div>',
+      function (m) {
+        m.querySelector('[data-cancel]').addEventListener('click', function () {
+          if (window.LVSourcePool && LVSourcePool._cancel) LVSourcePool._cancel();
+          closeSheet();
+        });
+      });
+    var logEl = mask.querySelector('#lvUpLog');
+    var barEl = mask.querySelector('#lvUpBar');
+    var metaEl = mask.querySelector('#lvUpMeta');
+    pool().testAll(function (d, t, id, r) {
+      done = d;
+      if (r.ok) okCount++;
+      if (barEl) barEl.style.width = Math.round(d / t * 100) + '%';
+      if (metaEl) metaEl.textContent = '已测 ' + d + '/' + t + ' · 通过 ' + okCount;
+      if (logEl) {
+        var line = document.createElement('div');
+        line.className = r.ok ? 'ok' : 'bad';
+        line.textContent = (r.ok ? '✓ ' : '✗ ') + builtinName(id) + ' · ' + (r.ok ? fmtMs(r.ms) : (r.reason || '不可用'));
+        logEl.appendChild(line);
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+      var last = readLast();
+      last[id] = { ok: r.ok, ms: r.ms, reason: r.reason, at: Date.now() };
+      writeLast(last);
+    }, 6).then(function (res) {
+      running = false;
+      if (btn) { btn.disabled = false; btn.textContent = '更新源'; }
+      if (res.cancelled) { render(); return; }
+      var applied = pool().applyResults(res.results);
+      closeSheet();
+      render();
+      if (!applied.ok) {
+        LVSrcUI.toast(applied.reason, 'warning');
+      } else {
+        LVSrcUI.toast('更新完成：' + applied.usable.length + ' 个可用，已勾选', 'success');
+      }
+    });
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  function visibleIds() {
+    var s = sel();
+    var known = pool().known();
+    var out = [], off = [];
+    var seen = {};
+    var ids = pool().allIds().concat(Object.keys(customAPIs || {}).map(function (_, i) { return 'custom_' + i; }));
+    // 正在用的排前面：内置在前、自定义在后
+    s.forEach(function (id) {
+      if (seen[id]) return;
+      if (isCustom(id) && !customAPIs[customIndexOf(id)]) return;
+      if (!isCustom(id) && !pool().siteOf(id)) return;
+      seen[id] = 1; out.push(id);
+    });
+    ids.forEach(function (id) {
+      if (seen[id]) return;
+      if (isCustom(id)) {
+        seen[id] = 1;
+        if (s.indexOf(id) < 0) off.push(id);
+        return;
+      }
+      if (known.indexOf(id) < 0) return;
+      seen[id] = 1;
+      off.push(id);
+    });
+    return { on: out, off: off };
+  }
+
+  function updateCounts() {
+    var v = visibleIds();
+    var el = $('srcApiCount');
+    if (el) el.innerHTML = '已启用 <b style="color:#ec4899">' + v.on.length + '</b> · 池中 ' + pool().allIds().length;
+    var at = $('srcApiAt');
+    if (at) at.textContent = '上次体检 ' + fmtAgo(pool().lastTestAt());
+    var offEl = $('srcApiOff');
+    if (offEl) {
+      if (v.off.length) {
+        offEl.classList.remove('hidden');
+        offEl.querySelector('span').textContent = '已停用 ' + v.off.length + ' 个';
+        var list = $('srcApiOffList');
+        if (list) list.innerHTML = v.off.map(rowHtml).join('');
+      } else {
+        offEl.classList.add('hidden');
+      }
     }
-    return customAPIs[index];
-}
+  }
+
+  function bindRows(root) {
+    root.querySelectorAll('[data-toggle]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-toggle');
+        toggle(id, sel().indexOf(id) < 0);
+      });
+    });
+    root.querySelectorAll('[data-more]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openMenu(b, b.getAttribute('data-more'));
+      });
+    });
+  }
+
+  function render() {
+    injectCss();
+    var card = $('srcApiCard');
+    if (!card) return;
+    var v = visibleIds();
+    var at = pool().lastTestAt();
+    card.innerHTML = ''
+      + '<div class="lv-src-head"><div class="lv-src-title">采集源'
+      + '<small>直连采集接口，直接出播放地址；勾选后参与搜索</small></div>'
+      + '<div class="lv-src-actions">'
+      + '<button class="lv-src-btn pri" id="lvApiUpdate" type="button">更新源</button>'
+      + '</div></div>'
+      + '<div class="lv-src-meta" id="srcApiCount"></div>'
+      + '<div class="lv-src-meta" id="srcApiAt" style="margin:2px 0 4px"></div>'
+      + '<div class="lv-src-list">' + (v.on.length ? v.on.map(rowHtml).join('') : '<div class="lv-src-meta">还没有启用的源，点「更新源」自动测一遍</div>') + '</div>'
+      + '<div class="lv-src-fold hidden" id="srcApiOff"><span>已停用</span> <span style="float:right">▸</span></div>'
+      + '<div class="lv-src-offlist hidden" id="srcApiOffList"></div>'
+      + '<button class="lv-src-add" id="lvApiAdd" type="button">＋ 添加采集源</button>';
+
+    var offEl = $('srcApiOff');
+    if (offEl) {
+      offEl.addEventListener('click', function () {
+        var list = $('srcApiOffList');
+        if (!list) return;
+        list.classList.toggle('hidden');
+        offEl.querySelector('span:last-child').textContent = list.classList.contains('hidden') ? '▸' : '▾';
+      });
+    }
+    $('lvApiUpdate').addEventListener('click', updateAll);
+    $('lvApiAdd').addEventListener('click', addSource);
+    bindRows(card);
+    updateCounts();
+    bindRows($('srcApiOffList') || card);
+    if (window.LVWebSites && LVWebSites.renderSettings) {
+      try { LVWebSites.renderSettings(); } catch (e) { log('web render fail', e); }
+    }
+  }
+
+  /* 行内重绘（轻量）：测试后只重画列表，不整卡重建 */
+  function renderListOnly() {
+    var v = visibleIds();
+    var list = document.querySelector('#srcApiCard .lv-src-list');
+    if (list) { list.innerHTML = v.on.map(rowHtml).join(''); bindRows(list); }
+    var offList = $('srcApiOffList');
+    if (offList) { offList.innerHTML = v.off.map(rowHtml).join(''); bindRows(offList); }
+    updateCounts();
+  }
+
+  /* ---------------- 兼容旧调用 ---------------- */
+  function checkAdultAPIsSelected() {
+    var hasAdult = false;
+    sel().forEach(function (id) {
+      if (isCustom(id)) {
+        var c = customAPIs[customIndexOf(id)];
+        if (c && c.isAdult) hasAdult = true;
+      } else if (pool() && pool().siteOf(id) && pool().siteOf(id).adult) {
+        hasAdult = true;
+      }
+    });
+    var t = $('yellowFilterToggle');
+    if (!t) return;
+    var box = t.closest('div').parentNode;
+    var desc = box.querySelector('p.filter-description');
+    if (hasAdult) {
+      t.checked = false;
+      t.disabled = true;
+      localStorage.setItem('yellowFilterEnabled', 'false');
+      box.classList.add('filter-disabled');
+      if (desc) desc.innerHTML = '<strong class="text-pink-300">选中黄色资源站时无法启用此过滤</strong>';
+    } else {
+      t.disabled = false;
+      box.classList.remove('filter-disabled');
+      if (desc) desc.innerHTML = '过滤"伦理片"等黄色内容';
+    }
+  }
+
+  function removeCustom_legacy(index) {
+    var id = 'custom_' + index;
+    if (customAPIs[index]) resetCustomSelection(id);
+    render();
+  }
+
+  window.LVSourceSettings = { render: render, renderListOnly: renderListOnly, updateCounts: updateCounts };
+
+  window.initAPICheckboxes = function () { render(); };
+  window.renderCustomAPIsList = function () { render(); };
+  window.updateSelectedApiCount = function () { updateCounts(); };
+  window.updateSelectedAPIs = function () {
+    try { localStorage.setItem('selectedAPIs', JSON.stringify(sel())); } catch (e) {}
+    updateCounts();
+  };
+  window.selectAllAPIs = function (all) {
+    var ids = pool().allIds();
+    setSel(all ? ids : []);
+    render();
+  };
+  window.checkAdultAPIsSelected = checkAdultAPIsSelected;
+  window.removeCustomApi = removeCustom_legacy;
+  window.getCustomApiInfo = function (idx) {
+    var i = parseInt(idx, 10);
+    if (isNaN(i) || i < 0 || i >= customAPIs.length) return null;
+    return customAPIs[i];
+  };
+})();

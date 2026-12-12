@@ -1,12 +1,17 @@
 {
-  "version": "2026-12-06.2",
-  "note": "2.1.1：只保留实测可用的 6 个源（360/魔都/非凡/量子/红牛/火狐）；电视端会解析 share/play 分享页里的带签 m3u8；搜索每源只取 1 页。",
+  "version": "2026-12-12.1",
+  "note": "4.0.1：远端只做「源池增补」——按 id/url 去重后并入，不再覆盖用户的 selectedAPIs，也不再触发整页 reload。",
   "sources": [
-    { "name": "360资源", "url": "https://360zy.com", "quality": "720P" },
-    { "name": "魔都资源", "url": "https://www.mdzyapi.com", "quality": "720P" },
-    { "name": "非凡资源", "url": "https://ffzy.tv", "quality": "1080P" },
-    { "name": "量子资源", "url": "https://lzizy1.com", "quality": "1080P" },
-    { "name": "红牛资源", "url": "https://www.hongniuzy2.com", "quality": "1080P" },
-    { "name": "火狐资源", "url": "https://hhzyapi.com", "quality": "1080P" }
+    { "id": "zy360", "name": "360资源", "url": "https://360zy.com" },
+    { "id": "mdzy", "name": "魔都资源", "url": "https://www.mdzyapi.com" },
+    { "id": "baidu", "name": "百度云资源", "url": "https://api.apibdzy.com" },
+    { "id": "ffzy", "name": "非凡影视", "url": "https://ffzy.tv" },
+    { "id": "hongniu", "name": "红牛资源", "url": "https://www.hongniuzy2.com" },
+    { "id": "guangsu", "name": "光速资源", "url": "https://api.guangsuapi.com" },
+    { "id": "huya", "name": "虎牙资源", "url": "https://www.huyaapi.com" },
+    { "id": "dyttcj", "name": "天堂资源", "url": "https://api.dyttcj.com" },
+    { "id": "ffzy1", "name": "非凡备用", "url": "https://ffzy1.tv" },
+    { "id": "wujinme", "name": "无尽备用", "url": "https://api.wujinapi.me" },
+    { "id": "lziapi", "name": "量子备用", "url": "https://cj.lziapi.com" }
   ]
 }
