@@ -207,7 +207,7 @@ jobs:
             if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
             const out={
               version:v,
-              notes:v+"：移除广告重灾的「风车动漫 / 稀饭动漫」两个网页源（新装不再带，老用户列表一次性清掉）；其余同 4.0.6（更新多镜像 + 4 路分片 + 修复应用内安装）。",
+              notes:v+"：修复应用内安装：安装包先复制到公共 Download/LibreTV（MediaStore）再交给系统安装器，绕开一加等 ROM 读不了私有目录 content URI、误报「安装包已损坏」的问题；其余同 4.0.7。",
               releasedAt:new Date().toISOString(),
               assets:map
             };

@@ -1,9 +1,12 @@
 package com.libretv.common
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -12,7 +15,8 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * 应用内升级的「安装」半边：校验 sha256 → FileProvider → 系统安装器。
+ * 应用内升级的「安装」半边：校验 sha256 → 复制到公共 Download（MediaStore）→ 系统安装器。
+ * 复制失败才退回 FileProvider（私有目录 URI，部分 ROM 的安装器会判「已损坏」）。
  *
  * 网页/Rust 只往 filesDir 写 lv_update_install.json（path + sha256），
  * 这里在 MainActivity 的轮询里读到就干活；结果写 lv_update_result.json 给页面展示。
@@ -59,7 +63,11 @@ object ApkUpdater {
                         result(activity, "error", "安装包校验失败，已删除，请重新下载")
                         return@Thread
                     }
-                    activity.runOnUiThread { launch(activity, apk) }
+                    /* API 29+ 先复制到公共 Download（MediaStore），再让系统安装器读这个 URI。
+                       一加等 ROM 的安装器读不了 App 私有目录的 FileProvider URI，会报「安装包已损坏」。 */
+                    val canInstall = Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()
+                    val mediaUri = if (canInstall) copyToDownloads(activity, apk) else null
+                    activity.runOnUiThread { launch(activity, apk, mediaUri) }
                 } catch (e: Throwable) {
                     result(activity, "error", "安装准备失败：" + e.message)
                 }
@@ -84,7 +92,27 @@ object ApkUpdater {
         return sb.toString()
     }
 
-    private fun launch(activity: Activity, apk: File) {
+    /** 把安装包复制到公共 Download/LibreTV，返回 MediaStore URI；失败返回 null。 */
+    private fun copyToDownloads(activity: Activity, apk: File): Uri? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        return try {
+            val values = ContentValues()
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, apk.name)
+            values.put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive")
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/LibreTV")
+            val resolver = activity.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            resolver.openOutputStream(uri)?.use { out ->
+                apk.inputStream().use { input -> input.copyTo(out) }
+            } ?: return null
+            uri
+        } catch (e: Throwable) {
+            Log.w(TAG, "copyToDownloads failed: " + e.message)
+            null
+        }
+    }
+
+    private fun launch(activity: Activity, apk: File, mediaUri: Uri?) {
         try {
             if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
                 // 没有「安装未知应用」权限：先去授权，回来再点安装
@@ -107,7 +135,8 @@ object ApkUpdater {
                 }
                 return
             }
-            val uri = FileProvider.getUriForFile(activity, activity.packageName + ".lvupdate", apk)
+            val uri = mediaUri
+                ?: FileProvider.getUriForFile(activity, activity.packageName + ".lvupdate", apk)
             val i = Intent(Intent.ACTION_VIEW)
             i.setDataAndType(uri, "application/vnd.android.package-archive")
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
