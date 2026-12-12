@@ -1,21 +1,21 @@
 {
   "version": "4.0.4",
   "notes": "4.0.4：播放器右下角倍速按钮收进齿轮「倍速」（0.5–3.0，跨集保留，电视上键同样可开）；右半屏竖滑改调系统媒体音量（STREAM_MUSIC），气泡显示系统真实音量；初始音量不再被内部 0.7 压制；设置里「检查更新」支持应用内直接升级（发现→立即更新→下载→校验→安装）。",
-  "releasedAt": "2026-12-12T12:03:41.544Z",
+  "releasedAt": "2026-12-12T12:16:19.888Z",
   "assets": {
     "phone": {
       "name": "LibreTV-4.0.4-phone.apk",
       "url": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-phone.apk",
       "mirror": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-phone.apk",
-      "sha256": "9c897678e99070ab5723c32d172970e8b23ee861baf6d482758998db7c3c9f33",
-      "size": 42298615
+      "sha256": "1f49160c0db51059335353f51c9ab97987b6f51c460ff607add212545711cd94",
+      "size": 16182079
     },
     "tv": {
       "name": "LibreTV-4.0.4-tv.apk",
       "url": "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-tv.apk",
       "mirror": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.4/LibreTV-4.0.4-tv.apk",
-      "sha256": "497e960f024125f38a161c1811c8d5c1f5794915533ee740de599f214d3cc189",
-      "size": 32453834
+      "sha256": "3a39aef237f5b45014101df7746bec6cef2fc0ef9c3d936c09d08352dd024561",
+      "size": 13040058
     }
   }
 }
