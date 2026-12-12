@@ -34,6 +34,10 @@
             display: flex; align-items: center; justify-content: center; background: #191919;
         }
     </style>
+    <style>
+        /* 3.9 片库：只显示当前能播的（.lv-bad 是 lv_reach 判死的卡） */
+        body.lv-only-playable .lv-bad { display: none !important; }
+    </style>
 </head>
 <body class="page-bg text-white flex flex-col min-h-screen">
     <!-- Main Content Area -->
@@ -55,6 +59,19 @@
             </header>
 
             <!-- New Home Screen Content Area for Carousels -->
+            <!-- 3.9：首页 = 新片，片库单独一页；这里给两个入口把分工说清楚 -->
+            <div class="flex gap-2 mb-5 px-1">
+                <button type="button" onclick="if(typeof lvGoNewReleases==='function')lvGoNewReleases()"
+                        class="flex-1 rounded-lg text-sm font-medium"
+                        style="background:#16202b;border:1px solid #24313f;color:#9fe3ff;padding:9px 0">
+                    今日新片
+                </button>
+                <button type="button" onclick="if(typeof navigateToTab==='function')navigateToTab('filter')"
+                        class="flex-1 rounded-lg text-sm font-medium"
+                        style="background:#1a1720;border:1px solid #2f2637;color:#e9b8ff;padding:9px 0">
+                    进片库找片 →
+                </button>
+            </div>
             <div id="home-content-area" class="space-y-8">
                 <!-- Example Carousel Row (to be dynamically populated) -->
                 <!--
@@ -147,8 +164,8 @@
 
         <!-- Tab Content: Filter -->
         <div id="page-filter" class="page-content hidden container mx-auto px-4 py-8">
-            <h3 class="text-xl font-semibold text-white mb-2 text-center gradient-text">片库筛选</h3>
-            <p class="text-center text-xs text-gray-500 mb-4">长片走豆瓣，短剧和 AI 漫剧走资源站分类</p>
+            <h3 class="text-xl font-semibold text-white mb-2 text-center gradient-text">片库</h3>
+            <p class="text-center text-xs text-gray-500 mb-3">按形态 / 题材 / 年份 / 来源找片；能播的会亮，连不上会被灰掉</p><label class="flex items-center justify-center gap-2 mb-4 cursor-pointer" style="font-size:12px;color:#94a3b8"><input type="checkbox" id="lvOnlyPlayable" class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]">只看现在能播的</label>
             <!-- Container for Douban filter controls -->
             <div id="douban-filter-controls-area" class="w-full max-w-4xl mx-auto mb-6">
                 <!-- Douban filter buttons will be rendered here by initDoubanFilterControls -->
@@ -399,11 +416,11 @@
     <nav id="bottomNav" class="fixed bottom-0 left-0 right-0 bg-[#111] border-t border-[#333] flex justify-around items-center h-16 z-50">
         <button data-page="home" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2 active">
             <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
-            <span class="text-xs">首页</span>
+            <span class="text-xs">新片</span>
         </button>
         <button data-page="filter" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
             <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
-            <span class="text-xs">筛选</span>
+            <span class="text-xs">片库</span>
         </button>
         <button data-page="search" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
             <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
@@ -584,6 +601,7 @@
     <!-- 首页信号流（今日推荐）：拉 remote/feed.json；失败自动回落旧首页 -->
     <script src="js/short_lib.js"></script>
     <script src="js/feed_home.js"></script>
+    <script src="js/nav_split.js"></script>
     <script src="js/douban_logic.js"></script>
     <script src="js/douban_filters.js"></script>
     <script src="js/filter_core.js"></script>
