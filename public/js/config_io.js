@@ -53,6 +53,7 @@ async function exportConfig() {
         'lvWebSitesV1',        // 网页源
         'lvSrcKnownV1',        // 源：曾经通过/启用的记录
         'lvSrcOverridesV1',    // 源：本地改过的地址
+        'lvSrcPoolRev',        // 源池迁移标记
         'yellowFilterEnabled',
         PLAYER_CONFIG.adFilteringStorage,
         'autoplayEnabled',
