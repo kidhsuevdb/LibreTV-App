@@ -1,0 +1,166 @@
+// 每天抓网页站的目录，合并成 remote/web_catalog.json
+// 只抓列表页（标题/海报/年份/分类），不碰播放页。
+// 站点改版或打不开时保留旧文件，不让工作流把片库清空。
+import fs from 'node:fs';
+
+const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+const CAP = 1000;          // 每个站最多收多少部
+const MAX_PAGES = 60;      // 每个分类最多翻多少页
+const TIMEOUT = 15000;
+const OUT = new URL('../remote/web_catalog.json', import.meta.url);
+
+// 第一版只接 maccms 站（麦田）。Omofun/dmtt 是自研站，等单独适配器。
+const SITES = [
+  { name: '麦田影院', base: 'https://www.mtyy1.com', kind: 'maccms' }
+];
+
+function log() {
+  console.log.apply(console, ['[webcat]'].concat([].slice.call(arguments)));
+}
+
+async function fetchText(url, ms = TIMEOUT) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, {
+      headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,*/*' },
+      signal: c.signal
+    });
+    clearTimeout(t);
+    if (!r.ok) return null;
+    return await r.text();
+  } catch {
+    clearTimeout(t);
+    return null;
+  }
+}
+
+function stripTags(s) {
+  return String(s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+}
+
+function classify(label) {
+  const t = String(label || '');
+  if (/短剧/.test(t)) return 'short';
+  if (/漫剧/.test(t)) return 'manju';
+  if (/综艺/.test(t)) return 'variety';
+  if (/动漫|动画/.test(t)) return 'tv';
+  if (/电影|片/.test(t)) return 'movie';
+  if (/电视剧|连续剧|剧/.test(t)) return 'tv';
+  return '';
+}
+
+function extractCats(html, base) {
+  const out = [];
+  const seen = {};
+  const re = /<a[^>]+href="([^"]*\/vod(?:show|type)\/[^"]+)"[^>]*>([\s\S]{0,120}?)<\/a>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const href = m[1];
+    const label = stripTags(m[2]);
+    const k = classify(label);
+    if (!k) continue;
+    const key = k;
+    if (seen[key]) continue;
+    seen[key] = 1;
+    out.push({ k: k, label: label, href: href, page: 1 });
+  }
+  return out;
+}
+
+function pageUrl(cat, n) {
+  let h = cat.href;
+  if (/--------1---\.html/.test(h)) return h.replace('--------1---.html', '--------' + n + '---.html');
+  if (/\/vodtype\/\d+\.html/.test(h)) return h.replace(/\.html$/, '-' + n + '.html');
+  if (/\/vodshow\/\d+\.html/.test(h)) return h.replace(/\.html$/, '-' + n + '.html');
+  return h;
+}
+
+function extractItems(html, base) {
+  const out = [];
+  const re = /<a[^>]+href="([^"]*\/voddetail\/(\d+)\.html)"[^>]*>([\s\S]{0,400}?)<\/a>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const id = m[2];
+    const inner = m[3];
+    const titleM = inner.match(/title="([^"]{1,120})"/) || inner.match(/alt="([^"]{1,120})"/);
+    let title = titleM ? titleM[1] : stripTags(inner);
+    title = String(title || '').replace(/&amp;/g, '&').trim();
+    if (!title || title.length < 2) continue;
+    const picM = inner.match(/(?:data-original|data-src|src)="([^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
+    const pic = picM ? picM[1] : '';
+    const yearM = inner.match(/(19|20)\d{2}/);
+    const year = yearM ? yearM[0] : '';
+    out.push({ id, t: title, c: pic, y: year, u: '' });
+  }
+  return out;
+}
+
+function normalizeItem(it, k) {
+  return {
+    t: String(it.t || '').trim(),
+    y: String(it.y || ''),
+    c: String(it.c || ''),
+    k: k,
+    id: String(it.id || ''),
+    u: ''
+  };
+}
+
+async function crawlSite(site) {
+  const home = await fetchText(site.base + '/');
+  if (!home) { log(site.name, '首页打不开，跳过'); return []; }
+  const cats = extractCats(home, site.base);
+  log(site.name, '分类', cats.map(c => c.label + ':' + c.k).join(' | ') || '（没认出来）');
+  if (!cats.length) return [];
+
+  const items = [], seen = {};
+  for (const cat of cats) {
+    if (items.length >= CAP) break;
+    let empty = 0;
+    for (let n = 1; n <= MAX_PAGES && items.length < CAP; n++) {
+      const url = pageUrl(cat, n);
+      const html = await fetchText(url);
+      if (!html) { empty++; if (empty >= 2) break; continue; }
+      const list = extractItems(html, site.base);
+      if (!list.length) { empty++; if (empty >= 2) break; continue; }
+      empty = 0;
+      for (const it of list) {
+        const norm = (it.t + '|' + it.y).toLowerCase().replace(/\s+/g, '');
+        if (seen[norm]) continue;
+        seen[norm] = 1;
+        items.push(normalizeItem(it, cat.k));
+        if (items.length >= CAP) break;
+      }
+      log(site.name, cat.label, 'page', n, 'items', items.length);
+    }
+  }
+  return items;
+}
+
+async function main() {
+  const all = [];
+  for (const site of SITES) {
+    try {
+      const items = await crawlSite(site);
+      log(site.name, '合计', items.length);
+      all.push.apply(all, items);
+    } catch (e) {
+      log(site.name, '失败', e && e.message);
+    }
+  }
+  if (all.length < 20) {
+    log('抓到', all.length, '条，太少，保留旧文件');
+    return;
+  }
+  const payload = {
+    at: new Date().toISOString(),
+    version: 1,
+    note: '网页站目录：只收标题/海报/年份/形态，不抓播放页',
+    items: all.slice(0, CAP * SITES.length)
+  };
+  fs.writeFileSync(OUT, JSON.stringify(payload));
+  log('写入', OUT.pathname || 'remote/web_catalog.json', all.length, '条');
+}
+
+main().catch(e => { log('整体失败', e && e.message); });

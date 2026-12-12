@@ -1,9 +1,11 @@
 /* ============================================================
- * LibreTV 3.2.5 · 搜索相关性排序
+ * LibreTV 3.9.4 · 搜索相关性排序 + 源/网页合并
  * - 归一化：全角转半角、小写、去空格标点；拆出「第X季 / Season X」
  * - 主体归一：remote/aliases.json（可远程更新）优先，弱匹配时再问豆瓣建议接口
  * - 分档打分：完全同名 > 同主体同季 > 同主体异季 > 前缀 > 包含 > 字面重合
  * - 聚簇：同一主体的各季连续排列，季数升序
+ * - 3.9.4：没写季号 = 第1季（同季合并）；网页条目只提供「哪里有」，
+ *           不参与播放候选；同档里源优先于网页。
  * 本文件只做纯计算 + 两个取数函数，渲染在 search_logic.js。
  * 注意：电视构建按 Chrome 74 降级，这里不要写可选链与空值合并。
  * ============================================================ */
@@ -15,6 +17,7 @@
   var ALIAS_TTL = 6 * 3600 * 1000;
   var SUGGEST_KEY = 'lvSuggestV1:';
   var SUGGEST_TTL = 6 * 3600 * 1000;
+  var WEB_PENALTY = 12; /* 同档里网页条目排在源后面，但不至于沉底 */
 
   function log() {
     try { console.log.apply(console, ['[rank]'].concat([].slice.call(arguments))); } catch (e) {}
@@ -114,12 +117,90 @@
     return isNaN(y) ? 0 : y;
   }
 
+  /* ---------------- 网页条目 ---------------- */
+  function isWebItem(item) {
+    return /^web:/.test(String(item && item.source_code || ''));
+  }
+
+  /** 网页 suggest 的标题常带 SEO 尾巴，先清掉再参与归并 */
+  function cleanWebTitle(title) {
+    var s = String(title || '');
+    s = s.replace(/[《》【】「」]/g, '');
+    s = s.replace(/\s*\|\s*[^|]{1,24}$/, ' ');
+    s = s.replace(/\s+-\s+[^-]{1,24}$/, ' ');
+    s = s.replace(/(在线观看|免费观看|高清完整版|完整版|高清|全集|手机播放|在线播放|在线|免费)+/g, ' ');
+    s = s.replace(/(\d{1,4})\s*集\s*(全|完结)/g, ' ');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  /** 只把「原生同名片是剧集类」的纯数字后缀当季，避免把续集电影并进来 */
+  function isSeriesType(typeName) {
+    return /(剧|动漫|综艺|短剧|动画|纪录片)/.test(String(typeName || ''));
+  }
+
+  /**
+   * 网页条目挂到原生骨架上：
+   * - 去掉「电视剧《X》」「X 动漫」这类前后缀（只在原生确实有 X 时）
+   * - 「庆余年2」这种纯数字，只有原生同名片是剧集类才当第二季
+   */
+  function attachWeb(list) {
+    var nativeType = {};
+    list.forEach(function (x) {
+      if (!x.__lv.isWeb && x.__lv.base) nativeType[x.__lv.base] = String(x.type_name || '');
+    });
+    list.forEach(function (item) {
+      if (!item.__lv.isWeb) return;
+      var b = item.__lv.base;
+      if (!b) return;
+      var m = b.match(/^(.+?)(动漫|动画|电视剧|连续剧|电影|综艺|粤语|国语|tvb版|粤语版|国语版)$/);
+      if (m && nativeType[m[1]] != null) { item.__lv.base = m[1]; b = m[1]; }
+      m = b.match(/^(电视剧|动漫|电影|综艺)(.+)$/);
+      if (m && nativeType[m[2]] != null) { item.__lv.base = m[2]; b = m[2]; }
+      if (!item.__lv.season) {
+        var d = b.match(/^(.{2,}?)(\d{1,2})$/);
+        if (d && nativeType[d[1]] != null && isSeriesType(nativeType[d[1]])) {
+          item.__lv.base = d[1];
+          item.__lv.season = parseInt(d[2], 10);
+          item.__lv.explicit = true;
+          item.__lv.label = '第' + item.__lv.season + '季';
+        }
+      }
+    });
+  }
+
+  /** 集数：vod_total 优先，其次从 remarks 里抠 */
+  function episodesOf(item) {
+    var total = parseInt(String(item && item.vod_total || ''), 10);
+    if (total > 0) return total;
+    var r = String(item && item.vod_remarks || '');
+    var m = r.match(/(\d{1,4})\s*-\s*(\d{1,4})\s*集/);
+    if (m) return parseInt(m[2], 10) || 0;
+    m = r.match(/(\d{1,4})\s*集/);
+    return m ? (parseInt(m[1], 10) || 0) : 0;
+  }
+
+  function groupCover(g) {
+    if (g.bestNative && hasCover(g.bestNative)) return String(g.bestNative.vod_pic);
+    if (g.bestWeb && hasCover(g.bestWeb)) return String(g.bestWeb.vod_pic);
+    for (var i = 0; i < g.items.length; i++) if (hasCover(g.items[i])) return String(g.items[i].vod_pic);
+    return '';
+  }
+
+  function groupEpisodes(g) {
+    var n = 0;
+    for (var i = 0; i < g.items.length; i++) {
+      var e = episodesOf(g.items[i]);
+      if (e > n) n = e;
+    }
+    return n;
+  }
+
   /**
    * 排序 + 聚簇 + 合并
    * @param query 原始查询
    * @param items 搜索结果（会被写入 __lv 字段）
    * @param canonicals [{title, year}] 别名/豆瓣归一后的规范片名
-   * @return {groups:[{best, items, season, badge, score, tier, cands}], topTier, query}
+   * @return {groups:[...], shows:[...], topTier, query, refs}
    */
   function rank(query, items, canonicals) {
     var q = parseSeason(query);
@@ -136,7 +217,9 @@
 
     var list = (items || []).slice();
     list.forEach(function (item) {
-      var info = parseSeason(item && item.vod_name);
+      var web = isWebItem(item);
+      var title = web ? cleanWebTitle(item && item.vod_name) : String(item && item.vod_name || '');
+      var info = parseSeason(title);
       var bestRef = null, bestTier = 9, bestScore = 0;
       refs.forEach(function (ref) {
         var s = scoreOne(info, ref);
@@ -146,53 +229,100 @@
       if (bestRef && bestRef.year && String(item.vod_year || '') === bestRef.year) bestScore += 20;
       if (isMainRemark(item)) bestScore += 5;
       if (hasCover(item)) bestScore += 5;
+      if (web) bestScore -= WEB_PENALTY; /* 同档源优先 */
       item.__lv = {
         score: bestScore,
         tier: bestTier,
-        base: info.base || norm(item.vod_name),
+        base: info.base || norm(title),
         season: info.season,
-        year: yearOf(item)
+        label: info.label,
+        explicit: info.season > 0,
+        year: yearOf(item),
+        isWeb: web,
+        title: title
       };
     });
 
-    // 同名合并：主体 + 季
+    attachWeb(list);
+
+    // 同名合并：主体 + 季（没写季号按第1季算，跟显式「第1季」并成一组）
     var map = {}, keys = [];
     list.forEach(function (item) {
-      var k = item.__lv.base + '|' + item.__lv.season;
+      var base = item.__lv.base || norm(item.vod_name);
+      var season = item.__lv.season || 1;
+      var k = base + '|' + season;
       var g = map[k];
-      if (!g) { g = map[k] = { key: k, base: item.__lv.base, season: item.__lv.season, items: [], score: -1, tier: 9, best: null }; keys.push(k); }
-      g.items.push(item);
-      if (item.__lv.score > g.score) { g.score = item.__lv.score; g.best = item; }
+      if (!g) {
+        g = map[k] = {
+          key: k, base: base, season: season, explicit: false,
+          items: [], web: [], score: -1, nativeScore: -1, webScore: -1,
+          tier: 9, bestNative: null, bestWeb: null, best: null
+        };
+        keys.push(k);
+      }
+      if (item.__lv.isWeb) {
+        g.web.push(item);
+        if (item.__lv.score > g.webScore) { g.webScore = item.__lv.score; g.bestWeb = item; }
+      } else {
+        g.items.push(item);
+        if (item.__lv.score > g.nativeScore) { g.nativeScore = item.__lv.score; g.bestNative = item; }
+      }
+      if (item.__lv.explicit) g.explicit = true;
       if (item.__lv.tier < g.tier) g.tier = item.__lv.tier;
+      if (item.__lv.score > g.score) g.score = item.__lv.score;
+    });
+    keys.forEach(function (k) {
+      var g = map[k];
+      g.best = g.bestNative || g.bestWeb;
+      if (!g.best) return;
+      var seen = {};
+      g.cands = [];
+      g.items.forEach(function (it) {
+        var code = String(it.source_code || '');
+        if (!code) return;
+        var ck = code + '#' + String(it.vod_id || '');
+        if (seen[ck]) return;
+        seen[ck] = 1;
+        g.cands.push({ code: code, vod_id: it.vod_id, name: it.vod_name });
+      });
+      var seenW = {};
+      g.web = g.web.filter(function (it) {
+        var nm = String(it.source_name || it.source_code || '');
+        if (!nm || seenW[nm]) return false;
+        seenW[nm] = 1;
+        return true;
+      });
+      g.cover = groupCover(g);
     });
 
     // 聚簇：同一主体的各季连续
     var cMap = {}, clusters = [];
     keys.forEach(function (k) {
       var g = map[k];
+      if (!g.best) return;
       var ck = g.base || ('@' + k);
       var c = cMap[ck];
-      if (!c) { c = cMap[ck] = { base: ck, groups: [], score: -1, year: 0, tier: 9 }; clusters.push(c); }
+      if (!c) { c = cMap[ck] = { base: ck, groups: [], score: -1, year: 0, tier: 9, hasNative: false }; clusters.push(c); }
       c.groups.push(g);
       if (g.score > c.score) c.score = g.score;
       if (g.tier < c.tier) c.tier = g.tier;
-      if ((g.best && g.best.__lv.year || 0) > c.year) c.year = g.best.__lv.year;
+      if (g.items.length) c.hasNative = true;
+      if ((g.bestNative && g.bestNative.__lv.year || 0) > c.year) c.year = g.bestNative.__lv.year;
     });
     clusters.forEach(function (c) {
-      // 簇内：季数严格升序（第一季→第九季），没有季标记的按第一季算。
-      // 3.9 起不再让相关度插队：同一个主体的各季必须按顺序排，
-      // 否则「九恶妃」第二季分数高就会排到第一季前面。
-      // 先剔掉本簇里 tier 9（完全不像）的噪声季，避免它按季号挤到前面。
+      // 簇内：季数严格升序；同季里源组排前面
       var good = c.groups.filter(function (g) { return g.tier < 9; });
       if (good.length) c.groups = good;
       c.groups.sort(function (a, b) {
         var as = a.season || 1, bs = b.season || 1;
         if (as !== bs) return as - bs;
+        if (a.items.length !== b.items.length) return b.items.length - a.items.length;
         return b.score - a.score;
       });
     });
     clusters.sort(function (a, b) {
       if (b.score !== a.score) return b.score - a.score;
+      if (a.hasNative !== b.hasNative) return a.hasNative ? -1 : 1;
       if (b.year !== a.year) return b.year - a.year;
       return 0;
     });
@@ -205,30 +335,12 @@
         var badge = '';
         if (q.season && g.season !== q.season) badge = '同系列' + (g.season ? ' · 第' + g.season + '季' : '');
         g.badge = badge;
-        // 海报：代表项有就用它的，否则借组内任意一条有图的源
-        g.cover = '';
-        if (/^https?:\/\//i.test(String(g.best && g.best.vod_pic || ''))) {
-          g.cover = String(g.best.vod_pic);
-        } else {
-          for (var ci = 0; ci < g.items.length; ci++) {
-            if (/^https?:\/\//i.test(String(g.items[ci].vod_pic || ''))) { g.cover = String(g.items[ci].vod_pic); break; }
-          }
-        }
-        var seen = {};
-        g.cands = [];
-        g.items.forEach(function (it) {
-          var code = String(it.source_code || '');
-          if (!code) return;
-          var ck2 = code + '#' + String(it.vod_id || '');
-          if (seen[ck2]) return;
-          seen[ck2] = 1;
-          g.cands.push({ code: code, vod_id: it.vod_id, name: it.vod_name });
-        });
+        g.cover = g.cover || groupCover(g);
         groups.push(g);
       });
     });
 
-    var shows = buildShows(clusters);
+    var shows = buildShows(clusters, q);
     return { groups: groups, shows: shows, topTier: groups.length ? groups[0].tier : 9, query: q, refs: refs };
   }
 
@@ -246,7 +358,7 @@
     return t;
   }
 
-  /** 一个季的源清单（去重，带集数备注，便于弹层里显示「3 源」）。 */
+  /** 一个季的原生源清单（去重，带集数备注）。 */
   function seasonSources(g) {
     var out = [], seen = {};
     (g.items || []).forEach(function (it) {
@@ -263,14 +375,29 @@
     return out;
   }
 
+  /** 一个季的网页站清单（去重，只留站名/id，播放走内嵌浏览器）。 */
+  function seasonWeb(g) {
+    var out = [], seen = {};
+    (g.web || []).forEach(function (it) {
+      var name = String(it.source_name || it.source_code || '');
+      if (!name || seen[name]) return;
+      seen[name] = 1;
+      out.push({
+        name: name,
+        code: String(it.source_code || ''),
+        vod_id: it.vod_id,
+        title: String(it.vod_name || '')
+      });
+    });
+    return out;
+  }
+
   /**
    * 把「主体 → 各季」的簇摊平成搜索结果要的一张卡：
-   * { title, cover, seasons:[{season,label,best,cands,sources}], seasonCount, sources }
-   * 有正分结果时丢掉 0 分的簇（假搜索源返回的全库噪声就靠这一步清掉）。
+   * { title, cover, seasons:[{season,label,best,bestNative,cands,sources,web,episodes,hasNative}],
+   *   seasonCount, sources, webSites, episodes, episodesUnknown, hasNative, hasWeb }
    */
-  function buildShows(clusters) {
-    // 有强匹配（T0~T5）时，T9 的簇整簇丢掉：假搜索源（zuid/wujin）返回的全库
-    // 噪声就是靠这一步清掉的；全部都是 T9 时保留，免得一个词都搜不出来。
+  function buildShows(clusters, q) {
     var anyGood = false;
     clusters.forEach(function (c) { if (c.tier <= 5) anyGood = true; });
     var shows = [];
@@ -280,34 +407,60 @@
       (c.groups || []).forEach(function (g) {
         if (!g.best) return;
         seasons.push({
-          season: g.season || 0,
-          label: g.season ? '第' + g.season + '季' : '',
-          best: g.best,
+          season: g.season || 1,
+          label: '第' + (g.season || 1) + '季',
+          explicit: !!g.explicit,
+          best: g.bestNative || g.best,
+          bestNative: g.bestNative || null,
+          bestWeb: g.bestWeb || null,
           cands: g.cands || [],
           cover: g.cover || '',
           sources: seasonSources(g),
+          web: seasonWeb(g),
+          episodes: groupEpisodes(g),
+          hasNative: !!(g.items && g.items.length),
           tier: g.tier,
           score: g.score
         });
       });
       if (!seasons.length) return;
-      // 同一部剧有多季时，没写季数的那条按第一季算（否则会漏第 1 季）
-      if (seasons.length > 1) {
-        seasons.forEach(function (s) {
-          if (!s.season) { s.season = 1; s.label = '第1季'; }
-        });
-        seasons.sort(function (a, b) { return a.season - b.season; });
-      }
-      var srcAll = [], seenS = {};
+      seasons.sort(function (a, b) { return a.season - b.season; });
+      var first = seasons[0];
+      var titleSource = String(
+        (first.bestNative && first.bestNative.vod_name) ||
+        (first.bestWeb && first.bestWeb.__lv && first.bestWeb.__lv.title) ||
+        (first.best && first.best.__lv && first.best.__lv.title) ||
+        (first.best && first.best.vod_name) || ''
+      );
+      var baseTitle = stripSeasonLabel(titleSource) || titleSource;
+      var single = seasons.length === 1;
+      var title = baseTitle;
+      if (single && first.season > 1) title = baseTitle + ' ' + first.label;
+
+      var srcAll = [], seenS = {}, webAll = [], seenW = {};
+      var episodes = 0, unknown = false;
+      var hasNative = false, hasWeb = false;
       seasons.forEach(function (s) {
         s.sources.forEach(function (x) {
-          if (seenS[x.name]) return;
-          seenS[x.name] = 1;
-          srcAll.push(x.name);
+          if (x.name && !seenS[x.name]) { seenS[x.name] = 1; srcAll.push(x.name); }
         });
+        s.web.forEach(function (x) {
+          if (x.name && !seenW[x.name]) { seenW[x.name] = 1; webAll.push(x.name); }
+        });
+        if (s.hasNative) hasNative = true;
+        if (s.web.length) hasWeb = true;
+        if (s.episodes > 0) episodes += s.episodes; else unknown = true;
       });
-      var first = seasons[0];
-      var title = stripSeasonLabel(String((first.best && first.best.vod_name) || ''));
+
+      var defaultIdx = -1;
+      if (q && q.season > 0) {
+        for (var i = 0; i < seasons.length; i++) if (seasons[i].season === q.season) defaultIdx = i;
+      }
+      if (defaultIdx < 0) {
+        for (var j = 0; j < seasons.length; j++) if (seasons[j].hasNative) { defaultIdx = j; break; }
+      }
+      if (defaultIdx < 0) defaultIdx = 0;
+
       shows.push({
         base: c.base,
         title: title || String((first.best && first.best.vod_name) || ''),
@@ -316,14 +469,22 @@
         seasonCount: seasons.length,
         seasonLabels: seasons.map(function (s) { return s.label; }),
         sources: srcAll,
+        webSites: webAll,
+        episodes: episodes,
+        episodesUnknown: unknown,
+        hasNative: hasNative,
+        hasWeb: hasWeb,
+        defaultSeason: defaultIdx,
         year: c.year || 0,
         score: c.score,
-        best: first.best,
-        hasSeasons: seasons.length > 1 || (first.season > 0)
+        tier: c.tier,
+        best: first.bestNative || first.best,
+        hasSeasons: seasons.length > 1 || first.explicit
       });
     });
     shows.sort(function (a, b) {
       if (b.score !== a.score) return b.score - a.score;
+      if (a.hasNative !== b.hasNative) return a.hasNative ? -1 : 1;
       if (b.year !== a.year) return b.year - a.year;
       return 0;
     });
@@ -426,6 +587,8 @@
     norm: norm,
     parseSeason: parseSeason,
     stripSeasonLabel: stripSeasonLabel,
+    cleanWebTitle: cleanWebTitle,
+    episodesOf: episodesOf,
     dice: dice,
     scoreOne: scoreOne,
     rank: rank,

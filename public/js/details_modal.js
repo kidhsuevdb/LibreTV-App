@@ -27,18 +27,15 @@ async function showDetails(id, vod_name, sourceCode) {
         // 这里现抓一次它的详情页，造一份和 maccms 同形状的响应，
         // 后面的解析/渲染/播放完全复用，不另开一条路。
         let rustResponse;
-        const __isWebSrc = String(sourceCode).indexOf('web:') === 0
-            && window.LVWebSites && typeof window.LVWebSites.detailResponse === 'function';
+        // 3.9.4：网页源不再抓分集，详情页的「内嵌网页」直接开站点。
+        const __isWebSrc = String(sourceCode).indexOf('web:') === 0;
 
         if (__isWebSrc) {
-            rustResponse = await window.LVWebSites.detailResponse(sourceCode, id);
-            if (!rustResponse) {
-                // 抓不到集数（有的站播放页纯 JS 渲染）→ 退回内嵌浏览器
-                if (typeof hideLoading === 'function') hideLoading();
+            if (typeof hideLoading === 'function') hideLoading();
+            if (window.LVWebSites && typeof window.LVWebSites.openById === 'function') {
                 window.LVWebSites.openById(window.LVWebSites.siteOfCode(sourceCode), String(id), vod_name);
-                return;
             }
-            console.log('[LV] web source detail: 用现抓的分集列表');
+            return;
         } else {
             let detailApiUrl;
             // API_CONFIG and API_SITES assumed to be global
@@ -86,6 +83,7 @@ async function showDetails(id, vod_name, sourceCode) {
         } catch (e) {}
         
         const videoData = data.list && data.list.length > 0 ? data.list[0] : null;
+        window.__lvLastDetail = videoData || null;
         window.__lvPlayPic = (videoData && videoData.vod_pic) || '';
 
         let sourceNameDisplay = '';

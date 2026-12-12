@@ -9,30 +9,6 @@
   'use strict';
   if (window.LVNavSplit) return;
 
-  var KEY = 'lvOnlyPlayable';
-
-  /** 只显示能播的：给 body 加一个类，样式在 index.html 的 <style> 里 */
-  function applyOnlyPlayable(on) {
-    try {
-      if (on) document.body.classList.add('lv-only-playable');
-      else document.body.classList.remove('lv-only-playable');
-    } catch (e) {}
-  }
-
-  function bindToggle() {
-    var box = document.getElementById('lvOnlyPlayable');
-    if (!box || box.getAttribute('data-bound') === '1') return;
-    box.setAttribute('data-bound', '1');
-    var saved = false;
-    try { saved = localStorage.getItem(KEY) === '1'; } catch (e) {}
-    box.checked = saved;
-    applyOnlyPlayable(saved);
-    box.addEventListener('change', function () {
-      try { localStorage.setItem(KEY, box.checked ? '1' : '0'); } catch (e) {}
-      applyOnlyPlayable(box.checked);
-    });
-  }
-
   /** 今日新片：回首页并滚到「今日上线」；找不到就滚到第一屏 */
   function goNewReleases() {
     try {
@@ -49,17 +25,9 @@
   }
 
   window.lvGoNewReleases = goNewReleases;
-  window.LVNavSplit = { onlyPlayable: applyOnlyPlayable };
+  window.LVNavSplit = {};
 
-  function start() {
-    bindToggle();
-    var tries = 0;
-    var t = setInterval(function () {
-      tries++;
-      bindToggle();
-      if (document.getElementById('lvOnlyPlayable') || tries > 20) clearInterval(t);
-    }, 800);
-  }
+  function start() {}
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

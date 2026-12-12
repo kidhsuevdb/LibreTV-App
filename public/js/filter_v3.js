@@ -639,7 +639,6 @@
     card.setAttribute('data-src', String(it.s || ''));
     var altKeys = (it.a || []).map(function (x) { return x.s; });
     card.setAttribute('data-alts', JSON.stringify(altKeys));
-    if (window.LVReach && window.LVReach.allBad([it.s].concat(altKeys))) card.classList.add('lv-bad');
     card.onclick = function () {
       if (window.lvShortOpenObj) window.lvShortOpenObj(it);
       else window.lvShortOpen(it.id, it.s, it.t);
@@ -729,6 +728,7 @@
               ? '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">短剧库没拉下来，检查网络后再进一次。</p>'
               : '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">这一类暂时没有片，换个条件试试。</p>';
           }
+          try { if (window.LVWebCatalog) window.LVWebCatalog.appendTo(st.grid, seg); } catch (eW) {}
           st.noMore = true;
           updateSegFoot(st, 0);
           return;
@@ -738,25 +738,17 @@
           if (typeof renderCategoryGridCards === 'function') renderCategoryGridCards({ subjects: items }, st.grid);
         } else {
           for (var i = 0; i < items.length; i++) st.grid.appendChild(shortCard(items[i]));
-          if (window.LVReach) {
-            var keys = [];
-            for (var q = 0; q < items.length; q++) {
-              if (items[q].s) keys.push(items[q].s);
-              (items[q].a || []).forEach(function (x) { if (x && x.s) keys.push(x.s); });
-            }
-            window.LVReach.probe(keys).then(function () { window.LVReach.paint(st.grid); });
-          }
         }
 
         st.loaded += items.length;
         st.start += L.ITEMS_PER_PAGE;
+        try { if (window.LVWebCatalog) window.LVWebCatalog.appendTo(st.grid, seg); } catch (eW) {}
         if (r.short) st.noMore = true;
 
-        var hit = markPlayable(st.grid);
         updateSegFoot(st, items.length);
         updateTotal();
         if (seg.kind !== 'douban') {
-          st.count.textContent = st.loaded + ' 部' + (r.total ? ' / 共 ' + r.total : '') + (hit ? ' · ' + hit + ' 个有资源' : '');
+          st.count.textContent = st.loaded + ' 部' + (r.total ? ' / 共 ' + r.total : '');
         }
         if (segOrder.length <= 1) st.count.style.display = 'none';
       })
@@ -842,60 +834,6 @@
       if (loadingEl) loadingEl.style.display = 'none';
       updateTotal();
     });
-  }
-
-  /* ---------------- 有资源角标 ---------------- */
-  var K_FEED = 'lvFeedCache';
-  function playableTitles() {
-    try {
-      var c = JSON.parse(localStorage.getItem(K_FEED) || 'null');
-      if (!c || !c.sections) return [];
-      var out = [];
-      for (var i = 0; i < c.sections.length; i++) {
-        var items = c.sections[i].items || [];
-        for (var j = 0; j < items.length; j++) {
-          if (items[j] && items[j].playable !== false && items[j].title) out.push(String(items[j].title));
-        }
-      }
-      return out;
-    } catch (e) {
-      return [];
-    }
-  }
-
-  function normTitle(v) {
-    return String(v == null ? '' : v).replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
-  }
-
-  function markPlayable(grid) {
-    var list = playableTitles();
-    if (!list.length || !grid) return 0;
-    var hit = 0;
-    var cards = grid.querySelectorAll ? grid.querySelectorAll('[data-title]') : grid.children || [];
-    for (var i = 0; i < cards.length; i++) {
-      var el = cards[i];
-      var own = el.getAttribute ? el.getAttribute('data-title') : '';
-      if (!own || el.getAttribute('data-lv-play') === '1') continue;
-      var key = normTitle(own);
-      for (var j = 0; j < list.length; j++) {
-        if (list[j].length >= 2 && key && key === normTitle(list[j])) {
-          el.setAttribute('data-lv-play', '1');
-          if (!el.querySelector('.lvf-play-dot')) {
-            if (el.style && el.style.position !== 'relative') el.style.position = 'relative';
-            var dot = document.createElement('span');
-            dot.className = 'lvf-play-dot';
-            dot.style.cssText =
-              'position:absolute;top:6px;right:6px;background:rgba(22,163,74,.92);color:#fff;' +
-              'font-size:10px;line-height:16px;padding:0 5px;border-radius:4px;z-index:2';
-            dot.textContent = '有资源';
-            el.appendChild(dot);
-          }
-          hit++;
-          break;
-        }
-      }
-    }
-    return hit;
   }
 
   /* ---------------- 状态存取 ---------------- */

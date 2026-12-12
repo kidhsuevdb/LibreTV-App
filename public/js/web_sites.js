@@ -118,12 +118,11 @@
   }
 
   /* ---------------- 播放（交给内嵌浏览器） ---------------- */
+  /* 3.9.4：不再抓网页站的分集和 m3u8。网页就是网页：
+     有 id 且是 maccms 详情站 → 开详情页；否则开站点首页，让用户在站内找。 */
   function detailUrl(site, id) {
-    var base = normUrl(site.url);
-    if (site.mode === 'home') {
-      // 这类站没有 /vodplay/ 规律，直接开站内搜索页，让它在页面里自己找
-      return base + '/index.php/vod/search.html?wd=' + encodeURIComponent(id);
-    }
+    var base = normUrl(site && site.url ? site.url : site);
+    if (!id || (site && site.mode === 'home')) return base + '/';
     return base + '/voddetail/' + encodeURIComponent(id) + '.html';
   }
   function openById(siteUrl, vodId, fallbackName) {
@@ -131,9 +130,7 @@
     var target = normUrl(siteUrl);
     list().forEach(function (s) { if (normUrl(s.url) === target) site = s; });
     if (!site) site = { url: target, mode: 'home', name: target };
-    var url = site.mode === 'home'
-      ? normUrl(site.url) + '/index.php/vod/search.html?wd=' + encodeURIComponent(fallbackName || vodId || '')
-      : normUrl(site.url) + '/voddetail/' + encodeURIComponent(vodId || '') + '.html';
+    var url = detailUrl(site, vodId);
     if (window.LVWebBrowse) window.LVWebBrowse.open(url);
     return url;
   }
@@ -144,150 +141,11 @@
   }
   function isWeb(code) { return String(code || '').indexOf('web:') === 0; }
 
-  /* ---------------- 原生播放：现抓现解 ---------------- */
-  /* 网页源没有采集 API，分集地址只能按「播放页」一集一页地取。
-     所以这里不预先抓全，而是给详情页一组 lvweb:// 占位地址，
-     用户点第 N 集时再抓那一页（1 次请求），拿到 m3u8 交给原来的 playVideo。
-     抓不到就退回内嵌浏览器 —— 正好是「先抓地址、不行再内嵌」的策略。 */
-
-  function fetchText(url, timeout) {
-    var inv = invokeFn();
-    if (inv) {
-      return inv('make_http_request', {
-        options: {
-          url: url, method: 'GET',
-          headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,*/*' },
-          timeout_secs: timeout || 10
-        }
-      }).then(function (r) {
-        if (!r || r.status < 200 || r.status >= 300 || !r.body) throw new Error('status ' + (r && r.status));
-        return String(r.body);
-      });
-    }
-    return Promise.reject(new Error('no native http'));
+  /** 分集点击统一入口：网页源已经没有分集了，这里只做透传，保住旧调用。 */
+  function lvPlayEpisode(url, name, code, idx) {
+    if (typeof playVideo === 'function') playVideo(url, name, code, idx);
   }
-
-  /** 详情页里「（403集）」这种写法是唯一稳定的集数来源 */
-  function episodeCount(html) {
-    var t = String(html || '');
-    var m = t.match(/[（(](\d{1,4})\s*集[）)]/);
-    if (m) return parseInt(m[1], 10) || 0;
-    m = t.match(/更新[至到]\s*(\d{1,4})\s*集/);
-    if (m) return parseInt(m[1], 10) || 0;
-    m = t.match(/(\d{1,4})\s*集\s*全/);
-    if (m) return parseInt(m[1], 10) || 0;
-    return 0;
-  }
-
-  function playPageUrl(siteUrl, vid, n) {
-    return normUrl(siteUrl) + '/vodplay/' + encodeURIComponent(vid) + '-1-' + (n || 1) + '.html';
-  }
-
-  function encPayload(siteUrl, vid, n) {
-    return 'lvweb://' + encodeURIComponent(normUrl(siteUrl)) + '|' + encodeURIComponent(vid) + '|' + (n || 1);
-  }
-  function parsePayload(u) {
-    var s = String(u || '');
-    if (s.indexOf('lvweb://') !== 0) return null;
-    var parts = s.slice(8).split('|');
-    if (parts.length < 3) return null;
-    try {
-      return { site: decodeURIComponent(parts[0]), vid: decodeURIComponent(parts[1]), n: parseInt(parts[2], 10) || 1 };
-    } catch (e) { return null; }
-  }
-  function isLvWeb(u) { return String(u || '').indexOf('lvweb://') === 0; }
-
-  /** 播放页里抠 m3u8：maccms 会把 json 双重转义成 https:\/\/... */
-  function pickM3u8(html) {
-    var t = String(html || '').replace(/\\\//g, '/');
-    var m = t.match(/"(?:url|url_next)"\s*:\s*"(https?:[^"]+?\.m3u8[^"]*)"/i);
-    if (m) return m[1];
-    m = t.match(/(https?:\/\/[^"'\s]+?\.m3u8[^"'\s]*)/i);
-    return m ? m[1] : '';
-  }
-
-  /** 抓某一集的真实地址；失败 reject，由调用方退回内嵌浏览器 */
-  function resolveEpisode(siteUrl, vid, n) {
-    return fetchText(playPageUrl(siteUrl, vid, n), 12).then(function (html) {
-      var u = pickM3u8(html);
-      if (!u) throw new Error('no m3u8');
-      return u;
-    });
-  }
-
-  /**
-   * 给 showDetails 用的伪 maccms 响应。
-   *
-   * 实测：麦田这类站的播放页是「一季一个文件」，`/vodplay/{id}-1-1.html` 里
-   * 直接就是这一季的 m3u8（分集靠页面内的章节切，不是一个个 nid）。
-   * 所以这里把第 1 集填成真实地址；页面里若有 url_next（真正连续多集的站），
-   * 就再补一条第 2 集。一条都拿不到就返回 null，由调用方转内嵌浏览器。
-   */
-  function detailResponse(sourceCode, vid) {
-    var siteUrl = siteOfCode(sourceCode);
-    if (!siteUrl) return Promise.resolve(null);
-    var base = normUrl(siteUrl);
-    var playUrl = playPageUrl(base, vid, 1);
-    return fetchText(playUrl, 12).then(function (html) {
-      var first = pickM3u8(html);
-      if (!first) return null;
-      var nameM = String(html).match(/<title>([^<]{1,300})<\/title>/i);
-      var name = nameM ? cleanTitle(nameM[1]) : '';
-      var eps = ['第1集$' + first];
-      var next = pickNext(html);
-      if (next && next !== first) eps.push('第2集$' + next);
-      return {
-        status: 200,
-        body: JSON.stringify({
-          code: 1,
-          list: [{
-            vod_id: vid,
-            vod_name: name || vid,
-            vod_pic: '',
-            vod_remarks: eps.length > 1 ? ('共 ' + eps.length + ' 集 · 网页源') : '单集 · 网页源',
-            vod_play_url: eps.join('#')
-          }]
-        })
-      };
-    }).catch(function (e) {
-      log('detailResponse 失败', e && e.message);
-      return null;
-    });
-  }
-
-  /** 页面标题去掉「在线免费观看高清完整版」这类尾巴（dmtt 的标题是数字实体） */
-  function decodeEntities(t) {
-    return String(t || '')
-      .replace(/&#(\d{1,7});/g, function (m, d) {
-        var n = parseInt(d, 10);
-        return (n > 0 && n <= 0x10ffff) ? String.fromCodePoint(n) : m;
-      })
-      .replace(/&#x([0-9a-f]{1,6});/gi, function (m, h) {
-        var n = parseInt(h, 16);
-        return (n > 0 && n <= 0x10ffff) ? String.fromCodePoint(n) : m;
-      })
-      .replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-  }
-
-  function cleanTitle(t) {
-    var s = decodeEntities(t);
-    // 站名尾巴：最后一个 - / | / _ 之后的部分
-    s = s.replace(/[-|_][^-|_]{0,24}$/, ' ');
-    // 推广词
-    s = s.replace(/(在线)?(免费)?(高清)?(完整版|在线观看|免费观看|手机播放|在线播放)+/g, ' ');
-    s = s.replace(/第\s*\d+\s*集/g, ' ');
-    s = s.replace(/[-–—\s]*全集\s*$/, ' ');
-    // 书名号之类的包装
-    s = s.replace(/[《》【】「」]/g, '');
-    return s.replace(/\s+/g, ' ').trim();
-  }
-
-  /** 播放页里的下一集地址（真正连环多集的站才会有） */
-  function pickNext(html) {
-    var t = String(html || '').replace(/\\\//g, '/');
-    var m = t.match(/"url_next"\s*:\s*"(https?:[^"]+)"/i);
-    return m ? m[1] : '';
-  }
+  window.lvPlayEpisode = lvPlayEpisode;
 
   /* ---------------- 状态灯 ---------------- */
   function statusMap() {
@@ -383,27 +241,6 @@
     paintStatus();
   }
 
-  /** 分集点击的统一入口：普通地址照旧，lvweb:// 先现抓真实 m3u8 */
-  function lvPlayEpisode(url, name, code, idx) {
-    if (isLvWeb(url)) {
-      var p = parsePayload(url);
-      if (!p) {
-        if (typeof playVideo === 'function') playVideo(url, name, code, idx);
-        return;
-      }
-      if (typeof showToast === 'function') showToast('正在解析第 ' + p.n + ' 集…', 'info');
-      resolveEpisode(p.site, p.vid, p.n).then(function (real) {
-        if (typeof playVideo === 'function') playVideo(real, name, code, idx);
-      }).catch(function (e) {
-        log('解析失败，转内嵌', e && e.message);
-        if (window.LVWebBrowse) window.LVWebBrowse.open(playPageUrl(p.site, p.vid, p.n));
-      });
-      return;
-    }
-    if (typeof playVideo === 'function') playVideo(url, name, code, idx);
-  }
-  window.lvPlayEpisode = lvPlayEpisode;
-
   window.LVWebSites = {
     list: list,
     enabled: enabled,
@@ -416,16 +253,6 @@
     openById: openById,
     detailUrl: detailUrl,
     siteStatus: siteStatus,
-    detailResponse: detailResponse,
-    resolveEpisode: resolveEpisode,
-    isLvWeb: isLvWeb,
-    parsePayload: parsePayload,
-    playPageUrl: playPageUrl,
-    pickM3u8: pickM3u8,
-    pickNext: pickNext,
-    cleanTitle: cleanTitle,
-    decodeEntities: decodeEntities,
-    episodeCount: episodeCount,
     lvPlayEpisode: lvPlayEpisode,
     mountSettings: mountSettings
   };

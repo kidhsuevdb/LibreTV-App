@@ -34,10 +34,6 @@
             display: flex; align-items: center; justify-content: center; background: #191919;
         }
     </style>
-    <style>
-        /* 3.9 片库：只显示当前能播的（.lv-bad 是 lv_reach 判死的卡） */
-        body.lv-only-playable .lv-bad { display: none !important; }
-    </style>
 </head>
 <body class="page-bg text-white flex flex-col min-h-screen">
     <!-- Main Content Area -->
@@ -165,7 +161,6 @@
         <!-- Tab Content: Filter -->
         <div id="page-filter" class="page-content hidden container mx-auto px-4 py-8">
             <h3 class="text-xl font-semibold text-white mb-2 text-center gradient-text">片库</h3>
-            <p class="text-center text-xs text-gray-500 mb-3">按形态 / 题材 / 年份 / 来源找片；能播的会亮，连不上会被灰掉</p><label class="flex items-center justify-center gap-2 mb-4 cursor-pointer" style="font-size:12px;color:#94a3b8"><input type="checkbox" id="lvOnlyPlayable" class="form-checkbox h-3 w-3 text-blue-600 bg-[#222] border border-[#333]">只看现在能播的</label>
             <!-- Container for Douban filter controls -->
             <div id="douban-filter-controls-area" class="w-full max-w-4xl mx-auto mb-6">
                 <!-- Douban filter buttons will be rendered here by initDoubanFilterControls -->
@@ -600,6 +595,7 @@
     <script src="js/douban_ui.js"></script>
     <!-- 首页信号流（今日推荐）：拉 remote/feed.json；失败自动回落旧首页 -->
     <script src="js/short_lib.js"></script>
+    <script src="js/web_catalog.js"></script>
     <script src="js/feed_home.js"></script>
     <script src="js/nav_split.js"></script>
     <script src="js/douban_logic.js"></script>

@@ -1106,3 +1106,47 @@ html, body { /* Applied to html as well for full coverage */
 }
 /* 控制栏“下一集”按钮 */
 .dplayer .dplayer-icons .dplayer-icon.lv-next { display: inline-block; }
+
+/* ============ 3.9.4 搜索卡 + 双模式详情 ============ */
+.lv-card-body { min-width: 0; }
+.lv-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.lv-badge { font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 6px; background: #1b2130; color: #cbd5e1; border: 1px solid #2a3140; }
+.lv-badge-ep { color: #a7f3d0; background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.25); }
+.lv-badge-type { color: #bfdbfe; background: rgba(59,130,246,.12); border-color: rgba(59,130,246,.25); }
+.lv-badge-year { color: #ddd6fe; background: rgba(139,92,246,.12); border-color: rgba(139,92,246,.25); }
+.lv-season-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+.lv-s-chip { font-size: 11px; line-height: 20px; padding: 0 7px; border-radius: 6px; background: #1b2130; border: 1px solid #2d3748; color: #cbd5e1; cursor: pointer; }
+.lv-s-chip.web { border-style: dashed; color: #93c5fd; background: rgba(59,130,246,.08); }
+.lv-s-chip.more { color: #8892a6; }
+.lv-progress { display: inline-block; margin-top: 3px; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 999px; background: rgba(236,72,153,.14); border: 1px solid rgba(236,72,153,.35); color: #f9a8d4; cursor: pointer; }
+.lv-avail { display: flex; align-items: center; gap: 4px; font-size: 11px; line-height: 16px; color: #8892a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-avail b { color: #cbd5e1; font-weight: 600; }
+.lv-avail.src b { color: #a7f3d0; }
+.lv-avail.web b { color: #93c5fd; }
+.lv-dot { width: 6px; height: 6px; border-radius: 50%; background: #34d399; flex: 0 0 6px; }
+.lv-dot.web { background: #60a5fa; }
+.lv-dot.bad { background: #6b7280; }
+.lv-card-foot { margin-top: 2px; padding-top: 3px; border-top: 1px solid #1f2430; }
+.lv-only-web { margin-left: 6px; font-size: 10px; line-height: 16px; padding: 0 5px; border-radius: 4px; background: rgba(59,130,246,.15); color: #93c5fd; vertical-align: middle; }
+.lv-search-card .search-card-img-container { height: auto; align-self: stretch; min-height: 150px; }
+
+.lv-detail-head { padding: 0 0 8px; border-bottom: 1px solid #232a36; margin-bottom: 8px; }
+.lv-detail-title-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.lv-detail-title { font-size: 18px; font-weight: 700; color: #f8fafc; }
+.lv-detail-sub { font-size: 12px; color: #8892a6; }
+.lv-dt-seasons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lv-dt-season { font-size: 12px; line-height: 26px; padding: 0 10px; border-radius: 8px; background: #1b2130; border: 1px solid #2d3748; color: #cbd5e1; cursor: pointer; }
+.lv-dt-season.active { background: rgba(236,72,153,.16); border-color: #ec4899; color: #fff; }
+.lv-dt-season.web { border-style: dashed; color: #93c5fd; }
+.lv-mode-tabs { display: flex; gap: 0; margin-top: 10px; background: #141924; border: 1px solid #2a3140; border-radius: 10px; padding: 3px; }
+.lv-mode-tabs button { flex: 1; font-size: 13px; line-height: 30px; border: 0; border-radius: 8px; background: transparent; color: #94a3b8; cursor: pointer; }
+.lv-mode-tabs button.active { background: #ec4899; color: #fff; font-weight: 600; }
+.lv-mode-tabs button:disabled { opacity: .35; cursor: not-allowed; }
+.lv-synopsis { margin-top: 8px; font-size: 12px; line-height: 18px; color: #94a3b8; }
+.lv-web-head { font-size: 12px; color: #8892a6; margin: 4px 0 8px; }
+.lv-web-list { display: flex; flex-direction: column; gap: 8px; }
+.lv-web-row { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px 14px; background: #151a24; border: 1px solid #262d3a; border-radius: 10px; color: #e2e8f0; font-size: 14px; cursor: pointer; }
+.lv-web-row:hover { border-color: #3b4456; }
+.lv-web-go { font-size: 12px; color: #93c5fd; }
+.lv-web-tip { margin-top: 10px; font-size: 11px; color: #6b7280; }
+.lv-web-empty { padding: 24px 8px; text-align: center; color: #8892a6; font-size: 13px; }
