@@ -23,32 +23,50 @@ async function showDetails(id, vod_name, sourceCode) {
             throw new Error('Tauri API (invoke) not available for detail request.');
         }
 
-        let detailApiUrl;
-        // API_CONFIG and API_SITES assumed to be global
-        if (sourceCode.startsWith('custom_')) {
-            const customIndex = sourceCode.replace('custom_', '');
-            // getCustomApiInfo from api_management.js
-            const customApi = (typeof getCustomApiInfo === 'function') ? getCustomApiInfo(customIndex) : null;
-            if (!customApi) throw new Error('Custom API not found for detail request');
-            const baseDetailUrl = customApi.detail || customApi.url; 
-            detailApiUrl = baseDetailUrl + API_CONFIG.detail.path + encodeURIComponent(id);
+        // 3.9：网页源（sourceCode 以 web: 开头）没有采集接口。
+        // 这里现抓一次它的详情页，造一份和 maccms 同形状的响应，
+        // 后面的解析/渲染/播放完全复用，不另开一条路。
+        let rustResponse;
+        const __isWebSrc = String(sourceCode).indexOf('web:') === 0
+            && window.LVWebSites && typeof window.LVWebSites.detailResponse === 'function';
+
+        if (__isWebSrc) {
+            rustResponse = await window.LVWebSites.detailResponse(sourceCode, id);
+            if (!rustResponse) {
+                // 抓不到集数（有的站播放页纯 JS 渲染）→ 退回内嵌浏览器
+                if (typeof hideLoading === 'function') hideLoading();
+                window.LVWebSites.openById(window.LVWebSites.siteOfCode(sourceCode), String(id), vod_name);
+                return;
+            }
+            console.log('[LV] web source detail: 用现抓的分集列表');
         } else {
-            const apiSite = API_SITES[sourceCode];
-            if (!apiSite) throw new Error('API site config not found for detail request');
-            const baseDetailUrl = apiSite.detail || apiSite.api; 
-            detailApiUrl = baseDetailUrl + API_CONFIG.detail.path + encodeURIComponent(id);
+            let detailApiUrl;
+            // API_CONFIG and API_SITES assumed to be global
+            if (sourceCode.startsWith('custom_')) {
+                const customIndex = sourceCode.replace('custom_', '');
+                // getCustomApiInfo from api_management.js
+                const customApi = (typeof getCustomApiInfo === 'function') ? getCustomApiInfo(customIndex) : null;
+                if (!customApi) throw new Error('Custom API not found for detail request');
+                const baseDetailUrl = customApi.detail || customApi.url;
+                detailApiUrl = baseDetailUrl + API_CONFIG.detail.path + encodeURIComponent(id);
+            } else {
+                const apiSite = API_SITES[sourceCode];
+                if (!apiSite) throw new Error('API site config not found for detail request');
+                const baseDetailUrl = apiSite.detail || apiSite.api;
+                detailApiUrl = baseDetailUrl + API_CONFIG.detail.path + encodeURIComponent(id);
+            }
+
+            const requestOptions = {
+                url: detailApiUrl,
+                method: "GET",
+                headers: API_CONFIG.detail.headers,
+                timeout_secs: 15
+            };
+            console.log(`[MY_APP_DEBUG_APP_DETAIL] Invoking make_http_request for details:`, JSON.stringify(requestOptions));
+
+            rustResponse = await tauriConstants.invoke('make_http_request', { options: requestOptions });
+            console.log(`[MY_APP_DEBUG_APP_DETAIL] Detail Response from Rust. Status: ${rustResponse.status}. Body preview: ${(rustResponse.body || "").substring(0,100)}`);
         }
-
-        const requestOptions = {
-            url: detailApiUrl,
-            method: "GET",
-            headers: API_CONFIG.detail.headers,
-            timeout_secs: 15 
-        };
-        console.log(`[MY_APP_DEBUG_APP_DETAIL] Invoking make_http_request for details:`, JSON.stringify(requestOptions));
-
-        const rustResponse = await tauriConstants.invoke('make_http_request', { options: requestOptions });
-        console.log(`[MY_APP_DEBUG_APP_DETAIL] Detail Response from Rust. Status: ${rustResponse.status}. Body preview: ${(rustResponse.body || "").substring(0,100)}`);
 
         if (!(rustResponse.status >= 200 && rustResponse.status < 300)) {
             throw new Error(`Failed to fetch details (via Rust). Status: ${rustResponse.status}, Body: ${rustResponse.body}`);
@@ -74,7 +92,10 @@ async function showDetails(id, vod_name, sourceCode) {
         if (videoData && videoData.source_name) {
             sourceNameDisplay = videoData.source_name;
         } else if (sourceCode) {
-            if (sourceCode.startsWith('custom_')) {
+            if (String(sourceCode).indexOf('web:') === 0 && window.LVWebSites) {
+                // 网页源：标题里写清楚是哪个站，别让人以为这是采集站
+                sourceNameDisplay = '网页源 · ' + window.LVWebSites.siteOfCode(sourceCode).replace(/^https?:\/\//, '');
+            } else if (sourceCode.startsWith('custom_')) {
                 const customIndex = sourceCode.replace('custom_', '');
                 const customApi = (typeof getCustomApiInfo === 'function') ? getCustomApiInfo(customIndex) : null;
                 if (customApi) sourceNameDisplay = customApi.name;
@@ -100,7 +121,8 @@ async function showDetails(id, vod_name, sourceCode) {
                 const eps = String(g).split('#').map(function (singleEpisodeStr) {
                     const parts = singleEpisodeStr.split('$');
                     const u = parts.length > 1 ? parts[1] : '';
-                    if (u && (u.indexOf('http://') === 0 || u.indexOf('https://') === 0)) {
+                    // 3.9：网页源的分集是 lvweb:// 占位地址，点播时再解析成真实 m3u8
+                    if (u && (u.indexOf('http://') === 0 || u.indexOf('https://') === 0 || u.indexOf('lvweb://') === 0)) {
                         return { name: parts[0], url: u.replace(/"/g, '"') };
                     }
                     return null;
@@ -178,7 +200,7 @@ function renderEpisodes(vodName, sourceCode, parsedEpisodesArray) {
         
         // playVideo is expected to be in player_navigation.js
         return `
-            <button id="episode-${realIndex}" onclick="if(typeof playVideo === 'function') playVideo('${safeEpisodeUrl}','${safeVodName}', '${sourceCode}', ${realIndex}); else console.error('playVideo not defined')" 
+            <button id="episode-${realIndex}" onclick="if(typeof lvPlayEpisode === 'function') lvPlayEpisode('${safeEpisodeUrl}','${safeVodName}', '${sourceCode}', ${realIndex}); else if(typeof playVideo === 'function') playVideo('${safeEpisodeUrl}','${safeVodName}', '${sourceCode}', ${realIndex}); else console.error('playVideo not defined')" 
                     class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors text-center episode-btn truncate" title="${tooltipText}">
                 ${displayEpisodeText}
             </button>

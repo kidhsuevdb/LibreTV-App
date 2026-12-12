@@ -441,14 +441,13 @@ function lvOpenSeason(index, si) {
     var s = (window.LVSEARCH_SHOWS || [])[index];
     if (!s || !s.seasons || !s.seasons[si]) return;
     var x = s.seasons[si];
-    // 网页源：没有接口可播，直接在内嵌浏览器里打开那一部
+    // 网页源：先进详情页（详情里会现抓分集；抓不到自动转内嵌浏览器）
     if (x.best && window.LVWebSites && window.LVWebSites.isWeb(x.best.source_code)) {
         if (typeof closeModal === 'function') { try { closeModal(); } catch (e0) {} }
-        window.LVWebSites.openById(
-            window.LVWebSites.siteOfCode(x.best.source_code),
-            String(x.best.vod_id || ''),
-            x.best.vod_name
-        );
+        window.__lvPlayPic = x.cover || s.cover || '';
+        if (typeof showDetails === 'function') {
+            showDetails(String(x.best.vod_id || ''), x.best.vod_name, String(x.best.source_code || ''));
+        }
         return;
     }
     var pic = x.cover || s.cover || '';
