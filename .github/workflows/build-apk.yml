@@ -207,7 +207,7 @@ jobs:
             if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
             const out={
               version:v,
-              notes:v+"：检查更新改为多镜像自动切换（ghfast / jsDelivr / GitHub）+ 4 路分片并行下载，慢通道 20 秒无数据就换下一个；下载完校验 sha256 再拉起安装器。",
+              notes:v+"：修复应用内安装失败（更新专用 FileProvider，不再复用 Tauri 那个只认 external/cache 的）；检查更新多镜像自动切换（ghfast / jsDelivr / GitHub）+ 4 路分片并行，20 秒无数据换下一个；下载完校验 sha256 再拉起安装器。",
               releasedAt:new Date().toISOString(),
               assets:map
             };
@@ -226,6 +226,7 @@ jobs:
           body: |
             版本 ${{ env.VER }} · 手机 + 电视双包（同一份源码）· 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
+            - **修复安装失败**：4.0.3–4.0.5 会报「Failed to find configured root that contains …/files/lvupdate/…」，原因是复用了 Tauri 的 FileProvider（只暴露 external/cache）；4.0.6 起用更新专用 `.lvupdate` provider
             - **检查更新**：清单第一顺位是 ghfast，其后 jsDelivr、GitHub 直连；任一镜像失败自动换下一个
             - **下载**：4 路 Range 分片并行，20 秒无数据视为停滞并切换；服务器不支持分片时自动退回单流
             - 下载完成校验 sha256，再拉起系统安装器

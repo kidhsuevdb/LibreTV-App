@@ -52,12 +52,16 @@ for (const f of fs.readdirSync(`ci/android/${variant}`)) {
       '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'
     );
   }
-  if (!um.includes('.fileprovider')) {
+  /* 不能复用 Tauri 自带的 ${applicationId}.fileprovider：
+     它只暴露 external-path / cache-path，files/lvupdate 不在里面，
+     getUriForFile 会报 "Failed to find configured root that contains ..."。
+     所以给更新单独注册一个 authority，互不干扰。 */
+  if (!um.includes('.lvupdate')) {
     um = um.replace(
       '</application>',
       '    <provider\n' +
       '            android:name="androidx.core.content.FileProvider"\n' +
-      '            android:authorities="${applicationId}.fileprovider"\n' +
+      '            android:authorities="${applicationId}.lvupdate"\n' +
       '            android:exported="false"\n' +
       '            android:grantUriPermissions="true">\n' +
       '        <meta-data\n' +
@@ -71,7 +75,11 @@ for (const f of fs.readdirSync(`ci/android/${variant}`)) {
     console.log('✓ 更新清单已就绪（无需改动）');
   } else {
     fs.writeFileSync(MANIFEST, um);
-    console.log('✓ 清单已加：REQUEST_INSTALL_PACKAGES + FileProvider');
+    console.log('✓ 清单已加：REQUEST_INSTALL_PACKAGES + 更新专用 FileProvider(.lvupdate)');
+  }
+  if (!um.includes('.lvupdate')) {
+    console.error('✗ 更新专用 FileProvider(.lvupdate) 没有写进清单');
+    process.exit(1);
   }
 }
 
