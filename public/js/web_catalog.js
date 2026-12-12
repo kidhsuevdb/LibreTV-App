@@ -15,7 +15,7 @@
   var KEY = 'lvWebCatalogV1';
   var TTL = 6 * 3600 * 1000;
   var PER_SEGMENT = 20;
-  var _p = null, _items = null;
+  var _p = null, _items = null, _meta = null;
 
   function log() {
     try { console.log.apply(console, ['[webcat]'].concat([].slice.call(arguments))); } catch (e) {}
@@ -43,13 +43,15 @@
       var c = JSON.parse(sessionStorage.getItem(KEY) || 'null');
       if (c && c.at && Date.now() - c.at < TTL && c.items) {
         _items = c.items;
+        _meta = c.meta || null;
         return Promise.resolve(_items);
       }
     } catch (e) {}
     _p = loadRemote().then(function (d) {
       var items = (d && d.items) || [];
       _items = items;
-      try { sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), items: items })); } catch (e) {}
+      _meta = d ? { at: d.at || '', sites: d.sites || [], version: d.version || 1 } : null;
+      try { sessionStorage.setItem(KEY, JSON.stringify({ at: Date.now(), items: items, meta: _meta })); } catch (e) {}
       log('loaded', items.length);
       return items;
     }).catch(function () {
@@ -58,6 +60,9 @@
     });
     return _p;
   }
+
+  /** 目录的覆盖率信息（抓取时间 / 每站条数），给空态文案用 */
+  function meta() { return _meta; }
 
   function formsOf(key) {
     if (key === 'all') return ['movie', 'tv'];
@@ -116,7 +121,16 @@
     grid.__lvWebToken = token;
 
     ready().then(function (items) {
-      if (!items || !items.length) return;
+      if (!items || !items.length) {
+        if (grid.__lvWebEmptyDone) return;
+        grid.__lvWebEmptyDone = 1;
+        var note = document.createElement('div');
+        note.className = 'lv-webcat-empty';
+        note.style.gridColumn = '1 / -1';
+        note.textContent = '网页目录还没抓到（每天 07:00 / 20:00 自动更新）。先在搜索页按片名搜。';
+        grid.appendChild(note);
+        return;
+      }
       if (!document.body.contains(grid)) return;
       if (grid.__lvWebToken !== token) return;
 
@@ -148,5 +162,5 @@
     }).catch(function () {});
   }
 
-  window.LVWebCatalog = { ready: ready, appendTo: appendTo };
+  window.LVWebCatalog = { ready: ready, meta: meta, appendTo: appendTo };
 })();

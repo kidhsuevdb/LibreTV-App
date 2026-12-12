@@ -78,7 +78,7 @@
   }
 
   /* ---------------- 可聚焦控件 ---------------- */
-  var MODAL_IDS = ['modal', 'customTagModal', 'passwordModal', 'disclaimerModal'];
+  var MODAL_IDS = ['modal', 'customTagModal', 'passwordModal', 'disclaimerModal', 'lvWebBrowseHost'];
   function scopeRoot() {
     if (kbEl && kbEl.style.display !== 'none') return kbEl;
     for (var i = 0; i < MODAL_IDS.length; i++) {
@@ -450,6 +450,16 @@
       if (first) focusEl(first);
     }, 450);
   }
+  /** 内嵌浏览器浮层打开后，把遥控器焦点搬进去（否则 OK 会点到底下的卡片） */
+  window.__tvFocusOverlay = function () {
+    setTimeout(function () {
+      var root = qs('lvWebBrowseHost');
+      if (!root || !shown(root)) return;
+      var first = collect(root)[0];
+      if (first) focusEl(first);
+    }, 150);
+  };
+
   function zoneOf(el) {
     return el && el.closest && el.closest('#bottomNav') ? 'nav' : 'content';
   }
@@ -555,6 +565,11 @@
       var m = qs(MODAL_IDS[i]);
       if (!m || !shown(m)) continue;
       var id = MODAL_IDS[i];
+      // 内嵌浏览器浮层：交给它自己的 close，保证 iframe 地址和标题也清掉
+      if (id === 'lvWebBrowseHost' && window.LVWebBrowse && typeof window.LVWebBrowse.close === 'function') {
+        window.LVWebBrowse.close();
+        return true;
+      }
       if (id === 'modal' && typeof window.closeModal === 'function') {
         window.closeModal();
         return true;

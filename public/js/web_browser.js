@@ -84,6 +84,8 @@
     apply();
     ov.style.display = 'flex';
     document.body.style.overflow = 'hidden';
+    // 电视端：把遥控器焦点搬进浮层，否则 OK 会点到底下的卡片
+    try { if (window.__tvFocusOverlay) window.__tvFocusOverlay(); } catch (e) {}
   }
 
   function apply() {

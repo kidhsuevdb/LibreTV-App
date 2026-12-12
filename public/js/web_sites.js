@@ -18,10 +18,10 @@
   var UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
 
   var SEED = [
-    { name: '麦田影院', url: 'https://www.mtyy1.com', mode: 'detail', on: true },
-    { name: 'dmtt', url: 'https://www.dmtt.net', mode: 'detail', on: true },
-    { name: 'Omofun 动漫', url: 'https://www.omofuna.com', mode: 'home', on: true },
-    { name: '红果搬运站', url: 'https://www.hongguoapp.cn', mode: 'detail', on: false }
+    { name: '麦田影院', url: 'https://www.mtyy1.com', mode: 'detail', search: '/vodsearch/-------------.html?wd=', on: true },
+    { name: 'dmtt', url: 'https://www.dmtt.net', mode: 'detail', search: '/vodsearch.html?wd=', on: true },
+    { name: 'Omofun 动漫', url: 'https://www.omofuna.com', mode: 'home', search: '', on: true },
+    { name: '红果搬运站', url: 'https://www.hongguoapp.cn', mode: 'detail', search: '', on: false }
   ];
 
   function log() {
@@ -141,6 +141,17 @@
   }
   function isWeb(code) { return String(code || '').indexOf('web:') === 0; }
 
+  /** 站内搜索地址：搜不到片子时「去网页站搜」按钮用它 */
+  function searchUrl(url, q) {
+    var base = normUrl(url);
+    var site = null;
+    list().forEach(function (s) { if (normUrl(s.url) === base) site = s; });
+    var path = site ? site.search : null;
+    if (path === '') return base + '/';
+    if (path == null) path = '/vodsearch/-------------.html?wd=';
+    return base + path + encodeURIComponent(String(q || ''));
+  }
+
   /** 分集点击统一入口：网页源已经没有分集了，这里只做透传，保住旧调用。 */
   function lvPlayEpisode(url, name, code, idx) {
     if (typeof playVideo === 'function') playVideo(url, name, code, idx);
@@ -250,6 +261,7 @@
     search: search,
     isWeb: isWeb,
     siteOfCode: siteOfCode,
+    searchUrl: searchUrl,
     openById: openById,
     detailUrl: detailUrl,
     siteStatus: siteStatus,

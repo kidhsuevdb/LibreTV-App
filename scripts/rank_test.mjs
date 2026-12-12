@@ -41,11 +41,14 @@ console.log('1) 是，首相 第二季：完全同名 > 同系列第一季 > 只
     item('是，首相 第二季')
   ];
   const r = R.rank('是，首相 第二季', items, []);
-  const t = titles(r.groups);
-  check('同名第一', t[0] === '是，首相 第二季', t.join(' | '));
-  check('第一季第二', t[1] === '是，首相 第一季', t.join(' | '));
-  check('第一季带角标', r.groups[1].badge === '同系列 · 第1季', r.groups[1].badge);
-  check('无关项沉底', /魔剑|佐佐木/.test(t[2]), t.join(' | '));
+  // 3.9.5：显示单位是 shows（一部剧一条），季在卡内按升序
+  const sh = r.shows[0];
+  check('一部剧一条', r.shows.length === 1, 'shows ' + r.shows.length);
+  check('卡内季数升序', sh.seasons[0].season === 1 && sh.seasons[1].season === 2,
+    sh.seasons.map((x) => x.season).join(' | '));
+  check('默认季=用户搜的那季', sh.seasons[sh.defaultSeason].season === 2, 'default ' + sh.defaultSeason);
+  check('无关项不上屏', r.shows.every((x) => !/魔剑|佐佐木/.test(x.title)),
+    r.shows.map((x) => x.title).join(' | '));
 }
 
 console.log('2) 悲惨世界：正片 > 演唱会 > 白种元的悲惨世界');
@@ -124,7 +127,9 @@ console.log('7) 别名表：remote/aliases.json 能直接命中');
   check('庆余年2 → 庆余年 第二季', c2.length === 1 && c2[0].title === '庆余年 第二季', JSON.stringify(c2));
   const items2 = [item('庆余年'), item('庆余年 第二季', { vod_year: '2024' })];
   const r2 = R.rank('庆余年2', items2, c1.length ? R.aliasCanonicals('庆余年2', aliases) : []);
-  check('别名归一后第二季排第一', r2.groups[0].best.vod_name === '庆余年 第二季', titles(r2.groups).join(' | '));
+  const sh2 = r2.shows[0];
+  check('别名归一后默认进第二季', sh2.seasons[sh2.defaultSeason].season === 2,
+    JSON.stringify(sh2.seasons.map((x) => x.season)) + ' default ' + sh2.defaultSeason);
   const c3 = R.aliasCanonicals('随便什么', aliases);
   check('无关查询不产生别名', c3.length === 0, JSON.stringify(c3));
 }
@@ -137,6 +142,27 @@ console.log('8) 海报：代表项没图时借组内其他源，全组没有就�
   check('组封面借到有图那条', r.groups[0].cover === 'https://x/b.jpg', r.groups[0].cover);
   const r2 = R.rank('悲惨世界', [item('悲惨世界', { vod_pic: '' })], []);
   check('全组无图时封面为空（渲染占位框）', r2.groups[0].cover === '', JSON.stringify(r2.groups[0].cover));
+}
+
+console.log('9) 3.9.5：无关项闸门 / 网页标题清洗 / 同音档位');
+{
+  const junk = [
+    item('斯嘉丽小姐探案集第七季'),
+    item('武动乾坤第七季'),
+    item('超神宠兽店第二季'),
+    item('喵喵我爱我家第二季')
+  ];
+  const r = R.rank('老友记 第二季', junk, []);
+  check('只有无关项时一条都不显示', r.shows.length === 0, 'shows ' + r.shows.length);
+
+  const cleaned = R.cleanWebTitle('美剧《老友记第七季》在线观看免费完整版全集高清播放');
+  check('网页标题清掉美剧/《》/SEO 尾巴', cleaned === '老友记第七季', cleaned);
+  const cleaned2 = R.cleanWebTitle('老友记 第七季-麦田影院');
+  check('网页标题清掉站名尾巴', cleaned2 === '老友记 第七季', cleaned2);
+
+  const items3 = [item('老友记 第七季'), item('斯嘉丽小姐探案集第七季')];
+  const r3 = R.rank('老友记第七季', items3, []);
+  check('无关项被档位闸门挡掉', r3.shows.length === 1 && /^老友记/.test(r3.shows[0].title), r3.shows.map((x) => x.title).join(' | '));
 }
 
 console.log('\n通过 ' + pass + ' · 失败 ' + fail);

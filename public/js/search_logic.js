@@ -1,347 +1,533 @@
-// 搜索功能 - 修改为支持多选API和多页结果
+/* ============================================================
+ * 3.9.5 · 搜索流水线
+ *
+ * 一次搜索 = 四条阶段：
+ *   A 原词打全部源 + 全部网页站
+ *   B 只给「没回相关」的后端补发扩展词（去空格 / 去季号 / 繁转简）
+ *   C 全空时按同音/删尾纠错，只打网页站 + 最快的几个源
+ *   C2 纠错命中后，用纠正出来的片名补搜其余后端
+ *
+ * 每个后端都有状态（ok/empty/timeout/error），界面能看到「谁没回」；
+ * 无关项在 rank 里被档位闸门挡掉，不再倒 42 条杂项。
+ *
+ * 播放逻辑一行没动：点卡片仍走原来的详情 + 选源 + 播放。
+ * 兼容 Chromium 74：不用可选链、不用空值合并。
+ * ============================================================ */
+
+var lvSearchSeq = 0;
+var lvSearchState = null;
+
+/* ---------------- 源信息 ---------------- */
+function lvApiInfo(id) {
+    id = String(id || '');
+    if (id.indexOf('custom_') === 0) {
+        var c = (typeof getCustomApiInfo === 'function') ? getCustomApiInfo(id.replace('custom_', '')) : null;
+        if (!c) return null;
+        return { name: c.name || id, base: c.url || c.api || '', api_url: c.url || '' };
+    }
+    var s = window.API_SITES ? API_SITES[id] : null;
+    if (!s) return null;
+    return { name: s.name || id, base: s.api || '', api_url: '' };
+}
+
+function lvBuildBackends() {
+    var out = [];
+    var apiIds = (typeof selectedAPIs !== 'undefined' && selectedAPIs) ? selectedAPIs.slice() : [];
+    apiIds.forEach(function (id) {
+        if (window.LVReach) {
+            try {
+                if (typeof LVReach.searchUsable === 'function' && !LVReach.searchUsable(id)) return;
+                if (LVReach.status(id) === 'bad') return;
+            } catch (e) { }
+        }
+        var info = lvApiInfo(id);
+        if (!info || !info.base) return;
+        out.push({
+            key: 'src:' + id, kind: 'src', id: id, name: info.name, base: info.base, api_url: info.api_url,
+            status: 'pending', hits: 0, ms: 0, items: [], phases: 0
+        });
+    });
+    try {
+        if (window.LVWebSites && typeof LVWebSites.enabled === 'function') {
+            LVWebSites.enabled().forEach(function (site) {
+                out.push({
+                    key: 'web:' + site.url, kind: 'web', id: site.url, site: site, name: site.name || site.url,
+                    status: 'pending', hits: 0, ms: 0, items: [], phases: 0
+                });
+            });
+        }
+    } catch (eW) { console.warn('网页源清单读取失败:', eW && eW.message); }
+    return out;
+}
+
+/* ---------------- 单后端请求 ---------------- */
+function lvRace(p, ms) {
+    return new Promise(function (resolve) {
+        var done = false;
+        var t = setTimeout(function () {
+            if (done) return;
+            done = true;
+            resolve({ status: 'timeout', items: [] });
+        }, ms);
+        p.then(function (r) {
+            if (done) return;
+            done = true;
+            clearTimeout(t);
+            resolve(r || { status: 'error', items: [] });
+        }).catch(function () {
+            if (done) return;
+            done = true;
+            clearTimeout(t);
+            resolve({ status: 'error', items: [] });
+        });
+    });
+}
+
+function lvFetchSource(b, q) {
+    var t0 = Date.now();
+    var inv = (typeof tauriConstants !== 'undefined' && tauriConstants) ? tauriConstants.invoke : null;
+    if (!inv) return Promise.resolve({ status: 'error', items: [], ms: 0 });
+    var url = b.base + API_CONFIG.search.path + encodeURIComponent(q);
+    var task = inv('make_http_request', {
+        options: { url: url, method: 'GET', headers: API_CONFIG.search.headers, timeout_secs: 5 }
+    }).then(function (r) {
+        if (!r || !(r.status >= 200 && r.status < 300)) return { status: 'error', items: [] };
+        var data = null;
+        try { data = JSON.parse(r.body); } catch (e) { return { status: 'error', items: [] }; }
+        if (!data || !Array.isArray(data.list)) return { status: 'error', items: [] };
+        var items = data.list.map(function (it) {
+            it.source_name = b.name;
+            it.source_code = b.id;
+            if (b.api_url) it.api_url = b.api_url;
+            return it;
+        });
+        return { status: items.length ? 'ok' : 'empty', items: items };
+    }).catch(function () { return { status: 'error', items: [] }; });
+    return lvRace(task, 6500).then(function (r) {
+        return { status: r.status, items: r.items || [], ms: Date.now() - t0 };
+    });
+}
+
+function lvFetchWeb(b, q) {
+    var t0 = Date.now();
+    if (!window.LVWebSites || typeof LVWebSites.search !== 'function') {
+        return Promise.resolve({ status: 'error', items: [], ms: 0 });
+    }
+    var task = LVWebSites.search(b.site, q).then(function (arr) {
+        return { status: (arr && arr.length) ? 'ok' : 'empty', items: arr || [] };
+    }).catch(function () { return { status: 'error', items: [] }; });
+    return lvRace(task, 6000).then(function (r) {
+        return { status: r.status, items: r.items || [], ms: Date.now() - t0 };
+    });
+}
+
+/* ---------------- 相关性与合并 ---------------- */
+function lvCanonicals(plan, extraTitle) {
+    var out = [];
+    ((plan && plan.variants) || []).forEach(function (v) {
+        if (v.kind === 't2s') out.push({ title: v.q });
+    });
+    if (extraTitle) out.push({ title: extraTitle });
+    return out;
+}
+
+function lvTierOf(item, plan) {
+    if (!window.LVSearchRank || typeof LVSearchRank.tierOf !== 'function') return 0;
+    var t = String(item.vod_name || '');
+    if (String(item.source_code || '').indexOf('web:') === 0 && LVSearchRank.cleanWebTitle) {
+        t = LVSearchRank.cleanWebTitle(t);
+    }
+    return LVSearchRank.tierOf(t, plan.raw, lvCanonicals(plan));
+}
+
+function lvAnyRelevant(items, plan) {
+    for (var i = 0; i < items.length; i++) {
+        if (lvTierOf(items[i], plan) <= 3) return items[i];
+    }
+    return null;
+}
+
+function lvAddItems(state, items, b) {
+    var added = 0;
+    (items || []).forEach(function (it) {
+        var k = b.key + '#' + String(it.vod_id || it.vod_name || '');
+        if (state.seen[k]) return;
+        state.seen[k] = 1;
+        state.items.push(it);
+        added++;
+    });
+    return added;
+}
+
+/* ---------------- 阶段执行 ---------------- */
+function lvRunBackend(state, b, queries) {
+    var i = 0;
+    function next() {
+        if (i >= queries.length) return Promise.resolve();
+        if (b.status === 'ok') return Promise.resolve();
+        var q = queries[i++].q;
+        b.lastQuery = q;
+        b.phases++;
+        var p = b.kind === 'web' ? lvFetchWeb(b, q) : lvFetchSource(b, q);
+        return p.then(function (r) {
+            b.ms += r.ms || 0;
+            var hit = lvAnyRelevant(r.items || [], state.plan);
+            if (hit) {
+                lvAddItems(state, r.items, b);
+                b.status = 'ok';
+                b.hits++;
+                if (state.phase === 'C' && !state.corrected) {
+                    state.corrected = { q: q, title: String(hit.vod_name || '') };
+                }
+                return;
+            }
+            if ((r.status === 'timeout' || r.status === 'error') && b.status !== 'empty') b.status = r.status;
+            else if (b.status === 'pending') b.status = 'empty';
+            return next();
+        });
+    }
+    return next();
+}
+
+function lvRunPhase(state, phase, queries, targets) {
+    if (!queries || !queries.length) return Promise.resolve();
+    state.phase = phase;
+    lvPaintStatus(state);
+    var jobs = [];
+    (targets || []).forEach(function (b) {
+        if (!b || b.status === 'ok') return;
+        jobs.push(lvRunBackend(state, b, queries));
+    });
+    return Promise.all(jobs).then(function () { state.phase = ''; });
+}
+
+/** 纠错阶段专用：同一后端的多个候选词并发打出去，命中即收 */
+function lvRunParallel(state, phase, queries, targets) {
+    if (!queries || !queries.length || !targets || !targets.length) return Promise.resolve();
+    state.phase = phase;
+    lvPaintStatus(state);
+    var jobs = (targets || []).map(function (b) {
+        if (!b || b.status === 'ok') return Promise.resolve();
+        var t0 = Date.now();
+        var tasks = queries.map(function (v) {
+            var p = b.kind === 'web' ? lvFetchWeb(b, v.q) : lvFetchSource(b, v.q);
+            return p.then(function (r) {
+                r.__q = v.q;
+                return r;
+            }).catch(function () {
+                return { status: 'error', items: [], __q: v.q };
+            });
+        });
+        return Promise.all(tasks).then(function (results) {
+            b.ms += Date.now() - t0;
+            var best = null;
+            results.forEach(function (r) {
+                // 纠错阶段按「候选词」判相关：候选命中就说明用户想搜的是它
+                var probe = { raw: r.__q, variants: [] };
+                var hit = lvAnyRelevant(r.items || [], probe);
+                if (!hit) return;
+                lvAddItems(state, r.items, b);
+                if (!best) best = { hit: hit, q: r.__q };
+            });
+            b.phases++;
+            if (best) {
+                b.status = 'ok';
+                b.hits++;
+                if (!state.corrected) {
+                    var nm = String(best.hit.vod_name || '');
+                    try {
+                        if (window.LVSearchRank && LVSearchRank.stripSeasonLabel) nm = LVSearchRank.stripSeasonLabel(nm) || nm;
+                    } catch (eN) { }
+                    state.corrected = { q: best.q, title: nm };
+                }
+            } else if (b.status !== 'timeout' && b.status !== 'error') {
+                b.status = 'empty';
+            }
+        });
+    });
+    return Promise.all(jobs).then(function () { state.phase = ''; });
+}
+
+/* ---------------- 状态条 ---------------- */
+function lvEnsureStatusBar() {
+    var area = document.getElementById('resultsArea');
+    if (!area) return null;
+    var el = document.getElementById('lvSearchStatus');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'lvSearchStatus';
+        el.className = 'lv-search-status';
+        area.insertBefore(el, area.firstChild);
+    }
+    el.style.display = '';
+    return el;
+}
+
+function lvPaintStatus(state) {
+    var el = document.getElementById('lvSearchStatus');
+    if (!el || !state) return;
+    function cnt(list) {
+        var done = 0, ok = 0;
+        list.forEach(function (b) { if (b.status !== 'pending') done++; if (b.status === 'ok') ok++; });
+        return ok + '/' + list.length;
+    }
+    var src = [], web = [], bad = 0;
+    state.backends.forEach(function (b) {
+        if (b.kind === 'web') web.push(b); else src.push(b);
+        if (b.status === 'timeout' || b.status === 'error') bad++;
+    });
+    var phaseTxt = '';
+    if (state.phase === 'A') phaseTxt = '正在搜源和网页…';
+    else if (state.phase === 'B') phaseTxt = '正在补搜…';
+    else if (state.phase === 'C') phaseTxt = '正在按同音纠错…';
+    else if (state.phase === 'C2') phaseTxt = '按纠正后的片名补搜…';
+
+    var html = '<span class="lv-ss-main">源 ' + cnt(src) + ' · 网页 ' + cnt(web) + '</span>';
+    if (state.corrected) {
+        html += '<span class="lv-ss-note">已按近似匹配《' + lvSearchEsc(state.corrected.title) + '》</span>';
+    }
+    if (phaseTxt) html += '<span class="lv-ss-phase">' + phaseTxt + '</span>';
+    if (bad) html += '<span class="lv-ss-warn">' + bad + ' 个没回</span>';
+    if (!phaseTxt && bad) html += '<button type="button" class="lv-ss-retry" onclick="lvSearchRetry()">重试</button>';
+    el.innerHTML = html;
+}
+
+function lvSearchRetry() {
+    var state = lvSearchState;
+    if (!state) return;
+    var bad = state.backends.filter(function (b) {
+        return b.status === 'timeout' || b.status === 'error' || b.status === 'pending';
+    });
+    if (!bad.length) {
+        if (typeof search === 'function') search();
+        return;
+    }
+    bad.forEach(function (b) { b.status = 'pending'; });
+    var queries = [{ q: state.plan.raw }].concat(state.plan.variants || []);
+    lvRunPhase(state, 'B', queries, bad).then(function () { return lvPaint(state, true); });
+}
+
+/* ---------------- 空态 ---------------- */
+function lvEmptyHtml(state) {
+    var q = (state.plan && state.plan.display) || state.query;
+    var sites = (window.LVWebSites && LVWebSites.enabled) ? LVWebSites.enabled() : [];
+    var webBtns = sites.map(function (s) {
+        return '<button type="button" class="lv-empty-btn" data-web-url="' + lvSearchEsc(s.url) + '">去 ' + lvSearchEsc(s.name) + ' 搜</button>';
+    }).join('');
+    var hint = '';
+    if (state.hint && state.hint.id && state.hint.source && window.LVShort && typeof LVShort.openDirect === 'function') {
+        hint = '<div class="lv-empty-hint"><div class="lv-empty-hint-t">这条在源站里有，可直接打开：</div>'
+            + '<button type="button" class="lv-empty-btn primary" data-act="hint">直接打开</button></div>';
+    }
+    return '<div class="lv-empty">'
+        + '<div class="lv-empty-title">没有找到《' + lvSearchEsc(q) + '》</div>'
+        + '<div class="lv-empty-sub">已试过：原词、去空格、去季号、同音纠错。换个关键词，或去网页站里搜。</div>'
+        + '<div class="lv-empty-actions">'
+        + '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>'
+        + webBtns
+        + '</div>' + hint + '</div>';
+}
+
+function lvBindEmpty(state) {
+    var root = document.getElementById('results');
+    if (!root) return;
+    var btns = root.querySelectorAll('.lv-empty-btn');
+    for (var i = 0; i < btns.length; i++) {
+        btns[i].onclick = function () {
+            var act = this.getAttribute('data-act');
+            var url = this.getAttribute('data-web-url');
+            if (act === 'kw') { lvFocusSearchInput(); return; }
+            if (act === 'hint') {
+                if (window.LVShort && typeof LVShort.openDirect === 'function') LVShort.openDirect(state.hint);
+                return;
+            }
+            if (url) {
+                var q = (state.plan && state.plan.display) || state.query;
+                var target = (window.LVWebSites && LVWebSites.searchUrl) ? LVWebSites.searchUrl(url, q) : url;
+                if (window.LVWebBrowse) LVWebBrowse.open(target);
+            }
+        };
+    }
+}
+
+function lvFocusSearchInput() {
+    var el = document.getElementById('searchInput');
+    if (el) { try { el.focus(); el.select(); } catch (e) { } }
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e2) { }
+}
+
+/* ---------------- 渲染 ---------------- */
+async function lvPaint(state, final) {
+    if (!state || state.id !== lvSearchSeq) return;
+    var resultsDiv = document.getElementById('results');
+    if (!resultsDiv) return;
+
+    var ranked = null;
+    try {
+        if (window.LVSearchRank) ranked = LVSearchRank.rank(state.query, state.items, state.canon || []);
+    } catch (e) {
+        console.warn('排序失败，退回源顺序:', e && e.message);
+        ranked = null;
+    }
+    var shows = (ranked && ranked.shows) || [];
+    state.shows = shows;
+    window.LVSEARCH_GROUPS = (ranked && ranked.groups) || [];
+    window.LVSEARCH_SHOWS = shows;
+
+    if (final && ranked) {
+        try { await lvFillCovers(ranked, state.query, state.sug || []); } catch (e2) { }
+        if (state.id !== lvSearchSeq) return;
+    }
+
+    var countEl = document.getElementById('searchResultsCount');
+    if (countEl) countEl.textContent = String(shows.length);
+    lvPaintStatus(state);
+
+    if (!shows.length) {
+        if (!final) {
+            resultsDiv.innerHTML = '<div class="lv-empty-sub">正在搜…</div>';
+            return;
+        }
+        resultsDiv.innerHTML = lvEmptyHtml(state);
+        lvBindEmpty(state);
+        return;
+    }
+
+    resultsDiv.innerHTML = shows.map(function (s, i) { return lvShowCard(s, i); }).join('');
+    try {
+        resultsDiv.querySelectorAll('.lv-progress').forEach(function (b) {
+            b.onclick = function (e) {
+                e.stopPropagation();
+                lvResumeShow(b.getAttribute('data-progress-key'));
+            };
+        });
+    } catch (eProg) { }
+}
+
+/* ---------------- 主入口 ---------------- */
 async function search() {
-    // 密码保护校验
-    if (window.isPasswordProtected && window.isPasswordVerified) { // Assuming these are globally available
+    if (window.isPasswordProtected && window.isPasswordVerified) {
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
             if (typeof showPasswordModal === 'function') showPasswordModal(); else console.error("showPasswordModal not defined");
             return;
         }
     }
-    const query = document.getElementById('searchInput').value.trim();
-    
+    var query = document.getElementById('searchInput').value.trim();
     if (!query) {
-        if (typeof showToast === 'function') showToast('请输入搜索内容', 'info'); else console.warn('showToast not defined');
+        if (typeof showToast === 'function') showToast('请输入搜索内容', 'info');
         return;
     }
-    
-    if (selectedAPIs.length === 0) { // selectedAPIs from app_globals.js
-        if (typeof showToast === 'function') showToast('请至少选择一个API源', 'warning'); else console.warn('showToast not defined');
+    if (typeof selectedAPIs === 'undefined' || selectedAPIs.length === 0) {
+        if (typeof showToast === 'function') showToast('请至少选择一个API源', 'warning');
         return;
     }
-    
-    if (typeof showLoading === 'function') showLoading(); else console.log("Loading..."); // Assuming showLoading is global
-    
+
+    var myId = ++lvSearchSeq;
+    if (typeof showLoading === 'function') showLoading();
+
     try {
-        // 保存搜索历史
-        // Assuming saveSearchHistory is global or defined elsewhere (e.g., history.js)
-        if (typeof saveSearchHistory === 'function') saveSearchHistory(query); else console.warn("saveSearchHistory not defined");
+        if (typeof saveSearchHistory === 'function') saveSearchHistory(query);
         sessionStorage.setItem('lastSearchQuery', query);
         sessionStorage.setItem('lastPageView', 'searchResults');
-        
-        let allResults = [];
 
-        // 3.9：先剔掉「搜索语义不可用」（假搜索/空壳）和「已知不可达」的源，
-        // 否则 zuid/wujin 会把全库十几万条塞进结果里把排序搅乱。
-        // 探活放后台，不挡首屏。
-        let searchApis = selectedAPIs.slice();
-        if (window.LVReach) {
-            searchApis = searchApis.filter(function (id) {
-                if (typeof window.LVReach.searchUsable === 'function' && !window.LVReach.searchUsable(id)) return false;
-                if (window.LVReach.status(id) === 'bad') return false;
-                return true;
-            });
-            try { window.LVReach.probe(selectedAPIs); } catch (e0) {}
-        }
-        if (!searchApis.length) {
+        if (window.LVReach) { try { LVReach.probe(selectedAPIs); } catch (e0) { } }
+
+        var plan = (window.LVQuery && typeof LVQuery.plan === 'function')
+            ? LVQuery.plan(query)
+            : { raw: query, norm: query, base: query, season: 0, display: query, variants: [], corrections: [] };
+
+        var state = {
+            id: myId, plan: plan, query: query, items: [], seen: {},
+            backends: lvBuildBackends(), phase: '', corrected: null, canon: [], sug: null,
+            hint: window.__lvSearchHint || null, started: Date.now(), shows: []
+        };
+        lvSearchState = state;
+        window.LVLastSearch = state;
+        window.__lvSearchHint = null;
+
+        if (!state.backends.length) {
             if (typeof showToast === 'function') showToast('选中的源暂不可用，去设置里换几个试试', 'warning');
             if (typeof hideLoading === 'function') hideLoading();
             return;
         }
 
-        const searchPromises = searchApis.map(async (apiId) => { // selectedAPIs from app_globals.js
-            let apiUrl = ''; 
-            try {
-                const resultsAreaEl = document.getElementById('resultsArea');
-                if (resultsAreaEl) resultsAreaEl.classList.remove('hidden');
-                
-                let apiName, apiBaseUrl;
-                
-                if (apiId.startsWith('custom_')) {
-                    const customIndex = apiId.replace('custom_', '');
-                    // getCustomApiInfo from api_management.js
-                    const customApi = (typeof getCustomApiInfo === 'function') ? getCustomApiInfo(customIndex) : null; 
-                    if (!customApi) return [];
-                    apiBaseUrl = customApi.url;
-                    // API_CONFIG assumed to be global or defined elsewhere
-                    apiUrl = apiBaseUrl + API_CONFIG.search.path + encodeURIComponent(query);
-                    apiName = customApi.name;
-                } else {
-                    // API_SITES assumed to be global
-                    if (!API_SITES[apiId]) return [];
-                    apiBaseUrl = API_SITES[apiId].api;
-                    apiUrl = apiBaseUrl + API_CONFIG.search.path + encodeURIComponent(query);
-                    apiName = API_SITES[apiId].name;
-                }
-                
-                // tauriConstants assumed to be global (from apiUtils.js)
-                if (!tauriConstants || !tauriConstants.invoke) {
-                    console.error(`[MY_APP_DEBUG_APP_SEARCH] API ${apiId} Tauri invoke function is not available.`);
-                    return [];
-                }
-                // AGGREGATED_SEARCH_CONFIG assumed to be global
-                const rustRequestOptions = {
-                    url: apiUrl,
-                    method: "GET",
-                    headers: API_CONFIG.search.headers,
-                    timeout_secs: Math.floor(AGGREGATED_SEARCH_CONFIG.timeout / 1000) || 8
-                };
-                console.log(`[MY_APP_DEBUG_APP_SEARCH] API ${apiId} Invoking make_http_request for main search:`, JSON.stringify(rustRequestOptions));
-                
-                const rustResponse = await tauriConstants.invoke('make_http_request', { options: rustRequestOptions });
-                console.log(`[MY_APP_DEBUG_APP_SEARCH] API ${apiId} Response from Rust. Status: ${rustResponse.status}. Body preview: ${(rustResponse.body || "").substring(0,100)}`);
-
-                if (!(rustResponse.status >= 200 && rustResponse.status < 300)) {
-                    console.error(`API ${apiId} (${apiUrl}) 请求失败 (via Rust)，状态码: ${rustResponse.status}, Body: ${rustResponse.body}`);
-                    return [];
-                }
-                
-                let data;
-                try {
-                    data = JSON.parse(rustResponse.body);
-                } catch (parseError) {
-                    console.error(`API ${apiId} (${apiUrl}) 无法解析JSON (via Rust): ${parseError.message}. Body: ${rustResponse.body}`);
-                    if (rustResponse.body && rustResponse.body.toLowerCase().includes('<html')) {
-                         console.warn(`API ${apiId} (${apiUrl}) via Rust returned HTML. This might indicate an issue with the API or a block page.`);
-                    }
-                    return [];
-                }
-                
-                if (!data || !data.list || !Array.isArray(data.list)) { 
-                    console.warn(`API ${apiId} (${apiUrl}) 返回的数据格式不符合预期 (缺少 list 数组):`, data);
-                    return [];
-                }
-                
-                const results = data.list.map(item => ({
-                    ...item,
-                    source_name: apiName,
-                    source_code: apiId,
-                    api_url: apiId.startsWith('custom_') ? (typeof getCustomApiInfo === 'function' ? getCustomApiInfo(apiId.replace('custom_', ''))?.url : undefined) : undefined
-                }));
-                
-                const pageCount = data.pagecount || 1;
-                const pagesToFetch = Math.min(pageCount - 1, API_CONFIG.search.maxPages - 1);
-                
-                if (pagesToFetch > 0) {
-                    const additionalPagePromises = [];
-                    for (let page = 2; page <= pagesToFetch + 1; page++) {
-                        const pageUrl = apiBaseUrl + API_CONFIG.search.pagePath
-                            .replace('{query}', encodeURIComponent(query))
-                            .replace('{page}', page);
-                        
-                        const pagePromise = (async () => {
-                            try {
-                                if (!tauriConstants || !tauriConstants.invoke) {
-                                    console.error(`[MY_APP_DEBUG_APP_SEARCH] API ${apiId} Page ${page} Tauri invoke function is not available.`);
-                                    return [];
-                                }
-                                const pageRequestOptions = {
-                                    url: pageUrl,
-                                    method: "GET",
-                                    headers: API_CONFIG.search.headers,
-                                    timeout_secs: Math.floor(AGGREGATED_SEARCH_CONFIG.timeout / 1000) || 8
-                                };
-                                console.log(`[MY_APP_DEBUG_APP_SEARCH] API ${apiId} Invoking make_http_request for page ${page}:`, JSON.stringify(pageRequestOptions));
-
-                                const pageRustResponse = await tauriConstants.invoke('make_http_request', { options: pageRequestOptions });
-                                console.log(`[MY_APP_DEBUG_APP_SEARCH] API ${apiId} Page ${page} Response from Rust. Status: ${pageRustResponse.status}. Body preview: ${(pageRustResponse.body || "").substring(0,100)}`);
-
-                                if (!(pageRustResponse.status >= 200 && pageRustResponse.status < 300)) {
-                                    console.error(`API ${apiId} (${pageUrl}) 分页请求失败 (via Rust)，状态码: ${pageRustResponse.status}, Body: ${pageRustResponse.body}`);
-                                    return [];
-                                }
-                                
-                                let pageData;
-                                try {
-                                    pageData = JSON.parse(pageRustResponse.body);
-                                } catch (parseError) {
-                                    console.error(`API ${apiId} (${pageUrl}) 分页无法解析JSON (via Rust): ${parseError.message}. Body: ${pageRustResponse.body}`);
-                                    return [];
-                                }
-
-                                if (!pageData || !pageData.list || !Array.isArray(pageData.list)) {
-                                    console.warn(`API ${apiId} (${pageUrl}) 分页返回的数据格式不符合预期 (缺少 list 数组):`, pageData);
-                                    return [];
-                                }
-                                
-                                return pageData.list.map(item => ({
-                                    ...item,
-                                    source_name: apiName,
-                                    source_code: apiId,
-                                    api_url: apiId.startsWith('custom_') ? (typeof getCustomApiInfo === 'function' ? getCustomApiInfo(apiId.replace('custom_', ''))?.url : undefined) : undefined
-                                }));
-                            } catch (error) { 
-                                console.warn(`API ${apiId} 第${page}页 (${pageUrl}) 搜索失败:`, error.message);
-                                return [];
-                            }
-                        })();
-                        additionalPagePromises.push(pagePromise);
-                    }
-                    const additionalResults = await Promise.all(additionalPagePromises);
-                    additionalResults.forEach(pageResults => {
-                        if (pageResults.length > 0) {
-                            results.push(...pageResults);
-                        }
-                    });
-                }
-                return results;
-            } catch (error) { 
-                console.warn(`API ${apiId} (${apiUrl || 'URL未定义'}) 搜索最外层捕获失败:`, error.message);
-                return [];
-            }
-        });
-        
-        // 3.9.4：源和网页并行搜。网页那路最多等 2.5 秒，慢站不拖住源结果。
-        var webPromise = null;
-        if (window.LVWebSites && typeof window.LVWebSites.enabled === 'function') {
-            try {
-                var webSites = window.LVWebSites.enabled();
-                if (webSites.length) {
-                    webPromise = Promise.all(webSites.map(function (site) {
-                        return window.LVWebSites.search(site, query).catch(function () { return []; });
-                    })).then(function (webLists) {
-                        var flat = [];
-                        webLists.forEach(function (arr) {
-                            if (Array.isArray(arr) && arr.length) flat = flat.concat(arr);
-                        });
-                        return flat;
-                    }).catch(function () { return []; });
-                }
-            } catch (eWeb) { console.warn('网页源搜索启动失败:', eWeb && eWeb.message); }
-        }
-
-        const resultsArray = await Promise.all(searchPromises);
-        
-        resultsArray.forEach(results => {
-            if (Array.isArray(results) && results.length > 0) {
-                allResults = allResults.concat(results);
-            }
-        });
-
-        if (webPromise) {
-            var webResults = await Promise.race([
-                webPromise,
-                new Promise(function (resolve) { setTimeout(function () { resolve([]); }, 2500); })
-            ]);
-            if (Array.isArray(webResults) && webResults.length) allResults = allResults.concat(webResults);
-        }
-        
-        const searchResultsCount = document.getElementById('searchResultsCount');
-        if (searchResultsCount) {
-            searchResultsCount.textContent = allResults.length;
-        }
-        
-        const resultsAreaEl = document.getElementById('resultsArea');
-        if (resultsAreaEl) resultsAreaEl.classList.remove('hidden');
-        
-        const resultsDiv = document.getElementById('results');
-        
-        if (!allResults || allResults.length === 0) {
-            resultsDiv.innerHTML = `
-                <div class="col-span-full text-center py-16">
-                    <svg class="mx-auto h-12 w-12 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" 
-                              d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <h3 class="mt-2 text-lg font-medium text-gray-400">没有找到匹配的结果</h3>
-                    <p class="mt-1 text-sm text-gray-500">请尝试其他关键词或更换数据源</p>
-                </div>
-            `;
-            if (typeof hideLoading === 'function') hideLoading(); else console.log("Loading complete."); // Assuming hideLoading is global
-            return;
-        }
-
-        const yellowFilterEnabled = localStorage.getItem('yellowFilterEnabled') === 'true';
-        if (yellowFilterEnabled) {
-            const banned = ['伦理片','福利','里番动漫','门事件','萝莉少女','制服诱惑','国产传媒','cosplay','黑丝诱惑','无码','日本无码','有码','日本有码','SWAG','网红主播', '色情片','同性片','福利视频','福利片'];
-            allResults = allResults.filter(item => {
-                const typeName = item.type_name || '';
-                return !banned.some(keyword => typeName.includes(keyword));
-            });
-        }
-
-        // 3.2.5：相关性排序 + 同名合并（失败则退回原顺序，不影响出结果）
-        var ranked = null;
-        var sugItems = null;
-        if (window.LVSearchRank) {
-            try {
-                var aliases = await window.LVSearchRank.loadAliases();
-                var canon = window.LVSearchRank.aliasCanonicals(query, aliases);
-                ranked = window.LVSearchRank.rank(query, allResults, canon);
-                if (ranked.topTier >= 3) {
-                    // 本地没有强匹配（如「哪吒2」）→ 问一次豆瓣，拿规范片名再排一次
-                    sugItems = await window.LVSearchRank.suggest(query);
-                    if (sugItems && sugItems.length) ranked = window.LVSearchRank.rank(query, allResults, canon.concat(sugItems));
-                }
-                // 有组没封面（量子/魔都这类源常不返回海报）→ 用豆瓣海报补，避免卡片只剩文字
-                try { await lvFillCovers(ranked, query, sugItems); } catch (e2) { console.warn('补封面失败:', e2 && e2.message); }
-            } catch (e) {
-                console.warn('相关性排序失败，退回源顺序:', e && e.message);
-                ranked = null;
-            }
-        }
-        if (!ranked) {
-            ranked = { groups: allResults.map(function (it) {
-                return {
-                    best: it,
-                    items: [it],
-                    cands: [{ code: it.source_code, vod_id: it.vod_id, name: it.vod_name }],
-                    badge: ''
-                };
-            }) };
-            ranked.groups.forEach(function (g, i) { g.__index = i; });
-        }
-
-        window.LVSEARCH_GROUPS = ranked.groups;
-        // 3.9：一部剧一条。rank 已按「主体 → 各季」聚好，这里直接渲染 shows；
-        // 万一是兜底路径（没有 rank），就把每个 group 当成单季的 show。
-        var shows = ranked.shows;
-        if (!shows || !shows.length) {
-            shows = (ranked.groups || []).map(function (g) {
-                var it = g.best || {};
-                var srcNames = [];
-                var seenS = {};
-                (g.items || []).forEach(function (x) {
-                    var nm = x.source_name || x.source_code || '';
-                    if (nm && !seenS[nm]) { seenS[nm] = 1; srcNames.push(nm); }
-                });
-                return {
-                    title: it.vod_name || '',
-                    cover: g.cover || '',
-                    best: it,
-                    seasons: [{
-                        season: 1, label: '第1季', best: it, bestNative: it, cands: g.cands || [],
-                        cover: g.cover || '', sources: (g.items || []).map(function (x) { return { name: x.source_name || x.source_code || '' }; }),
-                        web: [], episodes: 0, hasNative: true, tier: 9, score: 0
-                    }],
-                    seasonCount: 1, seasonLabels: ['第1季'],
-                    sources: srcNames, webSites: [],
-                    episodes: 0, episodesUnknown: true,
-                    hasNative: true, hasWeb: false, defaultSeason: 0,
-                    year: it.vod_year || 0, tier: 9, score: 0,
-                    hasSeasons: false
-                };
-            });
-        }
-        window.LVSEARCH_SHOWS = shows;
-        if (searchResultsCount) searchResultsCount.textContent = shows.length;
-        resultsDiv.innerHTML = shows.map(function (s, i) { return lvShowCard(s, i); }).join('');
+        // 别名表（命中即按规范名加分）；失败不影响搜索
         try {
-            resultsDiv.querySelectorAll('.lv-progress').forEach(function (b) {
-                b.onclick = function (e) {
-                    e.stopPropagation();
-                    lvResumeShow(b.getAttribute('data-progress-key'));
-                };
+            var aliases = (window.LVSearchRank && LVSearchRank.loadAliases) ? await LVSearchRank.loadAliases() : [];
+            state.canon = lvCanonicals(plan).concat((window.LVSearchRank && LVSearchRank.aliasCanonicals)
+                ? LVSearchRank.aliasCanonicals(query, aliases) : []);
+        } catch (eA) { state.canon = lvCanonicals(plan); }
+
+        var resultsArea = document.getElementById('resultsArea');
+        if (resultsArea) resultsArea.classList.remove('hidden');
+        var resultsDiv = document.getElementById('results');
+        if (resultsDiv) resultsDiv.innerHTML = '';
+        lvEnsureStatusBar();
+        lvPaintStatus(state);
+
+        // A：原词，全部后端并行
+        await lvRunPhase(state, 'A', [{ q: plan.raw }], state.backends);
+        if (myId !== lvSearchSeq) return;
+        await lvPaint(state, false);
+
+        // B：只补「没回相关」的源/站
+        if (plan.variants && plan.variants.length) {
+            var missed = state.backends.filter(function (b) {
+                return b.status !== 'ok' && b.status !== 'timeout' && b.status !== 'error';
             });
-        } catch (eProg) {}
+            if (missed.length) {
+                await lvRunPhase(state, 'B', plan.variants, missed);
+                if (myId !== lvSearchSeq) return;
+                await lvPaint(state, false);
+            }
+        }
+
+        // 全空：豆瓣建议（拿规范片名）+ 同音纠错，两路并行
+        if (!state.shows.length) {
+            var sugP = (window.LVSearchRank && LVSearchRank.suggest)
+                ? LVSearchRank.suggest(query).catch(function () { return []; })
+                : Promise.resolve([]);
+
+            var targets = state.backends.filter(function (b) { return b.status !== 'ok'; });
+            var webT = targets.filter(function (b) { return b.kind === 'web'; });
+            var srcT = targets.filter(function (b) { return b.kind === 'src'; })
+                .sort(function (a, b) { return (a.ms || 0) - (b.ms || 0); })
+                .slice(0, 4);
+            var corr = (plan.corrections || []).slice(0, 6);
+            if (corr.length && (webT.length || srcT.length)) {
+                await lvRunParallel(state, 'C', corr, webT.concat(srcT));
+                if (myId !== lvSearchSeq) return;
+                await lvPaint(state, false);
+            }
+
+            var sug = [];
+            try { sug = await sugP; } catch (eS) { sug = []; }
+            if (myId !== lvSearchSeq) return;
+            state.sug = sug || [];
+            if (state.sug.length) {
+                state.canon = (state.canon || []).concat(state.sug.map(function (x) {
+                    return { title: x.title, year: x.year };
+                }));
+            }
+
+            if (state.corrected && state.corrected.title) {
+                var rest = state.backends.filter(function (b) { return b.status !== 'ok'; });
+                if (rest.length) {
+                    await lvRunPhase(state, 'C2', [{ q: state.corrected.title }], rest);
+                    if (myId !== lvSearchSeq) return;
+                }
+            }
+            await lvPaint(state, false);
+        }
+
+        await lvPaint(state, true);
     } catch (error) {
         console.error('搜索错误:', error);
-        if (error.name === 'AbortError') {
-            if (typeof showToast === 'function') showToast('搜索请求超时，请检查网络连接', 'error'); else console.error('Search timed out');
-        } else {
-            if (typeof showToast === 'function') showToast('搜索请求失败，请稍后重试', 'error'); else console.error('Search failed');
+        if (typeof showToast === 'function') {
+            showToast(error && error.name === 'AbortError' ? '搜索请求超时，请检查网络连接' : '搜索请求失败，请稍后重试', 'error');
         }
     } finally {
-        if (typeof hideLoading === 'function') hideLoading(); else console.log("Loading complete."); // Assuming hideLoading is global
+        if (typeof hideLoading === 'function') hideLoading();
     }
 }
 

@@ -63,13 +63,17 @@ function extractCats(html, base) {
     const key = k;
     if (seen[key]) continue;
     seen[key] = 1;
-    out.push({ k: k, label: label, href: href, page: 1 });
+    // 首页里大多是相对路径，直接拿去 fetch 会解析失败
+    let abs = href;
+    try { abs = new URL(href, base).href; } catch (e) {}
+    out.push({ k: k, label: label, href: abs, page: 1 });
   }
   return out;
 }
 
 function pageUrl(cat, n) {
   let h = cat.href;
+  if (n <= 1) return h;
   if (/--------1---\.html/.test(h)) return h.replace('--------1---.html', '--------' + n + '---.html');
   if (/\/vodtype\/\d+\.html/.test(h)) return h.replace(/\.html$/, '-' + n + '.html');
   if (/\/vodshow\/\d+\.html/.test(h)) return h.replace(/\.html$/, '-' + n + '.html');
@@ -102,10 +106,12 @@ function extractItems(html, base) {
     }
     title = String(title || '').replace(/&amp;/g, '&').trim();
     if (!title || title.length < 2) continue;
-    const picM = block.match(/(?:data-original|data-src|src)="([^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
-    const pic = picM ? picM[1] : '';
-    const yearM = block.match(/(19|20)\d{2}/);
-    const year = yearM ? yearM[0] : '';
+    // 封面常是 data-src，且地址不一定带扩展名；base64 占位图跳过
+    let pic = '';
+    const picM = block.match(/data-(?:original|src)="([^"]+)"/i) || block.match(/src="([^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
+    if (picM && !/^data:/i.test(picM[1])) pic = picM[1];
+    const yearM = block.match(/public-prt[^>]*>\s*((?:19|20)\d{2})\s*</) || block.match(/(19|20)\d{2}/);
+    const year = yearM ? (yearM[1] && yearM[1].length === 4 ? yearM[1] : yearM[0]) : '';
     out.push({ id, t: title, c: pic, y: year, u: '' });
   }
   return out;
@@ -184,7 +190,7 @@ async function crawlSite(site) {
       if (!html) { empty++; if (empty >= 2) break; continue; }
       const list = extractItems(html, site.base);
       if (!list.length) { empty++; if (empty >= 2) break; continue; }
-      empty = 0;
+      const before = items.length;
       for (const it of list) {
         const norm = (it.t + '|' + it.y).toLowerCase().replace(/\s+/g, '');
         if (seen[norm]) continue;
@@ -193,6 +199,8 @@ async function crawlSite(site) {
         if (items.length >= CAP) break;
       }
       log(site.name, cat.label, 'page', n, 'items', items.length);
+      // 站点翻到上限后会把最后一页重复返回：整页都是已收条目就停
+      if (items.length === before) { empty++; if (empty >= 2) break; } else { empty = 0; }
     }
   }
   return items;
@@ -200,14 +208,27 @@ async function crawlSite(site) {
 
 async function main() {
   const all = [];
+  const stats = [];
   for (const site of SITES) {
+    const t0 = Date.now();
+    let items = [];
+    let err = '';
     try {
-      const items = await crawlSite(site);
+      items = await crawlSite(site);
       log(site.name, '合计', items.length);
-      all.push.apply(all, items);
     } catch (e) {
-      log(site.name, '失败', e && e.message);
+      err = String((e && e.message) || 'error').slice(0, 120);
+      log(site.name, '失败', err);
     }
+    stats.push({
+      name: site.name,
+      base: site.base,
+      ok: items.length >= 20,
+      count: items.length,
+      ms: Date.now() - t0,
+      err: err
+    });
+    all.push.apply(all, items);
   }
   if (all.length < 20) {
     log('抓到', all.length, '条，太少，保留旧文件');
@@ -215,8 +236,9 @@ async function main() {
   }
   const payload = {
     at: new Date().toISOString(),
-    version: 1,
-    note: '网页站目录：只收标题/海报/年份/形态，不抓播放页',
+    version: 2,
+    note: '网页站目录：只收标题/海报/年份/形态，不抓播放页。sites 是本次抓取结果，items 为空时客户端要说“还没抓到”。',
+    sites: stats,
     items: all.slice(0, CAP * SITES.length)
   };
   fs.writeFileSync(OUT, JSON.stringify(payload));

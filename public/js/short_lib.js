@@ -185,43 +185,34 @@
       return main;
     },
 
-    /* 点卡片：有 showDetails 就直接进选集，短剧没豆瓣条目，绕搜索会多一次失败。
-       主源和备选全不可达时，才在可达的同池源里按片名找一次（与换源同一条搜索逻辑）。 */
+    /* 3.9.5：所有卡片统一「先到搜索页现场搜」，不再直开裸详情。
+       短剧没有豆瓣条目，搜不到时搜索页会用 __lvSearchHint 给出「直接打开」兜底；
+       真正打开选集仍然走原来的 showDetails，播放逻辑没变。 */
     openItem: function (it) {
-      var title = String(it.t || '');
-      var doOpen = function (i, s) {
-        if (typeof window.showDetails === 'function') {
-          window.showDetails(String(i || ''), title, String(s || ''));
-        } else if (typeof window.fillAndSearchWithDouban === 'function') {
-          window.fillAndSearchWithDouban(title);
-        }
-      };
-      var pick = LVShort.pick(it);
-      if (!window.LVReach || !window.LVReach.allBad([it.s].concat((it.a || []).map(function (x) { return x.s; })))) {
-        doOpen(pick.id, pick.s);
-        return;
-      }
-      var pool = ['jyzy', 'guangsu', 'huya', 'hhzy', 'subo', 'zuid', 'baidu', 'wujin', 'zy360', 'mdzy', 'hongniu', 'iqiyi'];
-      var cands = pool.filter(function (k) {
-        return window.LVReach.status(k) === 'ok';
-      }).slice(0, 3);
-      if (!cands.length) { doOpen(it.id, it.s); return; }
-      var i = 0;
-      (function next() {
-        if (i >= cands.length) { doOpen(it.id, it.s); return; }
-        var k = cands[i++];
-        window.LVReach.search(k, title).then(function (hit) {
-          if (hit) {
-            if (typeof window.showToast === 'function') window.showToast('主源连不上，已换到 ' + k, 'info');
-            doOpen(hit.id, hit.s);
-          } else next();
-        });
-      })();
+      var pick = LVShort.pick(it || {});
+      LVShort.open(pick.id, pick.s, String((it && it.t) || ''));
     },
 
-    /* 兼容旧入口 */
+    /* 兜底直开：搜索页空态里的「直接打开」调这里 */
+    openDirect: function (it) {
+      var title = String((it && it.t) || '');
+      var id = String((it && it.id) || '');
+      var src = String((it && it.s) || (it && it.source) || '');
+      if (window.showDetails) {
+        window.showDetails(id, title, src);
+      } else if (typeof window.fillAndSearchWithDouban === 'function') {
+        window.fillAndSearchWithDouban(title);
+      }
+    },
+
+    /* 兼容旧入口：先记下提示，再走搜索 */
     open: function (id, src, title) {
-      LVShort.openItem({ id: id, s: src, t: title });
+      window.__lvSearchHint = { title: String(title || ''), id: String(id || ''), source: String(src || '') };
+      if (typeof window.fillAndSearchWithDouban === 'function') {
+        window.fillAndSearchWithDouban(String(title || ''));
+      } else {
+        LVShort.openDirect(window.__lvSearchHint);
+      }
     },
 
     norm: norm

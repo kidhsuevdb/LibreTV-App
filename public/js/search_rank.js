@@ -125,10 +125,18 @@
   /** 网页 suggest 的标题常带 SEO 尾巴，先清掉再参与归并 */
   function cleanWebTitle(title) {
     var s = String(title || '');
+    var m = s.match(/《([^》]{1,80})》/);
+    if (m) s = m[1];
     s = s.replace(/[《》【】「」]/g, '');
+    // 「美剧老友记第七季」「电视剧《X》」这类前缀
+    s = s.replace(/^\s*(?:美剧|日剧|韩剧|英剧|泰剧|港剧|台剧|国产剧)\s*[·:：\-]?\s*/, '');
+    s = s.replace(/^\s*(?:电视剧|连续剧|动漫|动画|电影|综艺|纪录片|短剧|漫剧)\s*[·:：\-]\s*/, '');
     s = s.replace(/\s*\|\s*[^|]{1,24}$/, ' ');
     s = s.replace(/\s+-\s+[^-]{1,24}$/, ' ');
-    s = s.replace(/(在线观看|免费观看|高清完整版|完整版|高清|全集|手机播放|在线播放|在线|免费)+/g, ' ');
+    // 站名尾巴：「老友记 第七季-麦田影院」
+    s = s.replace(/[-_－—|]\s*(?:麦田影院|dmtt|omofun|红果搬运站)\s*$/i, ' ');
+    s = s.replace(/(在线观看|免费观看|免费在线|高清完整版|完整版|高清|全集|手机播放|在线播放|在线|免费|迅雷下载)+/g, ' ');
+    s = s.replace(/[-_－—]?\s*第\s*\d{1,4}\s*集\s*$/, ' ');
     s = s.replace(/(\d{1,4})\s*集\s*(全|完结)/g, ' ');
     return s.replace(/\s+/g, ' ').trim();
   }
@@ -195,14 +203,8 @@
     return n;
   }
 
-  /**
-   * 排序 + 聚簇 + 合并
-   * @param query 原始查询
-   * @param items 搜索结果（会被写入 __lv 字段）
-   * @param canonicals [{title, year}] 别名/豆瓣归一后的规范片名
-   * @return {groups:[...], shows:[...], topTier, query, refs}
-   */
-  function rank(query, items, canonicals) {
+  /** 查询 → 参照组（原词 + 别名/豆瓣规范名）；rank 和 tierOf 共用 */
+  function buildRefs(query, canonicals) {
     var q = parseSeason(query);
     var qn = norm(query);
     var refs = [];
@@ -214,6 +216,31 @@
       var p = parseSeason(c.title);
       refs.push({ norm: n, base: p.base, season: p.season, year: c.year ? String(c.year) : '' });
     });
+    return refs;
+  }
+
+  /** 单条标题的档位（0 最好，9 无关）；给二阶段补搜和空态判断用 */
+  function tierOf(title, query, canonicals) {
+    var refs = buildRefs(query, canonicals);
+    var info = parseSeason(title);
+    var best = 9;
+    for (var i = 0; i < refs.length; i++) {
+      var s = scoreOne(info, refs[i]);
+      if (s.tier < best) best = s.tier;
+    }
+    return best;
+  }
+
+  /**
+   * 排序 + 聚簇 + 合并
+   * @param query 原始查询
+   * @param items 搜索结果（会被写入 __lv 字段）
+   * @param canonicals [{title, year}] 别名/豆瓣归一后的规范片名
+   * @return {groups:[...], shows:[...], topTier, query, refs}
+   */
+  function rank(query, items, canonicals) {
+    var q = parseSeason(query);
+    var refs = buildRefs(query, canonicals);
 
     var list = (items || []).slice();
     list.forEach(function (item) {
@@ -229,6 +256,10 @@
       if (bestRef && bestRef.year && String(item.vod_year || '') === bestRef.year) bestScore += 20;
       if (isMainRemark(item)) bestScore += 5;
       if (hasCover(item)) bestScore += 5;
+      // 同音/近音（老友鸡 → 老友记）：只加一点分，不越档
+      if (window.LVQuery && typeof window.LVQuery.soundBonus === 'function') {
+        try { bestScore += window.LVQuery.soundBonus(title, query); } catch (eS) {}
+      }
       if (web) bestScore -= WEB_PENALTY; /* 同档源优先 */
       item.__lv = {
         score: bestScore,
@@ -340,7 +371,14 @@
       });
     });
 
-    var shows = buildShows(clusters, q);
+    // 别名/豆瓣把「庆余年2」归一成「庆余年 第二季」时，默认季也要跟着走
+    var want = { season: q.season || 0 };
+    if (!want.season) {
+      for (var ri = 0; ri < refs.length; ri++) {
+        if (refs[ri].season > 0) { want.season = refs[ri].season; break; }
+      }
+    }
+    var shows = buildShows(clusters, want);
     return { groups: groups, shows: shows, topTier: groups.length ? groups[0].tier : 9, query: q, refs: refs };
   }
 
@@ -398,11 +436,11 @@
    *   seasonCount, sources, webSites, episodes, episodesUnknown, hasNative, hasWeb }
    */
   function buildShows(clusters, q) {
-    var anyGood = false;
-    clusters.forEach(function (c) { if (c.tier <= 5) anyGood = true; });
     var shows = [];
     (clusters || []).forEach(function (c) {
-      if (anyGood && c.tier > 5) return;
+      // 3.9.5：无关项一律不上屏。以前「一部相关都没有」时会把 42 条
+      // 只沾「第二季」的杂项全倒出来，等于让用户自己捞。
+      if (c.tier > 5) return;
       var seasons = [];
       (c.groups || []).forEach(function (g) {
         if (!g.best) return;
@@ -591,6 +629,8 @@
     episodesOf: episodesOf,
     dice: dice,
     scoreOne: scoreOne,
+    buildRefs: buildRefs,
+    tierOf: tierOf,
     rank: rank,
     buildShows: buildShows,
     loadAliases: loadAliases,
