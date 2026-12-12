@@ -10,11 +10,13 @@ import java.nio.ByteBuffer
 
 /**
  * TS → MP4 只转封装、不重新编码。输入是 Rust 拼好的 .ts，输出是单文件 MP4。
- * 通过 filesDir 下 remux 目录的 job.json 接收任务，结果写 done.json 给 Rust。
+ * 通过 filesDir 下 remux 目录的 job.json 接收任务；done/cancel/progress 一律写在
+ * job 所在目录，不再依赖外部传入的 home（3.7.0 两端口径不一致会静默卡死）。
  */
 object Remuxer {
     @JvmStatic
-    fun run(jobFile: File, home: File) {
+    fun run(jobFile: File) {
+        val dir = jobFile.parentFile
         val id = try {
             JSONObject(jobFile.readText()).optString("id", jobFile.name.removeSuffix(".job.json"))
         } catch (_: Throwable) {
@@ -25,7 +27,7 @@ object Remuxer {
             val job = JSONObject(jobFile.readText())
             val ts = job.getString("ts")
             val mp4 = job.getString("mp4")
-            val dur = remux(ts, mp4, id, home)
+            val dur = remux(ts, mp4, id, dir)
             result.put("ok", true)
             result.put("path", mp4)
             result.put("duration", dur)
@@ -34,7 +36,7 @@ object Remuxer {
             result.put("error", t.message ?: t.javaClass.simpleName)
         } finally {
             try {
-                File(home, "remux/$id.done.json").writeText(result.toString())
+                File(dir, "$id.done.json").writeText(result.toString())
             } catch (_: Throwable) {
             }
             try {
@@ -44,7 +46,7 @@ object Remuxer {
         }
     }
 
-    private fun remux(tsPath: String, outPath: String, id: String, home: File): Double {
+    private fun remux(tsPath: String, outPath: String, id: String, dir: File?): Double {
         val out = File(outPath)
         val parent = out.parentFile ?: throw IllegalStateException("输出目录不存在")
         parent.mkdirs()
@@ -84,11 +86,11 @@ object Remuxer {
 
             val buf = ByteBuffer.allocateDirect(4 * 1024 * 1024)
             val info = MediaCodec.BufferInfo()
-            val cancel = File(home, "remux/$id.cancel")
+            val cancel = File(dir, "$id.cancel")
             var baseUs = Long.MIN_VALUE
             var maxPts = 0L
             var n = 0
-            val progress = File(home, "remux/$id.progress")
+            val progress = File(dir, "$id.progress")
             var lastReport = 0L
 
             m.start()

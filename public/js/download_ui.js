@@ -733,14 +733,14 @@
       status = pct + '%' + (sp ? ' · ' + sp : '') + (eta ? ' · 剩 ' + eta : '');
     }
     var btns = '';
-    if (!processing) {
-      if (failed) {
-        btns = actBtn('resume', '重试', it.id) + actBtn('delete', '删除', it.id, true);
-      } else if (paused) {
-        btns = actBtn('resume', '继续', it.id) + actBtn('cancel', '取消', it.id, true);
-      } else {
-        btns = actBtn('pause', '暂停', it.id) + actBtn('cancel', '取消', it.id, true);
-      }
+    if (processing) {
+      btns = actBtn('cancel', '取消', it.id, true);
+    } else if (failed) {
+      btns = actBtn('resume', '重试', it.id) + actBtn('delete', '删除', it.id, true);
+    } else if (paused) {
+      btns = actBtn('resume', '继续', it.id) + actBtn('cancel', '取消', it.id, true);
+    } else {
+      btns = actBtn('pause', '暂停', it.id) + actBtn('cancel', '取消', it.id, true);
     }
     var barColor = failed ? '#ff5f6d' : paused ? '#5a5a63' : '#00a8d6';
     return '<div style="padding:9px 0;border-bottom:1px solid #222">' +

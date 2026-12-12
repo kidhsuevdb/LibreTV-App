@@ -63,8 +63,9 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // 先写家目录：Rust 的 init 在 super.onCreate 里就会读它，晚一步就会退回 dataDir
         writeHome()
+        super.onCreate(savedInstanceState)
         writeNotifyState()
         // 冷启动：清掉上次残留的全屏标记，先按竖屏走
         writeMode("normal")
@@ -97,13 +98,28 @@ class MainActivity : TauriActivity() {
         super.onDestroy()
     }
 
-    /** 把 filesDir 写给 Rust，避免猜 Tauri 的 app_data_dir。 */
+    /**
+     * 把 filesDir 写给 Rust。Rust 的 data_dir 是 /data/user/0/<pkg>（downloads.json 就在那），
+     * 它查的是 dataDir/lv_home 与 dataDir/app/lv_home；3.7.0 只写 files/ 下，导致 Rust 回退到
+     * dataDir，封装 job / 通知标记全错位。四处都写，谁先读都能读到同一份。
+     */
     private fun writeHome() {
         try {
             val home = filesDir.absolutePath
-            File(filesDir, "lv_home").writeText(home)
-            File(filesDir, "app").mkdirs()
-            File(filesDir, "app/lv_home").writeText(home)
+            val data = applicationInfo.dataDir
+            val targets = listOf(
+                File(filesDir, "lv_home"),
+                File(filesDir, "app/lv_home"),
+                File(data, "lv_home"),
+                File(data, "app/lv_home")
+            )
+            for (f in targets) {
+                try {
+                    f.parentFile?.mkdirs()
+                    f.writeText(home)
+                } catch (_: Throwable) {
+                }
+            }
         } catch (_: Throwable) {
         }
     }
@@ -168,7 +184,7 @@ class MainActivity : TauriActivity() {
                 val job = jobs[0]
                 remuxPool.execute {
                     try {
-                        Remuxer.run(job, filesDir)
+                        Remuxer.run(job)
                     } catch (_: Throwable) {
                         try {
                             job.delete()

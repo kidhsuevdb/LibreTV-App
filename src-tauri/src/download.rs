@@ -289,6 +289,7 @@ fn load_state(app: &AppHandle, state: &DownloadState) {
 
 pub fn init(app: &AppHandle, state: &DownloadState) {
     load_state(app, state);
+    cleanup_orphans(app, state);
     let home = android_home(app);
     let _ = fs::create_dir_all(home.join("remux"));
     let _ = fs::create_dir_all(cache_dir(app).join("dl_tmp"));
@@ -1025,17 +1026,23 @@ fn origin_of(url: &str) -> String {
 
 async fn wait_remux(app: &AppHandle, id: &str, ctl: &TaskCtl) -> Result<(PathBuf, f64), RunError> {
     let dirs = [android_home(app).join("remux")];
+    let started = Instant::now();
+    let mut saw_progress = false;
+    let mut last_progress_at = Instant::now();
+    let mut last_pmtime = 0u64;
     for _ in 0..3600 {
         if ctl.cancel.load(Ordering::Relaxed) {
             return Err(RunError::Canceled);
         }
+        let mut job_seen = false;
+        let mut pmtime = 0u64;
         for d in dirs.iter() {
-            let p = d.join(format!("{id}.done.json"));
-            if p.exists() {
-                let text = fs::read_to_string(&p).unwrap_or_default();
-                let _ = fs::remove_file(&p);
-                let v: serde_json::Value =
-                    serde_json::from_str(&text).map_err(|e| RunError::Failed(format!("封装结果解析失败：{e}")))?;
+            let done = d.join(format!("{id}.done.json"));
+            if done.exists() {
+                let text = fs::read_to_string(&done).unwrap_or_default();
+                let _ = fs::remove_file(&done);
+                let v: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|e| RunError::Failed(format!("封装结果解析失败：{e}")))?;
                 let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
                 if !ok {
                     let err = v
@@ -1052,10 +1059,86 @@ async fn wait_remux(app: &AppHandle, id: &str, ctl: &TaskCtl) -> Result<(PathBuf
                 let dur = v.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0);
                 return Ok((PathBuf::from(path), dur));
             }
+            if d.join(format!("{id}.job.json")).exists() {
+                job_seen = true;
+            }
+            if let Ok(m) = fs::metadata(d.join(format!("{id}.progress"))) {
+                if let Ok(t) = m.modified() {
+                    if let Ok(d2) = t.duration_since(UNIX_EPOCH) {
+                        pmtime = d2.as_secs();
+                    }
+                }
+            }
+        }
+        if pmtime > 0 && pmtime != last_pmtime {
+            last_pmtime = pmtime;
+            last_progress_at = Instant::now();
+            saw_progress = true;
+        }
+        // 90 秒还没人接走 job：安卓壳没在轮询（3.7.0 的目录错位就是这样），别干等 30 分钟
+        if !saw_progress && job_seen && started.elapsed() > Duration::from_secs(90) {
+            return Err(RunError::Failed(
+                "封装服务没接上（job 一直没人处理），请更新到最新版本再试".to_string(),
+            ));
+        }
+        // job 已被取走但迟迟没有结果
+        if !saw_progress && !job_seen && started.elapsed() > Duration::from_secs(120) {
+            return Err(RunError::Failed(
+                "封装进程没有写回结果，点重试即可".to_string(),
+            ));
+        }
+        if saw_progress && last_progress_at.elapsed() > Duration::from_secs(120) {
+            return Err(RunError::Failed(
+                "封装停住超过 2 分钟，已中止".to_string(),
+            ));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    Err(RunError::Failed("封装超时".to_string()))
+    Err(RunError::Failed("封装超时（30 分钟）".to_string()))
+}
+
+fn cleanup_orphans(app: &AppHandle, state: &DownloadState) {
+    let keep: std::collections::HashSet<String> = {
+        let inner = state.inner.lock().unwrap();
+        inner
+            .items
+            .iter()
+            .filter(|x| {
+                ["queued", "parsing", "downloading", "paused", "processing"]
+                    .contains(&x.status.as_str())
+            })
+            .map(|x| x.id.clone())
+            .collect()
+    };
+    for dir in [android_home(app).join("remux"), data_dir(app).join("remux")] {
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                let name = ent.file_name().to_string_lossy().to_string();
+                let id = name.split('.').next().unwrap_or("").to_string();
+                if id.is_empty() || keep.contains(&id) {
+                    continue;
+                }
+                let _ = fs::remove_file(&p);
+            }
+        }
+    }
+    let tmp = cache_dir(app).join("dl_tmp");
+    if let Ok(rd) = fs::read_dir(&tmp) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            let name = ent.file_name().to_string_lossy().to_string();
+            let id = name.split('.').next().unwrap_or("").to_string();
+            if id.is_empty() || keep.contains(&id) {
+                continue;
+            }
+            if p.is_dir() {
+                let _ = fs::remove_dir_all(&p);
+            } else {
+                let _ = fs::remove_file(&p);
+            }
+        }
+    }
 }
 
 fn write_remux_job(app: &AppHandle, id: &str, ts: &Path, mp4: &Path) -> Result<(), String> {
@@ -1595,6 +1678,12 @@ async fn run_inner(
             .map_err(|e| RunError::Failed(format!("写临时文件失败：{e}")))?;
     }
     let _ = fs::remove_dir_all(&dir);
+    update_item(app, state, id, |it| {
+        it.progress = 100.0;
+        it.speed_bps = 0;
+        it.eta_secs = 0;
+        it.seg_done = n as i64;
+    });
 
     set_status(app, state, id, "processing");
     write_remux_job(app, id, &ts_path, &mp4_path)?;
