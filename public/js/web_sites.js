@@ -36,14 +36,6 @@
       detail: '/voddetail/{id}.html', cap: 'search', on: true
     },
     {
-      name: '风车动漫', url: 'https://www.don-x.com', kind: 'post',
-      detail: '/dongman/{id}.html', cap: 'search', on: true
-    },
-    {
-      name: '稀饭动漫', url: 'https://next.xifanacg.com', kind: 'rest',
-      detail: '/anime/{id}', cap: 'search', on: true
-    },
-    {
       name: '橘子动漫', url: 'https://www.mgnacg.com', kind: 'ajax',
       detail: '/media/{id}/', cap: 'search', on: true
     },
@@ -662,6 +654,30 @@
     if (addBtn) addBtn.addEventListener('click', addFlow);
     paintStatus();
   }
+
+  /* 4.0.7：风车/稀饭全是广告，从种子和已有用户的列表里一次性清掉。
+     只按域名匹配，不动用户自己加的站；清过一次就记标记，之后用户再加也不删。 */
+  var CLEAN_KEY = 'lvWebSitesCleanV1';
+  var CLEAN_HOSTS = ['don-x.com', 'xifanacg.com'];
+  function cleanupOnce() {
+    try {
+      if (localStorage.getItem(CLEAN_KEY) === '1') return;
+      var arr = list();
+      var kept = arr.filter(function (s) {
+        var u = String((s && s.url) || '').toLowerCase();
+        for (var i = 0; i < CLEAN_HOSTS.length; i++) {
+          if (u.indexOf(CLEAN_HOSTS[i]) >= 0) return false;
+        }
+        return true;
+      });
+      if (kept.length !== arr.length) {
+        save(kept);
+        log('已移除风车/稀饭网页源', arr.length - kept.length, '个');
+      }
+      localStorage.setItem(CLEAN_KEY, '1');
+    } catch (e) {}
+  }
+  cleanupOnce();
 
   window.LVWebSites = {
     list: list,
