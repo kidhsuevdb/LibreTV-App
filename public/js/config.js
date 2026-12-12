@@ -16,7 +16,7 @@ const SITE_CONFIG = {
     url: 'https://libretv.is-an.org',
     description: '免费在线视频搜索与观看平台',
     logo: './image/retrotv_5520.png',
-    version: '4.0.2'
+    version: '4.0.3'
 };
 
 // API站点配置

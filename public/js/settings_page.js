@@ -53,7 +53,12 @@
       '.lv-set-switch .toggle-dot{position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .3s}',
       '.lv-set-switch input:checked + .toggle-bg{background:var(--primary-color,#00ccff)}',
       '.lv-set-switch input:checked ~ .toggle-dot{transform:translateX(22px)}',
-      '.lv-set-link{display:inline-block;margin-top:8px;padding:7px 12px;border-radius:8px;background:#1e2534;border:1px solid #2d3748;color:#93c5fd;font-size:12px;text-decoration:none}'
+      '.lv-set-link{display:inline-block;margin-top:8px;padding:7px 12px;border-radius:8px;background:#1e2534;border:1px solid #2d3748;color:#93c5fd;font-size:12px;text-decoration:none}',
+      '.lv-set-note2{font-size:11px;color:#8b96a8;line-height:1.6;margin-top:6px}',
+      '.lv-upd-row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}',
+      '.lv-set-btn.pri{background:#7f1d4d;border-color:#db2777;color:#fff}',
+      '.lv-upd-bar{height:6px;border-radius:999px;background:#222a36;margin-top:10px;overflow:hidden;display:none}',
+      '.lv-upd-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#db2777,#f472b6);transition:width .25s}'
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -184,56 +189,207 @@
     } catch (e) { toast('复制失败，地址：' + t, 'info'); }
   }
 
+  /* ---------- 应用内更新（4.0.3） ----------
+     发布侧：一个版本一个 release（v<版本>），里面放手机/电视两个 APK + update.json。
+     客户端：读 update.json → 应用内下载（Rust）→ 校验 sha256 → 系统安装器（Kotlin）。
+     4.0.2 里没有安装代码，所以 4.0.2 → 4.0.3 这一次仍要手动装；之后才能一键。 */
+  var UPD_URLS = [
+    'https://ghfast.top/https://raw.githubusercontent.com/kidhsuevdb/LibreTV-App/main/update.json',
+    'https://raw.githubusercontent.com/kidhsuevdb/LibreTV-App/main/update.json',
+    'https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@main/update.json'
+  ];
+  var updState = { phase: '', asset: null, info: null };
+  var updTimer = null;
+
+  function inv() {
+    try { if (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) return window.__TAURI_INTERNALS__.invoke; } catch (e) {}
+    try { if (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) return window.__TAURI__.core.invoke; } catch (e) {}
+    return null;
+  }
+  function isTv() {
+    try { if (window.__TV_MODE) return true; } catch (e) {}
+    try { return !!(document.body && document.body.classList.contains('tv-rail')); } catch (e) { return false; }
+  }
+  function firstOk(urls, ms) {
+    var i = 0;
+    function step() {
+      if (i >= urls.length) return Promise.reject(new Error('no url'));
+      var u = urls[i++];
+      return httpText(u, ms || 8000).then(function (t) {
+        if (!t || !t.trim()) throw new Error('empty');
+        return t;
+      }).catch(step);
+    }
+    return step();
+  }
+  function mb(n) {
+    var v = Number(n) || 0;
+    if (v <= 0) return '';
+    return (v / 1048576).toFixed(1) + ' MB';
+  }
+  function updBox() { return $('lvSetUpdBox'); }
+  function boxHtml(html) {
+    var b = updBox();
+    if (b) b.innerHTML = html;
+  }
+  function showRow(on) {
+    var r = $('lvSetUpdRow');
+    if (r) r.style.display = on ? 'flex' : 'none';
+  }
+  function setBtn(txt, dis) {
+    var b = $('lvSetCheck');
+    if (!b) return;
+    b.disabled = !!dis;
+    b.textContent = txt;
+  }
+
   function checkUpdate() {
-    var btn = $('lvSetCheck');
-    var row = $('lvSetUpdRow');
-    var out = $('lvSetUpdText');
-    if (!btn || !row || !out) return;
-    btn.disabled = true;
-    btn.textContent = '检查中…';
-    row.style.display = 'flex';
-    out.textContent = '正在读线上版本…';
-    var urls = [
-      'https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@main/package.json',
-      'https://ghfast.top/https://raw.githubusercontent.com/kidhsuevdb/LibreTV-App/main/package.json',
-      'https://raw.githubusercontent.com/kidhsuevdb/LibreTV-App/main/package.json'
-    ];
-    var idx = 0;
-    function next() {
-      if (idx >= urls.length) {
-        out.textContent = '检查失败：网络不通或版本文件取不到，稍后再试。';
-        btn.disabled = false; btn.textContent = '检查更新';
+    if (!updBox()) return;
+    showRow(true);
+    setBtn('检查中…', true);
+    if (updTimer) { clearInterval(updTimer); updTimer = null; }
+    boxHtml('<div class="lv-set-sub">正在读线上版本…</div>');
+    firstOk(UPD_URLS, 9000).then(function (txt) {
+      var j = JSON.parse(txt);
+      if (!j || !j.version) throw new Error('bad update.json');
+      var cur = version();
+      if (vcmp(String(j.version), cur) <= 0) {
+        setBtn('检查更新', false);
+        boxHtml('<div class="lv-set-sub">已是最新版本（' + esc(cur) + '）</div>');
         return;
       }
-      var u = urls[idx++];
-      httpText(u, 8000).then(function (txt) {
-        var j = null;
-        try { j = JSON.parse(txt); } catch (e) {}
-        if (!j || !j.version) throw new Error('bad json');
-        var latest = String(j.version);
-        var cur = version();
-        if (vcmp(latest, cur) > 0) {
-          out.innerHTML = '发现新版本 <b style="color:#f472b6">' + esc(latest) + '</b>（当前 ' + esc(cur) + '）';
-          var rel = 'https://github.com/kidhsuevdb/LibreTV-App/releases/latest';
-          var a = document.createElement('a');
-          a.className = 'lv-set-link';
-          a.href = rel;
-          a.target = '_blank';
-          a.rel = 'noopener';
-          a.textContent = '打开发布页下载（地址会自动复制）';
-          a.onclick = function () {
-            /* WebView 对 target=_blank 支持不一致：顺手把地址复制一份，点了没反应也能拿到 */
-            copyText(rel);
-          };
-          out.appendChild(document.createElement('br'));
-          out.appendChild(a);
-        } else {
-          out.textContent = '已是最新版本（' + cur + '）';
-        }
-        btn.disabled = false; btn.textContent = '检查更新';
-      }).catch(function () { next(); });
+      var key = isTv() ? 'tv' : 'phone';
+      var a = (j.assets && (j.assets[key] || j.assets.phone)) || null;
+      if (!a || !a.url) throw new Error('no asset');
+      updState.info = j;
+      updState.asset = a;
+      renderFound(j, a, key);
+    }).catch(function () {
+      setBtn('检查更新', false);
+      showRow(false);
+      toast('检查失败：网络不通或版本文件取不到，稍后再试', 'info');
+    });
+  }
+
+  function renderFound(j, a, key) {
+    var cur = version();
+    setBtn('重新检查', false);
+    var html = ''
+      + '<div class="lv-set-sub">发现新版本 <b style="color:#f472b6">' + esc(j.version) + '</b>（当前 ' + esc(cur) + '）'
+      + (a.size ? ' · ' + mb(a.size) : '') + '</div>'
+      + (j.notes ? '<div class="lv-set-note2">' + esc(j.notes) + '</div>' : '')
+      + '<div class="lv-upd-row">'
+      + '<button class="lv-set-btn pri" type="button" id="lvUpdGo">立即更新</button>'
+      + '<button class="lv-set-btn" type="button" id="lvUpdCopy">复制直链</button>'
+      + '</div>'
+      + '<div class="lv-upd-bar" id="lvUpdBar" style="display:none"><i id="lvUpdFill"></i></div>'
+      + '<div class="lv-set-note2" id="lvUpdTip"></div>';
+    boxHtml(html);
+    $('lvUpdGo').addEventListener('click', function () { startUpdate(j, a); });
+    $('lvUpdCopy').addEventListener('click', function () { copyText(a.url); });
+  }
+
+  function startUpdate(j, a) {
+    var go = $('lvUpdGo');
+    if (go) go.disabled = true;
+    var bar = $('lvUpdBar');
+    if (bar) bar.style.display = 'block';
+    var tip = $('lvUpdTip');
+    var v = inv();
+    if (!v) {
+      /* 网页版/老壳：没有原生下载与安装，退回发布页 */
+      if (tip) tip.textContent = '当前环境不支持应用内安装，已打开下载页。';
+      try { window.open(a.url, '_blank'); } catch (e) {}
+      copyText(a.url);
+      return;
     }
-    next();
+    updState.phase = 'downloading';
+    if (tip) tip.textContent = '准备下载…';
+    try { v('update_clear'); } catch (e) {}
+    try {
+      var p = v('update_download', { url: a.url, name: a.name || ('LibreTV-' + j.version + '-update.apk') });
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) {}
+    if (updTimer) clearInterval(updTimer);
+    updTimer = setInterval(function () { pollUpdate(j, a); }, 500);
+  }
+
+  function pollUpdate(j, a) {
+    var v = inv();
+    if (!v) return;
+    v('update_state').then(function (raw) {
+      var st;
+      try { st = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return; }
+      var d = st && st.download;
+      var ins = st && st.install;
+      var tip = $('lvUpdTip');
+      var fill = $('lvUpdFill');
+      if (d && d.phase === 'downloading') {
+        var pct = d.total > 0 ? Math.min(100, Math.round(d.got / d.total * 100)) : 0;
+        if (fill) fill.style.width = pct + '%';
+        if (tip) tip.textContent = '下载中 ' + pct + '%' + (d.total ? '（' + mb(d.got) + ' / ' + mb(d.total) + '）' : '');
+        return;
+      }
+      if (d && d.phase === 'done') {
+        if (fill) fill.style.width = '100%';
+        if (tip) tip.textContent = '下载完成，正在校验并拉起安装器…';
+        clearInterval(updTimer); updTimer = null;
+        try { v('update_install', { path: d.path, sha256: a.sha256 || '' }); } catch (e) {}
+        updTimer = setInterval(function () { pollInstall(j, a); }, 500);
+        return;
+      }
+      if (d && d.phase === 'error') {
+        if (tip) tip.textContent = '下载失败：' + (d.msg || '网络异常');
+        failUpdate(j, a);
+        return;
+      }
+      if (d && d.phase === 'cancel') {
+        if (tip) tip.textContent = '已取消';
+        failUpdate(j, a);
+      }
+    }).catch(function () {});
+  }
+
+  function pollInstall(j, a) {
+    var v = inv();
+    if (!v) return;
+    v('update_state').then(function (raw) {
+      var st;
+      try { st = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return; }
+      var ins = st && st.install;
+      if (!ins || !ins.phase) return;
+      var tip = $('lvUpdTip');
+      if (ins.phase === 'installing') {
+        if (tip) tip.textContent = '已拉起系统安装器，点「安装」完成升级。';
+        clearInterval(updTimer); updTimer = null;
+        var go = $('lvUpdGo'); if (go) { go.disabled = false; go.textContent = '完成'; }
+        return;
+      }
+      if (ins.phase === 'need_permission') {
+        if (tip) tip.innerHTML = '需要允许「安装未知应用」。<br>设置里打开后回到这里再点一次「立即更新」即可。';
+        clearInterval(updTimer); updTimer = null;
+        var g2 = $('lvUpdGo');
+        if (g2) { g2.disabled = false; g2.textContent = '重试安装'; }
+        return;
+      }
+      if (ins.phase === 'error') {
+        if (tip) tip.textContent = '安装失败：' + (ins.msg || '未知错误');
+        clearInterval(updTimer); updTimer = null;
+        failUpdate(j, a);
+      }
+    }).catch(function () {});
+  }
+
+  function failUpdate(j, a) {
+    if (updTimer) { clearInterval(updTimer); updTimer = null; }
+    var go = $('lvUpdGo');
+    if (go) {
+      go.disabled = false;
+      go.textContent = '重试';
+      go.onclick = function () { startUpdate(j, a); };
+    }
+    var bar = $('lvUpdBar');
+    if (bar) bar.style.display = 'none';
   }
 
   function resetAll() {
@@ -271,13 +427,13 @@
     if (!box) return;
     var ver = version();
     var plat = '';
-    try { plat = window.__TV_MODE ? '电视版' : '手机版'; } catch (e) { plat = '手机版'; }
+    try { plat = isTv() ? '电视版' : '手机版'; } catch (e) { plat = '手机版'; }
     box.innerHTML = ''
       + '<div class="lv-set-row"><div><div class="lv-set-name">LibreTV</div>'
       + '<div class="lv-set-sub" id="lvSetVer">版本 ' + esc(ver) + ' · ' + plat + '</div></div>'
       + '<button class="lv-set-btn" id="lvSetCheck" type="button">检查更新</button></div>'
       + '<div class="lv-set-row" id="lvSetUpdRow" style="display:none;border-bottom:0">'
-      + '<div class="lv-set-sub" id="lvSetUpdText"></div></div>'
+      + '<div class="lv-set-sub" id="lvSetUpdBox" style="width:100%"></div></div>'
       + '<div class="lv-set-row" style="border-bottom:0"><div><div class="lv-set-name" style="color:#f87171">重置所有数据</div>'
       + '<div class="lv-set-sub">清空源、记录和设置，回到首次安装</div></div>'
       + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>';

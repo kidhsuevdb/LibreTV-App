@@ -173,7 +173,7 @@ fn data_dir(app: &AppHandle) -> PathBuf {
 }
 
 /// Android 壳启动时把自己的 filesDir 写进 lv_home；优先用它，避免猜 Tauri 的 app_data_dir。
-fn android_home(app: &AppHandle) -> PathBuf {
+pub(crate) fn android_home(app: &AppHandle) -> PathBuf {
     let base = data_dir(app);
     for p in [base.join("lv_home"), base.join("app/lv_home")] {
         if let Ok(t) = fs::read_to_string(&p) {

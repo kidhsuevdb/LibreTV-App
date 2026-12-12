@@ -28,6 +28,53 @@ for (const f of fs.readdirSync(`ci/android/${variant}`)) {
   console.log(`✓ 已替换 ${f}（${variant} 壳）`);
 }
 
+// ---- 应用内更新：安装未知应用 + FileProvider（手机/电视都要，先于变体分支处理） ----
+{
+  const src = 'ci/android/common/ApkUpdater.kt';
+  if (!fs.existsSync(src)) {
+    console.error('✗ 找不到 ' + src);
+    process.exit(1);
+  }
+  const dst = path.join(path.dirname(DST_KT), 'ApkUpdater.kt');
+  const kt = fs.readFileSync(src, 'utf8').replace(/^package\s+\S+/m, 'package ' + PKG);
+  fs.writeFileSync(dst, kt);
+  console.log('✓ 已放入 ApkUpdater.kt');
+
+  const xmlDir = `${MAIN}/res/xml`;
+  fs.mkdirSync(xmlDir, { recursive: true });
+  fs.writeFileSync(`${xmlDir}/lv_file_paths.xml`,
+    '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <files-path name="lvupdate" path="lvupdate/" />\n    <cache-path name="cache" path="." />\n</paths>\n');
+
+  let um = fs.readFileSync(MANIFEST, 'utf8');
+  if (!um.includes('REQUEST_INSTALL_PACKAGES')) {
+    um = um.replace(
+      '<uses-permission android:name="android.permission.INTERNET" />',
+      '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />'
+    );
+  }
+  if (!um.includes('.fileprovider')) {
+    um = um.replace(
+      '</application>',
+      '    <provider\n' +
+      '            android:name="androidx.core.content.FileProvider"\n' +
+      '            android:authorities="${applicationId}.fileprovider"\n' +
+      '            android:exported="false"\n' +
+      '            android:grantUriPermissions="true">\n' +
+      '        <meta-data\n' +
+      '            android:name="android.support.FILE_PROVIDER_PATHS"\n' +
+      '            android:resource="@xml/lv_file_paths" />\n' +
+      '    </provider>\n' +
+      '    </application>'
+    );
+  }
+  if (um === fs.readFileSync(MANIFEST, 'utf8')) {
+    console.log('✓ 更新清单已就绪（无需改动）');
+  } else {
+    fs.writeFileSync(MANIFEST, um);
+    console.log('✓ 清单已加：REQUEST_INSTALL_PACKAGES + FileProvider');
+  }
+}
+
 if (!TV) {
   let m = fs.readFileSync(MANIFEST, 'utf8');
   const perms = [

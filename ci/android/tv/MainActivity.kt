@@ -50,6 +50,10 @@ class MainActivity : TauriActivity() {
                 checkMode()
             } catch (_: Throwable) {
             }
+            try {
+                ApkUpdater.tick(this@MainActivity)
+            } catch (_: Throwable) {
+            }
             handler.postDelayed(this, 250)
         }
     }

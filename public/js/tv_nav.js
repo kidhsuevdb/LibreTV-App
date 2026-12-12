@@ -17,6 +17,10 @@
   var lastBackAt = 0;
   var autoCinemaDone = false;
   var userExitedCinema = false;
+  var lastSeekAt = 0;
+  var speedApi = function () {
+    try { return window.LVPlayerSpeed || null; } catch (e) { return null; }
+  };
   function log() {
     try {
       console.log.apply(console, ['[tv]'].concat([].slice.call(arguments)));
@@ -670,6 +674,11 @@
   function seek(delta) {
     var dp = playerDp();
     if (!dp || !dp.video) return;
+    /* 遥控器长按会以 ~50ms 间隔连发方向键：不节流的话一秒能跳 200 秒。
+       220ms 一次 ≈ 每秒 4.5 次、约 45 秒，长片手感刚好，短片也不会过冲。 */
+    var now = Date.now();
+    if (now - lastSeekAt < 220) return;
+    lastSeekAt = now;
     try {
       var d = dp.video.duration || 0;
       var t = (dp.video.currentTime || 0) + delta;
@@ -723,6 +732,19 @@
   function playerKey(name) {
     // 换源/选集抽屉打开时，BACK 先关抽屉（否则会直接退出播放页）
     if (name === 'BACK' && closeTopModal()) return 'handled';
+    // 倍速面板开着时，方向键在面板内选档，BACK 只关面板
+    var sp = speedApi();
+    if (sp && sp.isOpen && sp.isOpen()) {
+      if (name === 'BACK') { sp.close(); return 'handled'; }
+      if (name === 'OK') {
+        if (curEl) { try { curEl.click(); } catch (e) {} }
+        return 'handled';
+      }
+      if (name === 'UP' || name === 'DOWN' || name === 'LEFT' || name === 'RIGHT') {
+        move(name === 'UP' ? 'up' : name === 'DOWN' ? 'down' : name === 'LEFT' ? 'left' : 'right');
+        return 'handled';
+      }
+    }
     if (inCinema()) {
       if (name === 'OK') {
         // 第一次 OK 呼出控制条，控制条出来后再 OK 才是播放/暂停
@@ -745,7 +767,15 @@
         exitCinema();
         return 'handled';
       }
-      if (name === 'UP' || name === 'DOWN') {
+      if (name === 'UP') {
+        // 控制条没出来：第一下先叫出来；已经出来了：上 = 倍速面板
+        if (!controlsOn()) { showControls(); return 'handled'; }
+        var s1 = speedApi();
+        if (s1 && s1.open) { s1.open(); return 'handled'; }
+        showControls();
+        return 'handled';
+      }
+      if (name === 'DOWN') {
         showControls();
         return 'handled';
       }

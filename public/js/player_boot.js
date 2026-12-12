@@ -7,7 +7,7 @@
   var auto = qs.get('auto') === '1' && !qs.get('manual') && !!qs.get('title') && !!window.LVPlay;
   var mods = [
     'player_vars', 'player_ui_helpers', 'player_utils', 'player_navigation',
-    'player_dplayer_handler', 'player_core_logic', 'player', 'player_extras'
+    'player_dplayer_handler', 'player_core_logic', 'player', 'player_extras', 'player_gestures'
   ];
   if (auto) {
     document.write('<script src="js/player_gate.js"><\/script>');

@@ -160,8 +160,12 @@ function setupLongPressSpeedControl() {
         return true;
     };
     
+    var pressStartX = 0, pressStartY = 0;
     playerElement.addEventListener('touchstart', function(e) {
         if (dp.video.paused) return;
+        try {
+          if (e.touches && e.touches[0]) { pressStartX = e.touches[0].clientX; pressStartY = e.touches[0].clientY; }
+        } catch (_) {}
         originalPlaybackRate = dp.video.playbackRate;
         longPressTimer = setTimeout(() => {
             if (dp.video.paused) { clearTimeout(longPressTimer); longPressTimer = null; return; }
@@ -183,7 +187,15 @@ function setupLongPressSpeedControl() {
         if (isLongPress) { dp.video.playbackRate = originalPlaybackRate; isLongPress = false; }
     });
     
-    playerElement.addEventListener('touchmove', function(e) { if (isLongPress) e.preventDefault(); }, { passive: false });
+    playerElement.addEventListener('touchmove', function(e) {
+        if (isLongPress) { e.preventDefault(); return; }
+        /* 手指一动就算滑动手势，别再触发 3 倍速：否则横滑快进时会突然变 3x */
+        if (longPressTimer && e.touches && e.touches[0]) {
+          var dx = Math.abs(e.touches[0].clientX - pressStartX);
+          var dy = Math.abs(e.touches[0].clientY - pressStartY);
+          if (dx > 10 || dy > 10) { clearTimeout(longPressTimer); longPressTimer = null; }
+        }
+    }, { passive: false });
     
     dp.video.addEventListener('pause', function() {
         if (isLongPress) { dp.video.playbackRate = originalPlaybackRate; isLongPress = false; }

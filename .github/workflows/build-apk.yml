@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
     # 版本号只有一个事实源：package.json 的 version。
     # 手机 / 电视是同一个 run 的矩阵 job，读同一份文件，版本不可能不一致。
+    # 4.0.3 起：两个包发到同一个 release（tag = v<版本>），并附带 update.json，
+    # 客户端「检查更新」只认这一个文件，不再去猜 latest 指到哪一端。
 
 permissions:
   contents: write
@@ -19,12 +21,10 @@ jobs:
         include:
           - variant: phone
             target: aarch64
-            tag: apk
             pkg: com.libretv.app
             appname: LibreTV
           - variant: tv
             target: armv7
-            tag: tv-apk
             pkg: com.libretv.tv
             appname: LibreTV TV
     steps:
@@ -110,7 +110,7 @@ jobs:
         run: |
           find src-tauri/gen/android/app/build/outputs -name "*.apk" -ls
           mkdir -p out
-          # 附件名 LibreTV-<版本>-<变体>.apk，和本地归档一致
+          # 附件名 LibreTV-<版本>-<变体>.apk，update.json 里按这个名字拼地址
           find src-tauri/gen/android/app/build/outputs -name "*.apk" -exec cp {} "out/$APK_NAME" \;
           ls -l out
 
@@ -131,14 +131,72 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
           "$APKSIGNER" verify --print-certs out/*.apk | grep -E "Signer #1 certificate (DN|SHA-256)" | head -2
 
-      - name: Publish APK release
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.variant }}
+          path: out/*.apk
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: [apk]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Make update.json
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "VER=$V" >> "$GITHUB_ENV"
+          node -e '
+            const fs=require("fs"),crypto=require("crypto"),path=require("path");
+            const v=require("./package.json").version;
+            const files=fs.readdirSync("out").filter(f=>f.endsWith(".apk"));
+            const map={};
+            for(const f of files){
+              const b=fs.readFileSync(path.join("out",f));
+              const sha=crypto.createHash("sha256").update(b).digest("hex");
+              const kind=f.indexOf("-tv.apk")>=0?"tv":"phone";
+              map[kind]={
+                name:f,
+                url:"https://github.com/kidhsuevdb/LibreTV-App/releases/download/v"+v+"/"+f,
+                sha256:sha,
+                size:b.length
+              };
+            }
+            if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
+            const out={
+              version:v,
+              notes:v+"：主栏目统一「片库」；播放器控制栏倍速面板（0.5–3.0，跨集保留）；横滑快进/快退 ±90 秒（气泡跟手、松手即跳）；左亮度/右音量竖滑；双击左右 ±10 秒；应用内下载并安装更新。",
+              releasedAt:new Date().toISOString(),
+              assets:map
+            };
+            fs.writeFileSync("out/update.json", JSON.stringify(out,null,2));
+            console.log(JSON.stringify(out,null,1));
+          '
+
+      - name: Publish release (both APKs + update.json)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ matrix.tag }}-${{ github.run_number }}
-          name: LibreTV ${{ matrix.variant }} #${{ github.run_number }}
-          files: out/*.apk
+          tag_name: v${{ env.VER }}
+          name: LibreTV ${{ env.VER }}
+          files: |
+            out/*.apk
+            out/update.json
           body: |
-            ${{ matrix.variant }} 变体 · 版本 ${{ env.VERSION }} · 单源构建
+            版本 ${{ env.VER }} · 手机 + 电视双包（同一份源码）· 单源构建
             源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            3.4.1：续看海报随片走（播放页带 pic）+ 老记录自动回填 +
-            点续看直接回到上次的集数和时间点；「历史」页补上海报。
+            - 主栏目统一「新片 / 片库 / 搜索 / 历史 / 设置」
+            - 控制栏倍速面板（0.5–3.0），跨集保留
+            - 横滑快进 ±90 秒，气泡跟手、松手即跳；左亮度右音量；双击 ±10 秒
+            - 应用内更新：下载 → 校验 sha256 → 系统安装器（update.json 由本次构建生成）

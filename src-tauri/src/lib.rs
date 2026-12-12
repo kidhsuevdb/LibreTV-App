@@ -1,6 +1,7 @@
 mod download;
 mod hls;
 mod localserver;
+mod update;
 
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
@@ -632,7 +633,12 @@ pub fn run() {
         download::download_request_permission,
         download::list_dirs,
         download::local_server_info,
-        download::download_marker
+        download::download_marker,
+        update::update_state,
+        update::update_download,
+        update::update_install,
+        update::update_cancel,
+        update::update_clear
     ])
     .setup(|app| {
       let handle = app.handle().clone();
