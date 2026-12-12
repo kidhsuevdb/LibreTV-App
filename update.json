@@ -1,29 +1,29 @@
 {
-  "version": "4.0.5",
-  "notes": "4.0.5：检查更新改为多镜像自动切换（ghfast / jsDelivr / GitHub）+ 4 路分片并行下载，慢通道 20 秒无数据就换下一个；下载完校验 sha256 再拉起安装器。",
-  "releasedAt": "2026-12-12T13:57:18.322Z",
+  "version": "4.0.6",
+  "notes": "4.0.6：修复应用内安装失败（更新专用 FileProvider，不再复用 Tauri 那个只认 external/cache 的）；检查更新多镜像自动切换（ghfast / jsDelivr / GitHub）+ 4 路分片并行，20 秒无数据换下一个；下载完校验 sha256 再拉起安装器。",
+  "releasedAt": "2026-12-12T14:26:32.692Z",
   "assets": {
     "phone": {
-      "name": "LibreTV-4.0.5-phone.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.5/LibreTV-4.0.5-phone.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.5-phone.apk",
+      "name": "LibreTV-4.0.6-phone.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.6/LibreTV-4.0.6-phone.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.6-phone.apk",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.5-phone.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.5/LibreTV-4.0.5-phone.apk"
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.6-phone.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.6/LibreTV-4.0.6-phone.apk"
       ],
-      "sha256": "3586612aba20427cfffbdca9d657e9d97bb98f410f971921877985790cf88d45",
-      "size": 16233287
+      "sha256": "077f25e38bab6962c99e9a4eda496dc6f7ebee8e49412832294ea7ae0bff2a7d",
+      "size": 16233323
     },
     "tv": {
-      "name": "LibreTV-4.0.5-tv.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.5/LibreTV-4.0.5-tv.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.5-tv.apk",
+      "name": "LibreTV-4.0.6-tv.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.6/LibreTV-4.0.6-tv.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.6-tv.apk",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.5-tv.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.5/LibreTV-4.0.5-tv.apk"
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.0.6-tv.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.0.6/LibreTV-4.0.6-tv.apk"
       ],
-      "sha256": "a7825d00ca0e28f9ddb1d6c9a9b9c3b679fb7f9424e81a72dce04858f251f0e5",
-      "size": 13094598
+      "sha256": "1e9255f52924ff130f399c72af41547bd7d9f9df886f2e2601943cd6819cc3e6",
+      "size": 13094766
     }
   }
 }
