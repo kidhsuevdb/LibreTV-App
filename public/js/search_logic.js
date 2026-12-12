@@ -197,6 +197,21 @@ async function search() {
                 allResults = allResults.concat(results);
             }
         });
+
+        // 3.9：网页源兜底。采集站优先，网页站后问；失败一律当空，不拖慢首屏。
+        if (window.LVWebSites && typeof window.LVWebSites.enabled === 'function') {
+            try {
+                var sites = window.LVWebSites.enabled();
+                if (sites.length) {
+                    var webLists = await Promise.all(sites.map(function (site) {
+                        return window.LVWebSites.search(site, query).catch(function () { return []; });
+                    }));
+                    webLists.forEach(function (arr) {
+                        if (Array.isArray(arr) && arr.length) allResults = allResults.concat(arr);
+                    });
+                }
+            } catch (eWeb) { console.warn('网页源搜索失败:', eWeb && eWeb.message); }
+        }
         
         const searchResultsCount = document.getElementById('searchResultsCount');
         if (searchResultsCount) {
@@ -426,6 +441,16 @@ function lvOpenSeason(index, si) {
     var s = (window.LVSEARCH_SHOWS || [])[index];
     if (!s || !s.seasons || !s.seasons[si]) return;
     var x = s.seasons[si];
+    // 网页源：没有接口可播，直接在内嵌浏览器里打开那一部
+    if (x.best && window.LVWebSites && window.LVWebSites.isWeb(x.best.source_code)) {
+        if (typeof closeModal === 'function') { try { closeModal(); } catch (e0) {} }
+        window.LVWebSites.openById(
+            window.LVWebSites.siteOfCode(x.best.source_code),
+            String(x.best.vod_id || ''),
+            x.best.vod_name
+        );
+        return;
+    }
     var pic = x.cover || s.cover || '';
     window.__lvPlayPic = pic;
     if (window.LVCover) window.LVCover.remember((x.best && x.best.vod_name) || s.title || '', pic);
@@ -512,7 +537,9 @@ function lvRichestCandidate(g) {
     return new Promise(function (resolve) {
         var srcMap = {};
         try { ((window.LVPlay && window.LVPlay.sources()) || []).forEach(function (s) { srcMap[s.id] = s; }); } catch (e) {}
-        var cands = (g.cands || []).slice(0, 8);
+        var cands = (g.cands || []).filter(function (c) {
+            return !(window.LVWebSites && window.LVWebSites.isWeb && window.LVWebSites.isWeb(c.code));
+        }).slice(0, 8);
         var best = null, done = 0, settled = false;
         function finish() {
             if (settled) return;
