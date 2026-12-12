@@ -1,8 +1,16 @@
 {
   "date": "2026-12-12",
-  "updated": "2026-12-12 13:35 +08",
+  "updated": "2026-12-12 13:38 +08",
   "count": 12,
   "items": [
+    {
+      "title": "妈妈发疯了",
+      "source": "360资源",
+      "url": "https://vod1.maowushi.com/20260929/GtPi6VcE/index.m3u8",
+      "pic": "https://www.imgzy360.com:7788/upload/vod/20260929-1/d6b767993ef10f82bff5a572308a4044.jpg",
+      "time": "2026-12-12 13:14",
+      "remarks": "更新至54集"
+    },
     {
       "title": "爱恨交织",
       "source": "360资源",
@@ -29,10 +37,10 @@
     },
     {
       "title": "豆腐妈妈",
-      "source": "360资源",
-      "url": "https://vod1.maowushi.com/20260117/7s1rudwH/index.m3u8",
-      "pic": "https://www.imgzy360.com:7788/upload/vod/20260117-1/26a41dc3cb6841472512321e73963474.webp",
-      "time": "2026-12-12 13:11",
+      "source": "魔都资源",
+      "url": "https://play.modujx11.com/20260118/cPTChg9i/index.m3u8",
+      "pic": "https://www.mdzypic.com/upload/vod/20260118-1/c0728b5e3df3a9e9491eb46f7c0b334a.webp",
+      "time": "2026-12-12 13:37",
       "remarks": "更新至253集"
     },
     {
@@ -58,14 +66,6 @@
       "pic": "https://www.mdzypic.com/upload/vod/20261017-1/59f9715ddd055154e0789675fdcd2699.webp",
       "time": "2026-12-12 13:23",
       "remarks": "更新至08集"
-    },
-    {
-      "title": "妈妈发疯了",
-      "source": "魔都资源",
-      "url": "https://play.modujx17.com/20260929/kSxf7ccg/index.m3u8",
-      "pic": "https://www.mdzypic.com/upload/vod/20260929-1/4ebce493ee4c1a992739e7612afc7321.webp",
-      "time": "2026-12-12 13:13",
-      "remarks": "更新至54集"
     },
     {
       "title": "任何事都为你做-秘书镇2",
