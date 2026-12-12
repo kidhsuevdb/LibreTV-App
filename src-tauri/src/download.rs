@@ -482,6 +482,7 @@ fn count_parts(app: &AppHandle, id: &str) -> (usize, u64) {
 fn clear_parts(app: &AppHandle, id: &str) {
     let _ = fs::remove_dir_all(part_dir(app, id));
     let _ = fs::remove_file(cache_dir(app).join("dl_tmp").join(format!("{id}.ts")));
+    let _ = fs::remove_file(hls_playlist_path(app, id));
 }
 
 fn active_count(state: &DownloadState) -> usize {
@@ -759,8 +760,6 @@ pub fn download_cancel(app: AppHandle, state: State<'_, DownloadState>, id: Stri
             save_items(&app, &inner.items);
         }
     }
-    let cancel = android_home(&app).join("remux").join(format!("{id}.cancel"));
-    let _ = fs::write(&cancel, b"1");
     clear_parts(&app, &id);
     if !path.is_empty() {
         let _ = fs::remove_file(&path);
@@ -785,8 +784,6 @@ pub fn download_delete(app: AppHandle, state: State<'_, DownloadState>, id: Stri
             save_items(&app, &inner.items);
         }
     }
-    let cancel = android_home(&app).join("remux").join(format!("{id}.cancel"));
-    let _ = fs::write(&cancel, b"1");
     clear_parts(&app, &id);
     refresh_active(&app, &*state);
     if !path.is_empty() {
@@ -1024,83 +1021,61 @@ fn origin_of(url: &str) -> String {
         .unwrap_or_default()
 }
 
-async fn wait_remux(app: &AppHandle, id: &str, ctl: &TaskCtl) -> Result<(PathBuf, f64), RunError> {
-    let dirs = [android_home(app).join("remux")];
-    let started = Instant::now();
-    let mut saw_progress = false;
-    let mut last_progress_at = Instant::now();
-    let mut last_pmtime = 0u64;
-    for _ in 0..3600 {
-        if ctl.cancel.load(Ordering::Relaxed) {
-            return Err(RunError::Canceled);
+pub fn hls_playlist_path(app: &AppHandle, id: &str) -> PathBuf {
+    android_home(app).join("hls").join(format!("{id}.m3u8"))
+}
+
+/// 单文件 TS 的「目录」：每片一个 BYTERANGE，指回同一个 .ts。
+/// hls.js 用它做本地播放/拖动，不需要 muxer。
+fn write_playlist(
+    app: &AppHandle,
+    id: &str,
+    lens: &[u64],
+    segs: &[hls::Segment],
+) -> Result<(), RunError> {
+    let token = ensure_token(app);
+    let mut target = 1.0f64;
+    for s in segs {
+        if s.duration > target {
+            target = s.duration;
         }
-        let mut job_seen = false;
-        let mut pmtime = 0u64;
-        for d in dirs.iter() {
-            let done = d.join(format!("{id}.done.json"));
-            if done.exists() {
-                let text = fs::read_to_string(&done).unwrap_or_default();
-                let _ = fs::remove_file(&done);
-                let v: serde_json::Value = serde_json::from_str(&text)
-                    .map_err(|e| RunError::Failed(format!("封装结果解析失败：{e}")))?;
-                let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
-                if !ok {
-                    let err = v
-                        .get("error")
-                        .and_then(|x| x.as_str())
-                        .unwrap_or("封装失败");
-                    return Err(RunError::Failed(err.to_string()));
-                }
-                let path = v
-                    .get("path")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or_default()
-                    .to_string();
-                let dur = v.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0);
-                return Ok((PathBuf::from(path), dur));
-            }
-            if d.join(format!("{id}.job.json")).exists() {
-                job_seen = true;
-            }
-            if let Ok(m) = fs::metadata(d.join(format!("{id}.progress"))) {
-                if let Ok(t) = m.modified() {
-                    if let Ok(d2) = t.duration_since(UNIX_EPOCH) {
-                        pmtime = d2.as_secs();
-                    }
-                }
-            }
-        }
-        if pmtime > 0 && pmtime != last_pmtime {
-            last_pmtime = pmtime;
-            last_progress_at = Instant::now();
-            saw_progress = true;
-        }
-        // 90 秒还没人接走 job：安卓壳没在轮询（3.7.0 的目录错位就是这样），别干等 30 分钟
-        if !saw_progress && job_seen && started.elapsed() > Duration::from_secs(90) {
-            return Err(RunError::Failed(
-                "封装服务没接上（job 一直没人处理），请更新到最新版本再试".to_string(),
-            ));
-        }
-        // job 已被取走但迟迟没有结果
-        if !saw_progress && !job_seen && started.elapsed() > Duration::from_secs(120) {
-            return Err(RunError::Failed(
-                "封装进程没有写回结果，点重试即可".to_string(),
-            ));
-        }
-        if saw_progress && last_progress_at.elapsed() > Duration::from_secs(120) {
-            return Err(RunError::Failed(
-                "封装停住超过 2 分钟，已中止".to_string(),
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    Err(RunError::Failed("封装超时（30 分钟）".to_string()))
+    let mut text = String::with_capacity(segs.len() * 72 + 160);
+    text.push_str("#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-PLAYLIST-TYPE:VOD\n");
+    text.push_str(&format!(
+        "#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n",
+        target.ceil() as i64
+    ));
+    let mut off: u64 = 0;
+    for (i, s) in segs.iter().enumerate() {
+        let len = lens.get(i).copied().unwrap_or(0);
+        if len == 0 {
+            return Err(RunError::Failed("有分片是空文件，点重试".to_string()));
+        }
+        let dur = if s.duration > 0.0 { s.duration } else { 2.0 };
+        text.push_str(&format!(
+            "#EXTINF:{:.3},\n#EXT-X-BYTERANGE:{}@{}\n/media/{}/{}\n",
+            dur, len, off, token, id
+        ));
+        off += len;
+    }
+    text.push_str("#EXT-X-ENDLIST\n");
+    let path = hls_playlist_path(app, id);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| RunError::Failed(format!("建播放列表目录失败：{e}")))?;
+    }
+    atomic_write(&path, text.as_bytes());
+    Ok(())
 }
 
 fn cleanup_orphans(app: &AppHandle, state: &DownloadState) {
-    let keep: std::collections::HashSet<String> = {
+    let (keep, all): (
+        std::collections::HashSet<String>,
+        std::collections::HashSet<String>,
+    ) = {
         let inner = state.inner.lock().unwrap();
-        inner
+        let keep = inner
             .items
             .iter()
             .filter(|x| {
@@ -1108,8 +1083,11 @@ fn cleanup_orphans(app: &AppHandle, state: &DownloadState) {
                     .contains(&x.status.as_str())
             })
             .map(|x| x.id.clone())
-            .collect()
+            .collect();
+        let all = inner.items.iter().map(|x| x.id.clone()).collect();
+        (keep, all)
     };
+    // 旧版本的封装 job（现在不再用 remux，扫一遍把它清掉）
     for dir in [android_home(app).join("remux"), data_dir(app).join("remux")] {
         if let Ok(rd) = fs::read_dir(&dir) {
             for ent in rd.flatten() {
@@ -1123,6 +1101,20 @@ fn cleanup_orphans(app: &AppHandle, state: &DownloadState) {
             }
         }
     }
+    // 播放列表按「所有任务」保活：已下载的 .ts 还要靠它播
+    let hls = android_home(app).join("hls");
+    if let Ok(rd) = fs::read_dir(&hls) {
+        for ent in rd.flatten() {
+            let p = ent.path();
+            let name = ent.file_name().to_string_lossy().to_string();
+            let id = name.split('.').next().unwrap_or("").to_string();
+            if id.is_empty() || all.contains(&id) {
+                continue;
+            }
+            let _ = fs::remove_file(&p);
+        }
+    }
+    // 临时分片/拼接文件只给在跑或暂停的任务留
     let tmp = cache_dir(app).join("dl_tmp");
     if let Ok(rd) = fs::read_dir(&tmp) {
         for ent in rd.flatten() {
@@ -1139,19 +1131,6 @@ fn cleanup_orphans(app: &AppHandle, state: &DownloadState) {
             }
         }
     }
-}
-
-fn write_remux_job(app: &AppHandle, id: &str, ts: &Path, mp4: &Path) -> Result<(), String> {
-    let job = serde_json::json!({
-        "id": id,
-        "ts": ts.to_string_lossy(),
-        "mp4": mp4.to_string_lossy()
-    });
-    let text = serde_json::to_vec(&job).map_err(|e| e.to_string())?;
-    let dir = android_home(app).join("remux");
-    let _ = fs::create_dir_all(&dir);
-    atomic_write(&dir.join(format!("{id}.job.json")), &text);
-    Ok(())
 }
 
 struct Slot;
@@ -1229,7 +1208,6 @@ async fn run_download(app: AppHandle, id: String, req: DownloadRequest) {
                 it.eta_secs = 0;
                 it.finished_at = now_ms();
             });
-            clear_parts(&app, &id);
         }
         Err(RunError::Canceled) => {
             clear_parts(&app, &id);
@@ -1476,24 +1454,24 @@ async fn run_inner(
         direct = true;
     }
 
-    let (mp4_path, _base_name) = {
+    let out_path = {
         let base = if multi {
             format!("{}-{}", title, label)
         } else {
             title.clone()
         };
-        (unique_path(show_dir.join(format!("{base}.mp4"))), base)
+        unique_path(show_dir.join(format!("{base}.ts")))
     };
 
     if direct {
         set_status(app, state, id, "downloading");
         update_item(app, state, id, |it| {
-            it.path = mp4_path.to_string_lossy().to_string();
+            it.path = out_path.to_string_lossy().to_string();
             it.dir = show_dir.to_string_lossy().to_string();
             it.url = url.clone();
             it.quality = settings.quality.clone();
         });
-        let part = mp4_path.with_extension("mp4.part");
+        let part = out_path.with_extension("mp4.part");
         let mut f = fs::File::create(&part).map_err(|e| RunError::Failed(format!("建文件失败：{e}")))?;
         let resp = client
             .get(&url)
@@ -1547,9 +1525,9 @@ async fn run_inner(
                 }
             }
         }
-        let _ = fs::remove_file(&mp4_path);
-        fs::rename(&part, &mp4_path).map_err(|e| RunError::Failed(format!("落盘失败：{e}")))?;
-        let size = fs::metadata(&mp4_path).map(|m| m.len()).unwrap_or(0);
+        let _ = fs::remove_file(&out_path);
+        fs::rename(&part, &out_path).map_err(|e| RunError::Failed(format!("落盘失败：{e}")))?;
+        let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
         update_item(app, state, id, |it| {
             it.bytes = size;
             it.downloaded = size;
@@ -1569,7 +1547,7 @@ async fn run_inner(
     set_status(app, state, id, "downloading");
     update_item(app, state, id, |it| {
         it.duration = total_dur;
-        it.path = mp4_path.to_string_lossy().to_string();
+        it.path = out_path.to_string_lossy().to_string();
         it.dir = show_dir.to_string_lossy().to_string();
         it.seg_total = n as i64;
         it.url = url.clone();
@@ -1657,8 +1635,9 @@ async fn run_inner(
         )));
     }
 
-    // 按顺序拼成一个 TS，交给 Android 壳转封装
+    // 按顺序拼成一个 TS，同时记下每片字节长度（生成 m3u8 的 BYTERANGE 用）
     let ts_path = cache_dir(app).join("dl_tmp").join(format!("{id}.ts"));
+    let mut lens: Vec<u64> = Vec::with_capacity(n);
     {
         let out = fs::File::create(&ts_path)
             .map_err(|e| RunError::Failed(format!("建临时文件失败：{e}")))?;
@@ -1671,36 +1650,38 @@ async fn run_inner(
             let p = dir.join(format!("{i:05}.part"));
             let mut f = fs::File::open(&p)
                 .map_err(|e| RunError::Failed(format!("分片 {i} 不见了：{e}")))?;
-            std::io::copy(&mut f, &mut out)
+            let copied = std::io::copy(&mut f, &mut out)
                 .map_err(|e| RunError::Failed(format!("拼接分片失败：{e}")))?;
+            lens.push(copied);
         }
         out.flush()
             .map_err(|e| RunError::Failed(format!("写临时文件失败：{e}")))?;
     }
     let _ = fs::remove_dir_all(&dir);
+
+    // 成品就是单个 TS。MediaMuxer 只能收单调时间戳、处理不了 B 帧，所以不转封装；
+    // 播放靠自动生成的 m3u8：每片一个 BYTERANGE，指回同一个 .ts。
+    let part_out = out_path.with_extension("ts.part");
+    fs::copy(&ts_path, &part_out).map_err(|e| RunError::Failed(format!("落盘失败：{e}")))?;
+    fs::rename(&part_out, &out_path).map_err(|e| RunError::Failed(format!("落盘失败：{e}")))?;
+    let _ = fs::remove_file(&ts_path);
+    let size = fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+    if lens.iter().sum::<u64>() != size {
+        return Err(RunError::Failed("落盘大小对不上，点重试".to_string()));
+    }
+    write_playlist(app, id, &lens, &segs)?;
     update_item(app, state, id, |it| {
+        it.path = out_path.to_string_lossy().to_string();
+        it.bytes = size;
+        it.downloaded = size;
+        it.total_bytes = size;
+        it.duration = total_dur;
         it.progress = 100.0;
         it.speed_bps = 0;
         it.eta_secs = 0;
         it.seg_done = n as i64;
     });
-
-    set_status(app, state, id, "processing");
-    write_remux_job(app, id, &ts_path, &mp4_path)?;
-    let (out, dur) = wait_remux(app, id, ctl).await?;
-    let _ = fs::remove_file(&ts_path);
-    if !out.exists() {
-        return Err(RunError::Failed("封装后没有找到 MP4".to_string()));
-    }
-    let size = fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
-    update_item(app, state, id, |it| {
-        it.path = out.to_string_lossy().to_string();
-        it.bytes = size;
-        it.downloaded = size;
-        it.total_bytes = size;
-        it.duration = if dur > 0.0 { dur } else { total_dur };
-        it.progress = 100.0;
-    });
+    let _ = app.emit("lv-download-done", id.to_string());
     Ok(())
 }
 

@@ -141,7 +141,10 @@
 
   function serverUrl(it) {
     if (!state.server || !state.server.port) return '';
-    return 'http://127.0.0.1:' + state.server.port + '/media/' + state.server.token + '/' + encodeURIComponent(it.id);
+    var base = 'http://127.0.0.1:' + state.server.port;
+    var id = encodeURIComponent(it.id);
+    if (/\.ts$/i.test(String(it.path || ''))) return base + '/hls/' + state.server.token + '/' + id + '.m3u8';
+    return base + '/media/' + state.server.token + '/' + id;
   }
 
   function ensureServer(n) {

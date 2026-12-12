@@ -102,6 +102,28 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> std::io::Resul
         return Ok(());
     }
 
+    // 单文件 TS 的本地播放列表（手机版）；电视包不会请求它
+    let hls_prefix = format!("/hls/{token}/");
+    if let Some(rest) = target.strip_prefix(&hls_prefix) {
+        let name = rest.split('?').next().unwrap_or("");
+        if let Some(id) = name.strip_suffix(".m3u8") {
+            if !id.is_empty() {
+                let p = download::hls_playlist_path(app, id);
+                if let Ok(body) = std::fs::read(&p) {
+                    reply(
+                        &mut stream,
+                        "200 OK",
+                        "Content-Type: application/vnd.apple.mpegurl\r\nCache-Control: no-store\r\n",
+                        &body,
+                    );
+                    return Ok(());
+                }
+            }
+        }
+        reply(&mut stream, "404 Not Found", "", b"not found");
+        return Ok(());
+    }
+
     let prefix = format!("/media/{token}/");
     let id = match target.strip_prefix(&prefix) {
         Some(v) => v.split('?').next().unwrap_or(""),
@@ -120,6 +142,15 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> std::io::Resul
             reply(&mut stream, "404 Not Found", "", b"not found");
             return Ok(());
         }
+    };
+    let ctype = if path
+        .extension()
+        .map(|e| e == "ts")
+        .unwrap_or(false)
+    {
+        "video/mp2t"
+    } else {
+        "video/mp4"
     };
     let mut file = match File::open(&path) {
         Ok(f) => f,
@@ -147,7 +178,7 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> std::io::Resul
     let count = end - start + 1;
     if method == "HEAD" {
         let head = format!(
-            "HTTP/1.1 200 OK\r\n{}Content-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\n{}Content-Type: {ctype}\r\nAccept-Ranges: bytes\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n",
             cors()
         );
         let _ = stream.write_all(head.as_bytes());
@@ -159,7 +190,7 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> std::io::Resul
         "200 OK"
     };
     let head = format!(
-        "HTTP/1.1 {status}\r\n{}Content-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Length: {count}\r\nContent-Range: bytes {start}-{end}/{len}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\n{}Content-Type: {ctype}\r\nAccept-Ranges: bytes\r\nContent-Length: {count}\r\nContent-Range: bytes {start}-{end}/{len}\r\nConnection: close\r\n\r\n",
         cors()
     );
     stream.write_all(head.as_bytes())?;

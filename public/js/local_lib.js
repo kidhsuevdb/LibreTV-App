@@ -30,7 +30,11 @@
   }
 
   function urlOf(info, it) {
-    return 'http://127.0.0.1:' + info.port + '/media/' + info.token + '/' + encodeURIComponent(it.id);
+    var base = 'http://127.0.0.1:' + info.port;
+    var id = encodeURIComponent(it.id);
+    // 3.8.2 起成品是单个 .ts，靠本机 m3u8 + BYTERANGE 播放；老的 .mp4 仍走 /media
+    if (/\.ts$/i.test(String(it.path || ''))) return base + '/hls/' + info.token + '/' + id + '.m3u8';
+    return base + '/media/' + info.token + '/' + id;
   }
 
   function normTitle(t) {

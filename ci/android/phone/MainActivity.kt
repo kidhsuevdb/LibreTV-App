@@ -20,7 +20,6 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.Executors
 
 /**
  * LibreTV 定制版：页面通过 Rust 的 set_ui_mode 写标记文件，这里轮询读取并切换方向 / 系统栏。
@@ -45,8 +44,6 @@ class MainActivity : TauriActivity() {
     private var lastNotifyReq = ""
     private var lastNotifySettings = ""
     private var notifyTick = 0
-    private var remuxBusy = false
-    private val remuxPool = Executors.newSingleThreadExecutor()
 
     private val poll = object : Runnable {
         override fun run() {
@@ -91,10 +88,6 @@ class MainActivity : TauriActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(poll)
-        try {
-            remuxPool.shutdownNow()
-        } catch (_: Throwable) {
-        }
         super.onDestroy()
     }
 
@@ -125,7 +118,7 @@ class MainActivity : TauriActivity() {
     }
 
     /**
-     * 下载协调：权限请求、前台服务、TS→MP4 封装任务都通过 filesDir 下的文件通信，
+     * 下载协调：权限请求、前台服务、通知标记都通过 filesDir 下的文件通信，
      * 和现有 ui_mode 是同一套思路，不碰 JNI / Tauri 插件。
      */
     private fun pollDownload() {
@@ -176,26 +169,6 @@ class MainActivity : TauriActivity() {
             }
         }
 
-        if (!remuxBusy) {
-            val dir = File(filesDir, "remux")
-            val jobs = dir.listFiles { f -> f.isFile && f.name.endsWith(".job.json") }
-            if (jobs != null && jobs.isNotEmpty()) {
-                remuxBusy = true
-                val job = jobs[0]
-                remuxPool.execute {
-                    try {
-                        Remuxer.run(job)
-                    } catch (_: Throwable) {
-                        try {
-                            job.delete()
-                        } catch (_: Throwable) {
-                        }
-                    } finally {
-                        remuxBusy = false
-                    }
-                }
-            }
-        }
     }
 
     private fun askStoragePermission() {
