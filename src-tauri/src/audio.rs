@@ -38,13 +38,20 @@ fn clamp_percent(p: i32) -> i32 {
 
 /// 读系统媒体音量；set_to 有值时先设置再读回，返回真实百分比（按系统档位量化）。
 #[cfg(target_os = "android")]
-fn audio_percent(env: &mut JNIEnv<'_>, activity: &JObject<'_>, set_to: Option<i32>) -> Result<i32, String> {
+fn audio_percent<'e, 'o>(
+    env: &mut JNIEnv<'e>,
+    activity: &JObject<'o>,
+    set_to: Option<i32>,
+) -> Result<i32, String> {
+    /* wry 的 exec 闭包里 env 与 activity 的生命周期不一定被绑在一起；
+       这里用同一个 raw 引用重挂到 env 的生命周期上（JObject 没有 Drop，不会重复释放）。 */
+    let act = unsafe { JObject::from_raw(activity.as_raw()) };
     let svc = env
         .new_string("audio")
         .map_err(|e| format!("new_string: {e}"))?;
     let am = env
         .call_method(
-            activity,
+            &act,
             "getSystemService",
             "(Ljava/lang/String;)Ljava/lang/Object;",
             &[JValue::Object(&svc)],
@@ -77,11 +84,22 @@ fn audio_percent(env: &mut JNIEnv<'_>, activity: &JObject<'_>, set_to: Option<i3
 }
 
 #[cfg(target_os = "android")]
-async fn call_android(webview: &Webview, set_to: Option<i32>) -> Result<i32, String> {
+fn volume_rx(
+    webview: &Webview,
+    set_to: Option<i32>,
+) -> tokio::sync::oneshot::Receiver<Result<i32, String>> {
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<i32, String>>();
     webview.jni_handle().exec(move |env, activity, _wv| {
         let _ = tx.send(audio_percent(env, activity, set_to));
     });
+    rx
+}
+
+/// 等 WebView 线程回话；命令是 async 的，这里不占主线程。
+#[cfg(target_os = "android")]
+async fn wait_volume(
+    rx: tokio::sync::oneshot::Receiver<Result<i32, String>>,
+) -> Result<i32, String> {
     match tokio::time::timeout(Duration::from_millis(1500), rx).await {
         Ok(Ok(r)) => r,
         Ok(Err(_)) => Err("音量回调已关闭".to_string()),
@@ -94,7 +112,9 @@ async fn call_android(webview: &Webview, set_to: Option<i32>) -> Result<i32, Str
 pub async fn audio_volume_get(webview: Webview) -> Result<i32, String> {
     #[cfg(target_os = "android")]
     {
-        call_android(&webview, None).await
+        let rx = volume_rx(&webview, None);
+        drop(webview);          /* 不把 Webview 带进 await，避免多余的 Send/Sync 约束 */
+        wait_volume(rx).await
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -108,7 +128,9 @@ pub async fn audio_volume_get(webview: Webview) -> Result<i32, String> {
 pub async fn audio_volume_set(webview: Webview, percent: i32) -> Result<i32, String> {
     #[cfg(target_os = "android")]
     {
-        call_android(&webview, Some(percent)).await
+        let rx = volume_rx(&webview, Some(percent));
+        drop(webview);
+        wait_volume(rx).await
     }
     #[cfg(not(target_os = "android"))]
     {
