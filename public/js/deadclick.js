@@ -232,17 +232,16 @@
   }
 
   /* ---------------- 汇总 ---------------- */
+  /* Top 只收「确认」；suspect 单独计数，不污染 Top5 */
   function top(n) {
     var d = read();
     var arr = [];
     for (var k in d.items) {
       if (!d.items.hasOwnProperty(k)) continue;
+      if (!(d.items[k].dead > 0)) continue;
       arr.push(d.items[k]);
     }
-    arr.sort(function (a, b) {
-      if ((b.dead || 0) !== (a.dead || 0)) return (b.dead || 0) - (a.dead || 0);
-      return (b.suspect || 0) - (a.suspect || 0);
-    });
+    arr.sort(function (a, b) { return (b.dead || 0) - (a.dead || 0); });
     return arr.slice(0, n || 5);
   }
   function summary() {
@@ -261,10 +260,7 @@
     if (!s.dead && !s.suspect) return '';
     var parts = [];
     for (var i = 0; i < s.top.length; i++) {
-      var it = s.top[i];
-      var c = (it.dead || 0) > 0 ? it.dead : it.suspect;
-      var tag = (it.dead || 0) > 0 ? '×' : '疑似×';
-      parts.push((it.el || it.sel) + ' ' + tag + c);
+      parts.push((s.top[i].el || s.top[i].sel) + ' ×' + s.top[i].dead);
     }
     return parts.join(' · ');
   }

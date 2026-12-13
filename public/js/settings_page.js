@@ -653,16 +653,14 @@
     /* 死点击 Top 5 */
     try {
       var dc = window.LVDeadClick ? LVDeadClick.summary() : null;
-      if (dc && (dc.dead || dc.suspect)) {
+      if (dc && dc.dead > 0) {
         var parts = [];
         var top = LVDeadClick.top(5);
-        for (var i = 0; i < top.length; i++) {
-          var t = top[i];
-          var c = (t.dead || 0) > 0 ? t.dead : t.suspect;
-          parts.push(esc(t.el) + ' ×' + c);
-        }
+        for (var i = 0; i < top.length; i++) parts.push(esc(top[i].el) + ' ×' + top[i].dead);
         out += '<div class="lv-src-board-line">死点击 Top 5：' + parts.join(' · ') +
           (dc.suspect ? '（另有 ' + dc.suspect + ' 次疑似未确认）' : '') + '</div>';
+      } else if (dc && dc.suspect > 0) {
+        out += '<div class="lv-src-board-line" style="color:#6b7280">死点击 Top 5：还没有确认记录（' + dc.suspect + ' 次疑似待定）</div>';
       } else {
         out += '<div class="lv-src-board-line" style="color:#6b7280">死点击 Top 5：还没有记录</div>';
       }
@@ -879,6 +877,8 @@
         } catch (eF) {}
         var hit = defs.filter(function (d) { return d.k === k; })[0];
         toast((hit ? hit.name : k) + '：' + (on ? '已关' : '已开'), 'info');
+        /* 布局开关要立刻看到效果，不用等下次进设置页 */
+        if (k === 'settingsIA') { try { renderAbout(); } catch (eL) {} }
       };
     }
   }
