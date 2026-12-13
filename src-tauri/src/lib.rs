@@ -448,13 +448,22 @@ fn perf_dump(app: tauri::AppHandle, text: String) -> Result<String, String> {
         .filter(|v| !v.trim().is_empty())
         .unwrap_or_else(|| "/storage/emulated/0".to_string());
     let candidates = [
-        format!("{}/Android/data/{}/files", env_root, pkg),
-        format!("/storage/emulated/0/Android/data/{}/files", pkg),
         format!("{}/Download/LibreTV", env_root),
         "/storage/emulated/0/Download/LibreTV".to_string(),
+        format!("{}/Android/data/{}/files", env_root, pkg),
+        format!("/storage/emulated/0/Android/data/{}/files", pkg),
+        /* 4.3.0：Android 10+ 分区存储下，前四个目录在电视上全都 mkdir 不了（无存储权限），
+           导出会整个失败。最后兜底到应用自己的数据目录，路径随值回给 toast。 */
+        app.path()
+            .app_data_dir()
+            .map(|d| d.to_string_lossy().to_string())
+            .unwrap_or_default(),
     ];
     let mut last = String::new();
     for base in candidates.iter() {
+        if base.is_empty() {
+            continue;
+        }
         let dir = std::path::PathBuf::from(base);
         if std::fs::create_dir_all(&dir).is_err() {
             last = format!("mkdir failed: {}", base);

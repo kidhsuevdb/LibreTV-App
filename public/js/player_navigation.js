@@ -66,6 +66,8 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
         window.LVHist.push(videoInfo);
     }
 
+    /* 4.3.0-TV：记住这次点开的片名，回到列表时把焦点还给它 */
+    try { sessionStorage.setItem('lvReturnTitle', String(videoTitleForHistory || '')); } catch (eR) {}
     try { if (window.LVPerf) LVPerf.click({ id: sourceCode, title: videoTitleForHistory, source: sourceName }); } catch (e) {}
     showVideoPlayer(playerUrl);
 }

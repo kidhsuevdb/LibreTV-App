@@ -254,10 +254,12 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
           });
           hls.on(Hls.Events.FRAG_LOADED, (ev0, data0) => {
             try { if (window.LVPerf) LVPerf.frag(data0); } catch (e0) {}
-            document.getElementById('loading').style.display = 'none';
+            /* 4.3.0：首片到了不等于有画面（还要解码）。这里先别撤 loading，
+               以前撤了会黑屏 4~5 秒，用户以为卡死。真正出画由 playing 撤。 */
+            if (hlsPlaybackStarted) document.getElementById('loading').style.display = 'none';
           });
           hls.on(Hls.Events.LEVEL_LOADED, () => {
-            document.getElementById('loading').style.display = 'none';
+            if (hlsPlaybackStarted) document.getElementById('loading').style.display = 'none';
           });
         }
       } // Explicitly no comma after customType if it's the last property of video

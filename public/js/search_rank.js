@@ -617,6 +617,14 @@
     b = b.replace(/1$/, '');
     return b;
   }
+  /* 4.3.0-TV：判断这个名字是否本来就是「某某版本」写法。
+     是的话，它和同名主卡之间年份不同也允许折叠（英雄本色 1986 / 英雄本色粤语 2017），
+     否则会各出一张卡、还丢「另有 N 版」。 */
+  function hadVersionSuffix(show) {
+    var b = String((show && show.base) || '').replace(/^~/, '');
+    return /(?:粤语版|国语版|粤语|国语|hd|高清|修复版|完整版|加长版|导演剪辑版)$/i.test(b)
+      || /[（(](?:粤语|国语|hd|高清|修复版|完整版|加长版|导演剪辑版)[）)]/i.test(b);
+  }
   function foldShows(shows) {
     var by = {}, order = [];
     (shows || []).forEach(function (s) {
@@ -636,7 +644,10 @@
       var fam = typeFamily(anchor.best);
       var yb = yearBucket(anchor.best);
       var same = arr.filter(function (s) {
-        return typeFamily(s.best) === fam && yearBucket(s.best) === yb;
+        if (typeFamily(s.best) !== fam) return false;
+        if (yearBucket(s.best) === yb) return true;
+        /* 版本后缀写法（粤语/国语/HD…）与主卡合并，不受 5 年桶限制 */
+        return !!window.__TV_MODE && (hadVersionSuffix(s) || hadVersionSuffix(anchor));
       });
       if (same.length < 2) return;
       same.sort(function (a, b) {

@@ -693,7 +693,11 @@ function lvFinishSearch(state, myId) {
     state.done = true;
     if (state.hardTimer) { clearTimeout(state.hardTimer); state.hardTimer = 0; }
     state.page2 = state.page2Used || 0;
+    state.phase = '';
     try { lvPaint(state, true); } catch (e) {}
+    /* 4.3.0：结束时再刷一次状态条。以前只在流式 paint 里刷，
+       phase 清空后没人重绘，搜完还挂着「正在搜源和网页…」 */
+    if (window.__TV_MODE) { try { lvPaintStatus(state); } catch (eS) {} }
     try { if (window.LVPerf) LVPerf.searchDone(state); } catch (eP) {}
 }
 
@@ -1090,7 +1094,13 @@ function lvShowCard(s, index) {
 
     var summary = '';
     if (n > 1) {
-        summary = n + ' 季' + (eps > 0 ? ' · ' + eps + ' 集' + (s.episodesUnknown ? '+' : '') : '');
+        if (window.__TV_MODE) {
+            /* 电视：多季卡不累加集数（各季「1 集 / 网页」相加会变成「1 集+」） */
+            var knownSeasons = (s.seasons || []).filter(function (x) { return x.episodes > 0; }).length;
+            summary = n + ' 季' + (knownSeasons === n && eps > 0 ? ' · 共 ' + eps + ' 集' : '');
+        } else {
+            summary = n + ' 季' + (eps > 0 ? ' · ' + eps + ' 集' + (s.episodesUnknown ? '+' : '') : '');
+        }
     } else if (eps > 0) {
         var rem = String(item.vod_remarks || '');
         summary = /更新|连载/.test(rem) ? ('更新至 ' + eps + ' 集') : ('全 ' + eps + ' 集');
@@ -1192,6 +1202,15 @@ function lvOpenShowAt(index, si) {
 
     var modal = document.getElementById('modal');
     if (modal) modal.classList.remove('hidden');
+    /* 4.3.0：先把标题占住。详情是异步拉的，旧逻辑要等 lvPaintDetail 才换标题，
+       加载那一两秒里会露出上一部片的标题（点庆余年却显示小城之春）。 */
+    try {
+        var tEl = window.__TV_MODE ? document.getElementById('modalTitle') : null;
+        if (tEl) {
+            tEl.innerHTML = '<span class="break-words">' + lvSearchEsc(s.title) + '</span>'
+                + '<span class="text-sm font-normal text-gray-400 ml-2">共 ' + (s.seasonCount || 1) + ' 季</span>';
+        }
+    } catch (eT) {}
 
     if (season.hasNative) {
         var b = season.bestNative || season.best;

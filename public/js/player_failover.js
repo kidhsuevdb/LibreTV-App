@@ -186,7 +186,7 @@
     log('stall', reason, '#' + state.stalls);
     // 3.5.0：卡一下不自动换。只有「这个源根本没起来」（12 秒无画面 / 播放器报错）
     // 且本机判定它不可达、又有可达备选时，才顺延一次；只跳一次，不来回折腾。
-    if (!state.autoSwitched && /12 秒没有画面|播放器报错/.test(String(reason))) {
+    if (!state.autoSwitched && /12\s*秒(没有)?画面|播放器报错/.test(String(reason))) {
       var alt = pickReachableAlt();
       if (alt) {
         state.autoSwitched = true;

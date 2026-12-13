@@ -601,7 +601,8 @@
     { k: 'page2', name: '条件补页', sub: '第 1 页无严格命中时补 2–3 页；关掉＝只取第 1 页' },
     { k: 'split', name: '同名拆分/折叠', sub: '按类型/年份拆卡，同片版本折叠；关掉＝旧合并' },
     { k: 'timeout', name: '起播超时收紧', sub: 'manifest 8s / 分片 12s；关掉＝旧 20s' },
-    { k: 'perf', name: '性能埋点', sub: '只存本机；关掉不再记录样本' }
+    { k: 'perf', name: '性能埋点', sub: '只存本机；关掉不再记录样本' },
+    { k: 'tvCinema', name: '播放时自动全屏', sub: '电视：起播即进影院，返回退出；关掉＝保持带顶栏的播放页', tvOnly: true }
   ];
 
   function readFlags() {
@@ -616,6 +617,7 @@
     var f = readFlags();
     var html = '';
     FLAG_DEFS.forEach(function (d) {
+      if (d.tvOnly && !isTv()) return;
       var on = f[d.k] !== false;
       html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #1f2733">'
         + '<div style="flex:1;min-width:0"><div style="font-size:14px;color:#e5e7eb">' + d.name + '</div>'
@@ -633,6 +635,14 @@
         cur[k] = !on;
         writeFlags(cur);
         renderFlags();
+        /* 4.3.0-TV：重绘会把焦点元素换掉，电视上焦点会跳回页面顶部。
+           这里把焦点还给同一个开关，长列表里不用重新滚。 */
+        try {
+          if (window.__TV_MODE) {
+            var again = document.querySelector('[data-flag="' + k + '"]');
+            if (again && window.__tvFocus) window.__tvFocus(again);
+          }
+        } catch (eF) {}
         toast(FLAG_DEFS.filter(function (d) { return d.k === k; })[0].name + '：' + (on ? '已关' : '已开'), 'info');
       };
     }
