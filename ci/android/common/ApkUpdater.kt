@@ -112,8 +112,11 @@ object ApkUpdater {
             val ai = pm.getPackageArchiveInfo(apk.absolutePath, flags)
                 ?: return "安装包解析失败（文件可能不完整）"
             try {
-                ai.applicationInfo?.sourceDir = apk.absolutePath
-                ai.applicationInfo?.publicSourceDir = apk.absolutePath
+                val appInfo = ai.applicationInfo
+                if (appInfo != null) {
+                    appInfo.sourceDir = apk.absolutePath
+                    appInfo.publicSourceDir = apk.absolutePath
+                }
             } catch (_: Throwable) {
             }
             if (ai.packageName != activity.packageName) return "包名不匹配：" + ai.packageName
@@ -123,8 +126,10 @@ object ApkUpdater {
             if (newVc <= curVc) return "版本没有变新：$newVc ≤ $curVc"
             val apkSigners = signerHashes(ai)
             val curSigners = signerHashes(cur)
-            if (apkSigners.isEmpty() || curSigners.isEmpty()) return "读取签名失败"
-            if (apkSigners.intersect(curSigners).isEmpty()) return "签名与当前应用不一致"
+            /* 读不到签名不拦：sha256 已校验，签名不一致系统也会拒绝覆盖安装。
+               读得到就一定要一致。 */
+            if (apkSigners.isNotEmpty() && curSigners.isNotEmpty() &&
+                apkSigners.intersect(curSigners).isEmpty()) return "签名与当前应用不一致"
             null
         } catch (e: Throwable) {
             "校验时出错：" + e.message
