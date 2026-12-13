@@ -687,6 +687,8 @@ async function search() {
         };
         lvSearchState = state;
         window.LVLastSearch = state;
+        /* 整体 12s 硬顶从 T0 起算：不等 A 结算，否则最坏会拖成 6.5+12 */
+        if (state.stream) state.hardTimer = setTimeout(function () { lvFinishSearch(state, myId); }, LV_BG_BUDGET);
         window.__lvSearchHint = null;
 
         if (!state.backends.length) {
@@ -716,8 +718,6 @@ async function search() {
         await lvPaint(state, false);
 
         if (state.stream) {
-            /* 12s 整体硬顶：到点不管还有几个源没回，一律收尾判空/定格 */
-            state.hardTimer = setTimeout(function () { lvFinishSearch(state, myId); }, LV_BG_BUDGET);
             if (!state.rendered.length) lvWaitHint(state);
             lvBackgroundPhases(state, plan, myId).then(function () {
                 lvFinishSearch(state, myId);
