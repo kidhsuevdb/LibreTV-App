@@ -385,6 +385,7 @@
       g.lpTarget = g.lpStart;
       if (g.wasPlaying) { try { d.video.pause(); } catch (e) {} }
       vibrate(10);
+      if (window.LVControls) LVControls.hide(d);
       longStep();
       g.lpTick = setInterval(longStep, LONG_TICK);
     } else {
@@ -393,6 +394,7 @@
       g.lpMode = 'ff';
       try { d.video.playbackRate = 3; } catch (e) {}
       vibrate(10);
+      if (window.LVControls) LVControls.hide(d);
       showBubble('<b>3× 快进</b><i>松手回到 ' + rateLabel(readRate()) + '</i>', g.x0, g.rectH * 0.32);
     }
     swallowClickUntil = Date.now() + 600;
