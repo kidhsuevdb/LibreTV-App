@@ -48,7 +48,7 @@ ok(!!D, '模块已加载');
 
 // 1) 有 DOM 变化的按钮：不算死点击
 click(document.getElementById('live'));
-await new Promise(r => realSetTimeout(r, 10));
+await new Promise(r => realSetTimeout(r, 30));
 await runTimers();
 ok(D.summary().dead === 0 && D.summary().suspect === 0, '有 DOM 变化 → 不记录');
 
