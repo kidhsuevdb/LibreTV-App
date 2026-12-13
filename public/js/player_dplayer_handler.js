@@ -307,12 +307,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
     dp.on('seeked', function() { /* ... seeked logic ... */ });
     dp.on('ended', function() { /* ... ended logic ... */ });
     dp.on('timeupdate', function() { if (dp.video && dp.duration > 0 && isUserSeeking && dp.video.currentTime > dp.video.duration * 0.95) videoHasEnded = false; });
-    // 双击只做“暂停/播放”，并保证控制栏处于显示态；只在创建播放器时绑一次，避免多次叠加
-    dp.video.addEventListener('dblclick', function(e) {
-        e.preventDefault();
-        try { dp.toggle(); } catch (_) {}
-        try { dp.controller.show(); } catch (_) {}
-    });
+    /* 4.3.3：双击暂停由手势层统一处理；这里不再绑第二份，避免和 capture 层互相吞事件。 */
 
     // Function to add custom video view mode settings
     function addCustomVideoViewSettings(playerInstance) {

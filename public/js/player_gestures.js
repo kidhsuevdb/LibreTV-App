@@ -5,7 +5,8 @@
  *   1. 齿轮「倍速」→ 速度面板（0.5–3.0），跨集保留；控制栏不再放第二个入口
  *   2. 横滑快进/快退：全屏宽 = ±90 秒，气泡跟手、进度条同步预览、松手即跳
  *   3. 竖滑：左半屏亮度（画面遮罩，不要系统权限）、右半屏系统媒体音量（原生）
- *   4. 双击左右 1/3 屏 ±10 秒，带涟漪与累计提示；单击呼出/收起控制栏
+ *   4. 双击 = 暂停/继续（中心图标 + 轻震动）；单击 = 呼出/收起控制栏
+ *   5. 长按右 = 3x 播放；长按左 = 每 250ms 退 10 秒（跳段快退）
  *
  * 手势判定：12px 内锁轴（横/竖），屏幕两端各留 24px 给系统返回手势；
  * 锁定控制（controlsLocked）时整层静默。电视（__TV_MODE）不接触摸，只保留面板。
@@ -24,10 +25,12 @@
   var RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
   var AXIS_LOCK = 12;      /* px：小于它不算滑动 */
   var EDGE_GUARD = 24;     /* px：边缘让给系统返回手势 */
-  var SWIPE_SPAN = 90;     /* 秒：手指滑满屏宽对应的时间 */
-  var DBL_MS = 320;        /* 双击间隔 */
-  var DBL_GAP = 40;        /* 双击位移容差 */
-  var TAP_DELAY = 270;     /* 单击等这么久再执行，给双击留判断窗口 */
+  var DBL_MS = 300;        /* 双击间隔 */
+  var DBL_GAP = 60;        /* 双击位移容差 */
+  var TAP_DELAY = 240;     /* 单击等这么久再执行，给双击留判断窗口 */
+  var LONG_MS = 480;       /* 长按判定 */
+  var LONG_TICK = 250;     /* 左长按跳段间隔 */
+  var LONG_STEP = 10;      /* 每次后退秒数 */
 
   var boundDp = null;
   var panel = null;
@@ -35,12 +38,13 @@
   var preview = null;
   var dim = null;
   var rippleBox = null;
+  var flash = null;
   var uiHost = null;
 
   var g = null;
   var swallowClickUntil = 0;
   var tapTimer = null;
-  var lastTapAt = 0, lastTapX = 0, lastTapSide = '';
+  var lastTapAt = 0, lastTapX = 0;
   var brightLevel = 1;
 
   function log() {
@@ -249,7 +253,7 @@
     var alive = !!(bubble && d.container.contains(bubble));
     if (uiHost === d.container && alive) return;
     uiHost = d.container;
-    bubble = null; dim = null; rippleBox = null; preview = null; panel = null;
+    bubble = null; dim = null; rippleBox = null; flash = null; preview = null; panel = null;
 
     bubble = document.createElement('div');
     bubble.className = 'lv-gest-bubble';
@@ -264,6 +268,10 @@
     rippleBox = document.createElement('div');
     rippleBox.className = 'lv-gest-ripple';
     d.container.appendChild(rippleBox);
+
+    flash = document.createElement('div');
+    flash.className = 'lv-gest-flash';
+    d.container.appendChild(flash);
 
     preview = document.createElement('div');
     preview.className = 'lv-gest-preview';
@@ -303,49 +311,106 @@
     } catch (e) { return false; }
   }
 
-  /* ---------------- 单击 / 双击 ---------------- */
+  /* ---------------- 单击 / 双击 / 长按 ---------------- */
+  function vibrate(ms) {
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
+  }
   function toggleController() {
     var d = boundDp;
-    if (!d || !d.controller) return;
-    var shown = true;
-    try { shown = d.controller.isShow ? d.controller.isShow() : true; } catch (e) { shown = true; }
+    if (!d) return;
+    if (window.LVControls) { LVControls.toggle(d); return; }
     try {
-      if (shown) {
-        d.controller.hide();
-        if (panelOpen()) closePanel();
-      } else {
-        d.controller.show();
-        clearTimeout(toggleController.__t);
-        toggleController.__t = setTimeout(function () {
-          try { if (!panelOpen() && d.video && !d.video.paused) d.controller.hide(); } catch (e) {}
-        }, 3400);
-      }
+      var shown = d.controller.isShow ? d.controller.isShow() : true;
+      if (shown) d.controller.hide(); else { d.controller.show(); closePanel(); }
     } catch (e) {}
   }
-  function doubleSeek(side, x) {
+  function showFlash(willPlay) {
+    if (!flash) return;
+    flash.className = 'lv-gest-flash show';
+    flash.innerHTML = willPlay
+      ? '<svg viewBox="0 0 24 24" width="46" height="46" fill="#fff"><path d="M8 5v14l11-7z"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="46" height="46" fill="#fff"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
+    clearTimeout(flash.__t);
+    flash.__t = setTimeout(function () { flash.className = 'lv-gest-flash'; flash.innerHTML = ''; }, 520);
+  }
+  function togglePlay() {
     var d = boundDp;
     if (!d || !d.video) return;
+    var willPlay = !!d.video.paused;
+    try {
+      if (d.toggle) d.toggle();
+      else if (willPlay) { var p = d.video.play(); if (p && p.catch) p.catch(function () {}); }
+      else d.video.pause();
+    } catch (e) {}
+    showFlash(willPlay);
+    vibrate(12);
+    swallowClickUntil = Date.now() + 520;
+    if (window.LVControls) {
+      if (willPlay) LVControls.show(d);
+      else LVControls.show(d, 0);
+    }
+  }
+
+  /* 横滑一屏对应的时间：≤30 分钟=全片；≤2 小时=30 分钟；更长=60 分钟 */
+  function spanFor(dur) {
+    if (!dur || dur <= 0) return 90;
+    if (dur <= 1800) return dur;
+    if (dur <= 7200) return 1800;
+    return 3600;
+  }
+
+  function clearLongPress() {
+    if (g && g.lpTimer) { clearTimeout(g.lpTimer); g.lpTimer = null; }
+  }
+  function longStep() {
+    var d = boundDp;
+    if (!g || !g.lpActive || g.lpMode !== 'rewind' || !d) return;
     var dur = durationOf();
     if (!dur) return;
-    var delta = side === 'L' ? -10 : 10;
-    var t = clamp(currentOf() + delta, 0, Math.max(0, dur - 0.5));
-    try { if (d.seek) d.seek(t); else d.video.currentTime = t; } catch (e) {}
-    swallowClickUntil = Date.now() + 500;
-
-    var acc = (d.__lvDblAcc && Date.now() - (d.__lvDblAt || 0) < 900) ? d.__lvDblAcc + delta : delta;
-    d.__lvDblAcc = acc; d.__lvDblAt = Date.now();
-
-    if (rippleBox) {
-      var label = (delta < 0 ? '« 10 秒' : '10 秒 »');
-      var tip = (Math.abs(acc) > 10 ? '<small>累计 ' + fmtDelta(acc) + '</small>' : '');
-      rippleBox.className = 'lv-gest-ripple show ' + (side === 'L' ? 'left' : 'right');
-      rippleBox.innerHTML = '<em>' + label + tip + '</em>';
-      clearTimeout(rippleBox.__t);
-      rippleBox.__t = setTimeout(function () {
-        rippleBox.className = 'lv-gest-ripple';
-        rippleBox.innerHTML = '';
-      }, 640);
+    g.lpTarget = clamp(g.lpTarget - LONG_STEP, 0, Math.max(0, dur - 0.5));
+    try { if (d.seek) d.seek(g.lpTarget); else d.video.currentTime = g.lpTarget; } catch (e) {}
+    var back = Math.round(g.lpStart - g.lpTarget);
+    showBubble('<b>◀ ' + fmt(g.lpTarget) + '</b><span>/ ' + fmt(dur) + '</span><i>已退 ' + back + ' 秒</i>',
+      g.x0, g.rectH * 0.32);
+  }
+  function beginLongPress() {
+    var d = boundDp;
+    if (!g || !d || !d.video || g.axis || g.lpActive) return;
+    var side = g.x0 < g.rectW / 2 ? 'L' : 'R';
+    if (side === 'L') {
+      g.lpActive = true;
+      g.lpMode = 'rewind';
+      g.wasPlaying = !d.video.paused;
+      g.lpStart = currentOf();
+      g.lpTarget = g.lpStart;
+      if (g.wasPlaying) { try { d.video.pause(); } catch (e) {} }
+      vibrate(10);
+      longStep();
+      g.lpTick = setInterval(longStep, LONG_TICK);
+    } else {
+      if (d.video.paused) return;   /* 暂停时长按右不生效，避免「按一下突然开始放」 */
+      g.lpActive = true;
+      g.lpMode = 'ff';
+      try { d.video.playbackRate = 3; } catch (e) {}
+      vibrate(10);
+      showBubble('<b>3× 快进</b><i>松手回到 ' + rateLabel(readRate()) + '</i>', g.x0, g.rectH * 0.32);
     }
+    swallowClickUntil = Date.now() + 600;
+  }
+  function endLongPress() {
+    var d = boundDp;
+    if (!g || !g.lpActive) return;
+    g.lpActive = false;
+    if (g.lpTick) { clearInterval(g.lpTick); g.lpTick = null; }
+    if (g.lpMode === 'ff') {
+      try { d.video.playbackRate = readRate(); } catch (e) {}
+      updateRateBtn(readRate());
+    } else if (g.lpMode === 'rewind' && g.wasPlaying) {
+      try { var p = d.video.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+    }
+    hideBubble();
+    if (window.LVControls) LVControls.show(d);
+    swallowClickUntil = Date.now() + 520;
   }
 
   /* ---------------- 触摸手势 ---------------- */
@@ -364,8 +429,11 @@
       x0: x, y0: y, t0: Date.now(), axis: '',
       startTime: currentOf(), dur: durationOf(), rectW: rect.width, rectH: rect.height,
       vol0: (sysVol === null ? 1 : sysVol), vol: undefined, native: !!nativeInvoke(),
-      bright0: brightLevel, target: undefined, delta: 0, mode: ''
+      bright0: brightLevel, target: undefined, delta: 0, mode: '',
+      lpTimer: null, lpActive: false, lpMode: '', lpTick: null,
+      wasPlaying: false, lpStart: 0, lpTarget: 0
     };
+    g.lpTimer = setTimeout(beginLongPress, LONG_MS);
     volNativeDead = false;   /* 每次起手重试原生桥，失败就在这次手势里退回 video.volume */
     /* 右半屏起手：读一次系统音量，避免按过音量键后基准还是旧值 */
     if (x > rect.width / 2) {
@@ -385,8 +453,10 @@
     var x = e.touches[0].clientX - rect.left;
     var y = e.touches[0].clientY - rect.top;
     var ax = Math.abs(x - g.x0), ay = Math.abs(y - g.y0);
+    if (g.lpActive) { e.preventDefault(); return; }
     if (!g.axis) {
       if (ax <= AXIS_LOCK && ay <= AXIS_LOCK) return;
+      clearLongPress();
       g.axis = ax >= ay ? 'h' : 'v';
       if (g.axis === 'h') {
         if (!g.dur) { g = null; return; }           /* 直播/时长未知：不做进度手势 */
@@ -395,8 +465,8 @@
     }
     if (g.axis === 'h') {
       e.preventDefault();
-      var span = clamp(rect.width, 200, 1200);
-      var delta = clamp(((x - g.x0) / span) * SWIPE_SPAN, -SWIPE_SPAN, SWIPE_SPAN);
+      var span = spanFor(g.dur);
+      var delta = clamp(((x - g.x0) / Math.max(160, rect.width)) * span, -span, span);
       var target = clamp(g.startTime + delta, 0, Math.max(0, g.dur - 0.5));
       g.target = target;
       g.delta = target - g.startTime;
@@ -441,6 +511,13 @@
 
   function onEnd(e) {
     if (!g) return;
+    /* 长按优先：松手只收长按，不再判单击/双击 */
+    if (g.lpActive) {
+      endLongPress();
+      g = null;
+      return;
+    }
+    clearLongPress();
     var wasAxis = g.axis;
     var t = e.changedTouches && e.changedTouches.length ? e.changedTouches[0] : null;
     var d = boundDp;
@@ -454,16 +531,16 @@
     swallowClickUntil = Date.now() + 560;
     var rect = d && d.container ? d.container.getBoundingClientRect() : null;
     var x = t && rect ? (t.clientX - rect.left) : 0;
-    var side = rect ? (x < rect.width / 3 ? 'L' : (x > rect.width * 2 / 3 ? 'R' : 'C')) : 'C';
     var now = Date.now();
     g = null;
-    if (side !== 'C' && now - lastTapAt < DBL_MS && Math.abs(x - lastTapX) < DBL_GAP && lastTapSide === side) {
+    /* 4.3.3：双击任意位置 = 暂停/继续，不再分左右 1/3 */
+    if (now - lastTapAt < DBL_MS && Math.abs(x - lastTapX) < DBL_GAP) {
       clearTimeout(tapTimer);
       lastTapAt = 0;
-      doubleSeek(side, x);
+      togglePlay();
       return;
     }
-    lastTapAt = now; lastTapX = x; lastTapSide = side;
+    lastTapAt = now; lastTapX = x;
     clearTimeout(tapTimer);
     tapTimer = setTimeout(function () { toggleController(); }, TAP_DELAY);
   }
@@ -473,6 +550,7 @@
     if (!d || !d.container || !d.video || boundDp === d) return;
     boundDp = d;
     ensureUi(d);
+    if (window.LVControls) LVControls.bind(d);
     hookGear(d);
     applyRate(readRate(), true);
     readSysVol();
@@ -487,7 +565,11 @@
       c.addEventListener('touchstart', onStart, { passive: true });
       c.addEventListener('touchmove', onMove, { passive: false });
       c.addEventListener('touchend', onEnd, { passive: true });
-      c.addEventListener('touchcancel', function () { endGesture(false); }, { passive: true });
+      c.addEventListener('touchcancel', function () {
+        if (g && g.lpActive) endLongPress();
+        clearLongPress();
+        endGesture(false);
+      }, { passive: true });
       /* 滑动/点击之后吞掉紧随其后的 click：只吞画面上的，控制器里的按钮照常 */
       c.addEventListener('click', function (e) {
         if (window.__TV_MODE) return;
@@ -497,7 +579,7 @@
         e.stopPropagation();
         try { e.stopImmediatePropagation(); } catch (_) {}
       }, true);
-      /* 手机端双击只做快进，不再进全屏 */
+      /* 手机端双击由我们的手势层处理；这里只挡掉 DPlayer/浏览器的默认双击全屏 */
       c.addEventListener('dblclick', function (e) {
         if (window.__TV_MODE) return;
         e.preventDefault();
@@ -542,7 +624,9 @@
       '.lv-gest-ripple.right{left:50%;border-top-left-radius:18px;border-bottom-left-radius:18px}',
       '.lv-gest-ripple.show{display:flex}',
       '.lv-gest-ripple em{font-style:normal;background:rgba(0,0,0,.5);padding:6px 14px;border-radius:999px;text-align:center}',
-      '.lv-gest-ripple small{display:block;font-size:11px;opacity:.85;margin-top:2px}'
+      '.lv-gest-ripple small{display:block;font-size:11px;opacity:.85;margin-top:2px}',
+      '.lv-gest-flash{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.82);z-index:115;width:76px;height:76px;border-radius:50%;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .16s ease,transform .16s ease}',
+      '.lv-gest-flash.show{display:flex;opacity:1;transform:translate(-50%,-50%) scale(1)}'
     ].join('\n');
     document.head.appendChild(st);
   }

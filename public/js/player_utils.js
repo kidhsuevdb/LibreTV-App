@@ -143,68 +143,21 @@ function clearVideoProgress() {
 }
 
 function setupLongPressSpeedControl() {
-    // Assumes dp, showShortcutHint are global or imported
-    if (!dp || !dp.video) return;
+    /* 4.3.3：长按 3x 已由手势层接管（右长按 3x / 左长按跳段快退），
+       这里只保留「长按不弹系统菜单」，避免和手势层抢 touchstart。 */
     const playerElement = document.getElementById('player');
-    let longPressTimer = null;
-    let originalPlaybackRate = 1.0;
-    let isLongPress = false;
-
-    function showSpeedHint(speed) { showShortcutHint(`${speed}倍速`, 'right'); }
-
-    playerElement.oncontextmenu =  () => {
+    if (!playerElement) return;
+    playerElement.oncontextmenu = function () {
         const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
         if (isMobile) {
-            const dplayerMenu = document.querySelector(".dplayer-menu");
-            const dplayerMask = document.querySelector(".dplayer-mask");
-            if (dplayerMenu) dplayerMenu.style.display = "none";
-            if (dplayerMask) dplayerMask.style.display = "none";
+            const dplayerMenu = document.querySelector('.dplayer-menu');
+            const dplayerMask = document.querySelector('.dplayer-mask');
+            if (dplayerMenu) dplayerMenu.style.display = 'none';
+            if (dplayerMask) dplayerMask.style.display = 'none';
             return false;
         }
         return true;
     };
-    
-    var pressStartX = 0, pressStartY = 0;
-    playerElement.addEventListener('touchstart', function(e) {
-        if (dp.video.paused) return;
-        try {
-          if (e.touches && e.touches[0]) { pressStartX = e.touches[0].clientX; pressStartY = e.touches[0].clientY; }
-        } catch (_) {}
-        originalPlaybackRate = dp.video.playbackRate;
-        longPressTimer = setTimeout(() => {
-            if (dp.video.paused) { clearTimeout(longPressTimer); longPressTimer = null; return; }
-            dp.video.playbackRate = 3.0; isLongPress = true; showSpeedHint(3.0);
-            e.preventDefault();
-        }, 500);
-    }, { passive: false });
-    
-    playerElement.addEventListener('touchend', function(e) {
-        if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-        if (isLongPress) {
-            dp.video.playbackRate = originalPlaybackRate; isLongPress = false; showSpeedHint(originalPlaybackRate);
-            e.preventDefault();
-        }
-    });
-    
-    playerElement.addEventListener('touchcancel', function() {
-        if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-        if (isLongPress) { dp.video.playbackRate = originalPlaybackRate; isLongPress = false; }
-    });
-    
-    playerElement.addEventListener('touchmove', function(e) {
-        if (isLongPress) { e.preventDefault(); return; }
-        /* 手指一动就算滑动手势，别再触发 3 倍速：否则横滑快进时会突然变 3x */
-        if (longPressTimer && e.touches && e.touches[0]) {
-          var dx = Math.abs(e.touches[0].clientX - pressStartX);
-          var dy = Math.abs(e.touches[0].clientY - pressStartY);
-          if (dx > 10 || dy > 10) { clearTimeout(longPressTimer); longPressTimer = null; }
-        }
-    }, { passive: false });
-    
-    dp.video.addEventListener('pause', function() {
-        if (isLongPress) { dp.video.playbackRate = originalPlaybackRate; isLongPress = false; }
-        if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-    });
 }
 
 let controlsLocked = false; // This might need to be in player_vars.js if other modules need it

@@ -422,16 +422,13 @@
     setTimeout(function () { showControls(dp); }, 120);
   }
 
-  /* ---------------- 自动隐藏控制栏 ---------------- */
-  var ctrlTimer = null;
+  /* ---------------- 自动隐藏控制栏（4.3.3 单一事实源） ----------------
+     计时器只在 player_controls.js 里有一份，4 秒；这里只做转发。 */
   function scheduleHide(dp) {
-    clearTimeout(ctrlTimer);
-    if (!dp || !dp.video || dp.video.paused) return;
-    ctrlTimer = setTimeout(function () { try { dp.controller.hide(); } catch (e) {} }, 3200);
+    if (window.LVControls) LVControls.schedule(dp);
   }
   function showControls(dp) {
-    try { dp.controller.show(); } catch (e) {}
-    scheduleHide(dp);
+    if (window.LVControls) LVControls.show(dp);
   }
 
   function updateTopBar(dp) {
@@ -547,8 +544,7 @@
 
     dp.on('play', function () { scheduleHide(dp); });
     dp.on('pause', function () {
-      clearTimeout(ctrlTimer);
-      try { dp.controller.show(); } catch (e) {}
+      if (window.LVControls) LVControls.show(dp, 0);
     });
     dp.on('loadedmetadata', function () {
       refreshNav(dp);
@@ -584,7 +580,7 @@
           if (!d || !d.controller) return;
           try {
             if (d.controller.isShow()) scheduleHide(d);
-            else clearTimeout(ctrlTimer);
+            else if (window.LVControls) LVControls.clear();
           } catch (e) {}
         }, 0);
       });
@@ -593,7 +589,7 @@
     if (bar && !bar.__lvAutoHide) {
       bar.__lvAutoHide = true;
       ['touchstart', 'mousedown'].forEach(function (ev) {
-        bar.addEventListener(ev, function () { clearTimeout(ctrlTimer); }, { passive: true });
+        bar.addEventListener(ev, function () { if (window.LVControls) LVControls.clear(); }, { passive: true });
       });
       ['touchend', 'mouseup', 'touchcancel'].forEach(function (ev) {
         bar.addEventListener(ev, function () { scheduleHide(dp); }, { passive: true });

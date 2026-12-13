@@ -389,22 +389,12 @@
     } catch (e) {}
   }
 
-  /* ---------------- 自动隐藏控制栏 ---------------- */
-  var ctrlTimer = null;
+  /* ---------------- 自动隐藏控制栏（4.3.3 单一事实源） ---------------- */
   function scheduleHide(dp) {
-    clearTimeout(ctrlTimer);
-    if (!dp || !dp.video || dp.video.paused) return;
-    ctrlTimer = setTimeout(function () {
-      try {
-        dp.controller.hide();
-      } catch (e) {}
-    }, 3200);
+    if (window.LVControls) LVControls.schedule(dp);
   }
   function showControls(dp) {
-    try {
-      dp.controller.show();
-    } catch (e) {}
-    scheduleHide(dp);
+    if (window.LVControls) LVControls.show(dp);
   }
   function updateTopBar(dp) {
     try {
@@ -509,10 +499,7 @@
       scheduleHide(dp);
     });
     dp.on('pause', function () {
-      clearTimeout(ctrlTimer);
-      try {
-        dp.controller.show();
-      } catch (e) {}
+      if (window.LVControls) LVControls.show(dp, 0);
     });
     dp.on('loadedmetadata', function () {
       refreshNav(dp);
@@ -544,7 +531,7 @@
           var d = window.__lvdp;
           if (!d || !d.controller) return;
           try {
-            if (d.controller.isShow()) scheduleHide(d);else clearTimeout(ctrlTimer);
+            if (d.controller.isShow()) scheduleHide(d);else if (window.LVControls) LVControls.clear();
           } catch (e) {}
         }, 0);
       });
@@ -554,7 +541,7 @@
       bar.__lvAutoHide = true;
       ['touchstart', 'mousedown'].forEach(function (ev) {
         bar.addEventListener(ev, function () {
-          clearTimeout(ctrlTimer);
+          if (window.LVControls) LVControls.clear();
         }, {
           passive: true
         });

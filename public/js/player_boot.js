@@ -14,7 +14,7 @@
   var bootV2 = flags.bootV2 !== false;
   var auto = qs.get('auto') === '1' && !qs.get('manual') && !!qs.get('title') && !!window.LVPlay;
   var mods = [
-    'player_vars', 'player_ui_helpers', 'player_utils', 'player_navigation',
+    'player_vars', 'player_ui_helpers', 'player_controls', 'player_utils', 'player_navigation',
     'player_dplayer_handler', 'player_core_logic', 'player_extras', 'player_gestures',
     'player_autoboot'
   ];

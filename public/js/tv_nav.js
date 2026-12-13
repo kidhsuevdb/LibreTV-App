@@ -771,6 +771,9 @@
   }
   function showControls() {
     var dp = playerDp();
+    if (!dp) return;
+    /* 4.3.3：统一走 LVControls（4 秒、单一计时器）；没有它时退回旧逻辑 */
+    if (window.LVControls) { LVControls.show(dp); return; }
     try {
       dp.container.classList.remove('dplayer-hide-controller');
       if (dp.controller && dp.controller.setAutoHide) dp.controller.setAutoHide();
