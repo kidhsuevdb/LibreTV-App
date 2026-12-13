@@ -276,9 +276,17 @@
     var y = yearOf(item);
     return y ? Math.floor(y / 5) : 0;
   }
+  /* 年份只用来拆「电影/纪录片」；剧集/动漫/综艺/短剧的年份差异多半是季或源标注，
+     按年拆会把《进击的巨人》这种长番拆成多张。类型不同仍然拆（无间道电影/剧集）。 */
+  function splitKeyOf(item) {
+    var fam = typeFamily(item);
+    var yb = (fam === '电影' || fam === '纪录片') ? yearBucket(item) : 0;
+    return fam + '|' + yb;
+  }
   function splitTitleOf(item) {
+    var fam = typeFamily(item);
     var y = yearOf(item);
-    return typeFamily(item) + (y ? ' ' + y : '');
+    return fam + (y ? ' ' + y : '');
   }
   function splitOn() {
     try {
@@ -400,7 +408,7 @@
       }
       var buckets = {}, bkeys = [];
       g.items.forEach(function (it) {
-        var bk = typeFamily(it) + '|' + yearBucket(it);
+        var bk = splitKeyOf(it);
         if (!buckets[bk]) { buckets[bk] = []; bkeys.push(bk); }
         buckets[bk].push(it);
       });
@@ -448,7 +456,7 @@
       var g = map[k];
       if (!g || g.__wasSplit) return;
       var b = g.bestNative || g.bestWeb;
-      var bk = b ? (typeFamily(b) + '|' + yearBucket(b)) : '';
+      var bk = b ? splitKeyOf(b) : '';
       var set = splitBuckets[g.base];
       if (set && bk && set[bk]) {
         g.splitLabel = bk;
