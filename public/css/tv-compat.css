@@ -34,3 +34,17 @@ main.flex-grow { padding-bottom: 88px !important; }
 #lvPlayHead, #fsDirBlock, #lvDlHead, #lvDlSettings {
   display: none !important;
 }
+
+/* 6) 影院模式：顶栏让位给视频（DPlayer web 全屏是 fixed inset:0，顶栏会被压在下面） */
+body.tv-cinema .player-header,
+body.tv-cinema #tvFullBtn { display: none !important; }
+body.tv-cinema main { padding-top: 0 !important; }
+
+/* 7) 竖屏片（短剧/漫剧）在电视上会撑出 2000px 高，焦点几何选不中视频。
+      只收敛 video 自身高度（contain 不裁画面），容器仍随内容走。 */
+body.tv-player:not(.tv-cinema) #player video { max-height: calc(100vh - 96px); object-fit: contain; background: #000; }
+
+/* 8) 窄屏（720p 输出、或 1280 物理宽）：固定 80rem 容器会顶出屏幕，
+      右侧「搜索」按钮看不见。电视上一律吃满可用宽度。 */
+body { overflow-x: hidden; }
+main, .max-w-7xl, .container { max-width: 100% !important; }

@@ -63,7 +63,7 @@
     if (qs('lv-tv-css')) return;
     var st = document.createElement('style');
     st.id = 'lv-tv-css';
-    st.textContent = ['html{font-size:18px}', '::-webkit-scrollbar{width:0;height:0}', '.tv-focus{outline:4px solid #f5c518 !important;outline-offset:-4px !important;', '  border-radius:10px;box-shadow:0 0 0 7px rgba(245,197,24,.22);z-index:9;position:relative}', 'body.tv-cinema .tv-focus{outline:none !important;box-shadow:none}', '#lv-tv-toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483647;', '  background:rgba(0,0,0,.86);color:#fff;padding:10px 22px;border-radius:999px;font-size:15px;', '  border:1px solid rgba(255,255,255,.18);display:none;pointer-events:none}', '#lv-tv-toast.show{display:block}', 'body.tv-rail #bottomNav{top:0;bottom:0;right:auto;left:0;width:112px;height:auto;flex-direction:column;justify-content:center;align-items:stretch;gap:4px;padding:14px 10px;background:#0b0d12;border-top:0;border-right:1px solid #2a2f3a}', 'body.tv-rail #bottomNav .nav-item{flex:0 0 auto;width:100%;padding:12px 4px;border-radius:14px;opacity:.62;transition:opacity .15s,background .15s}', 'body.tv-rail #bottomNav .nav-item.active{opacity:1;background:rgba(219,39,119,.16)}', 'body.tv-rail #bottomNav .nav-item svg{width:32px;height:32px;margin-bottom:6px}', 'body.tv-rail #bottomNav .nav-item span{font-size:15px;line-height:1}', 'body.tv-rail #bottomNav .nav-item.tv-focus{opacity:1;background:rgba(245,197,24,.18);outline-offset:-4px !important}', 'body.tv-rail main{padding-left:112px !important;padding-bottom:24px !important}', 'body.tv-rail footer,body.tv-player footer{display:none !important}', '.tv-card-focus.tv-focus{outline:none !important;position:relative !important;box-shadow:none !important}', '.tv-card-focus.tv-focus::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:4px solid #f5c518;border-radius:inherit;pointer-events:none;z-index:20}', '.dplayer.tv-focus{outline-offset:-4px !important}'].join('\n');
+    st.textContent = ['html{font-size:18px}', '::-webkit-scrollbar{width:0;height:0}', '.tv-focus{outline:4px solid #f5c518 !important;outline-offset:-4px !important;', '  border-radius:10px;box-shadow:0 0 0 7px rgba(245,197,24,.22);z-index:9;position:relative}', 'body.tv-cinema .tv-focus{outline:none !important;box-shadow:none}', '#lv-tv-toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483647;', '  background:rgba(0,0,0,.86);color:#fff;padding:10px 22px;border-radius:999px;font-size:15px;', '  border:1px solid rgba(255,255,255,.18);display:none;pointer-events:none}', '#lv-tv-toast.show{display:block}', 'body.tv-rail #bottomNav{top:0;bottom:0;right:auto;left:0;width:112px;height:auto;flex-direction:column;justify-content:center;align-items:stretch;gap:4px;padding:14px 10px;background:#0b0d12;border-top:0;border-right:1px solid #2a2f3a}', 'body.tv-rail #bottomNav .nav-item{flex:0 0 auto;width:100%;padding:12px 4px;border-radius:14px;opacity:.62;transition:opacity .15s,background .15s}', 'body.tv-rail #bottomNav .nav-item.active{opacity:1;background:rgba(219,39,119,.16)}', 'body.tv-rail #bottomNav .nav-item svg{width:32px;height:32px;margin-bottom:6px}', 'body.tv-rail #bottomNav .nav-item span{font-size:15px;line-height:1}', 'body.tv-rail #bottomNav .nav-item.tv-focus{opacity:1;background:rgba(245,197,24,.18);outline-offset:-4px !important}', 'body.tv-rail main{padding-left:112px !important;padding-bottom:96px !important}', 'body.tv-rail footer,body.tv-player footer{display:none !important}', '.tv-card-focus.tv-focus{outline:none !important;position:relative !important;box-shadow:none !important}', '.tv-card-focus.tv-focus::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:4px solid #f5c518;border-radius:inherit;pointer-events:none;z-index:20}', '.dplayer.tv-focus{outline-offset:-4px !important}'].join('\n');
     document.head.appendChild(st);
   }
   function toast(msg, ms) {
@@ -82,7 +82,7 @@
   }
 
   /* ---------------- 可聚焦控件 ---------------- */
-  var MODAL_IDS = ['modal', 'customTagModal', 'passwordModal', 'disclaimerModal', 'lvWebBrowseHost'];
+  var MODAL_IDS = ['lvSheetOverlay', 'modal', 'customTagModal', 'passwordModal', 'disclaimerModal', 'lvWebBrowseHost'];
   function scopeRoot() {
     if (kbEl && kbEl.style.display !== 'none') return kbEl;
     for (var i = 0; i < MODAL_IDS.length; i++) {
@@ -570,6 +570,10 @@
       if (!m || !shown(m)) continue;
       var id = MODAL_IDS[i];
       // 内嵌浏览器浮层：交给它自己的 close，保证 iframe 地址和标题也清掉
+      if (id === 'lvSheetOverlay' && window.LVSheet && typeof window.LVSheet.close === 'function') {
+        window.LVSheet.close();
+        return true;
+      }
       if (id === 'lvWebBrowseHost' && window.LVWebBrowse && typeof window.LVWebBrowse.close === 'function') {
         window.LVWebBrowse.close();
         return true;
@@ -664,6 +668,32 @@
       focusEl(dp && dp.container ? dp.container : qs('goBack'), true);
     }, 250);
   }
+  /* 起播自动进影院：默认开，设置里「播放时自动全屏」关掉即恢复手动 */
+  function cinemaWanted() {
+    try {
+      var f = JSON.parse(localStorage.getItem('lvFlags') || '{}') || {};
+      return f.tvCinema !== false;
+    } catch (e) {
+      return true;
+    }
+  }
+  /* 顶栏补一个「全屏」按钮：焦点几何选不到视频时也有明确入口 */
+  function injectFullBtn() {
+    var hd = document.querySelector('header');
+    if (!hd || qs('tvFullBtn')) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'tvFullBtn';
+    b.textContent = '⛶ 全屏';
+    b.style.cssText = 'margin-left:8px;padding:6px 12px;border-radius:8px;border:1px solid #333;'
+      + 'background:#222;color:#e5e7eb;font-size:14px;white-space:nowrap';
+    b.addEventListener('click', function () {
+      if (inCinema()) exitCinema(); else enterCinema();
+    });
+    hd.appendChild(b);
+  }
+  window.__tvEnterCinema = enterCinema;
+  window.__tvExitCinema = exitCinema;
   function togglePlay() {
     var dp = playerDp();
     if (!dp) return;
@@ -694,14 +724,31 @@
     if (!dp) return;
     autoCinemaDone = true;
     try {
-      // 视频框自己成为可聚焦元素：OK 才进全屏，不再自动进全屏
+      // 视频框自己成为可聚焦元素
       if (dp.container) {
         dp.container.setAttribute('tabindex', '0');
         dp.container.setAttribute('data-lv-video', '1');
+        // 4.3.0-TV：焦点必须落在视频上，不能留在右上角「上一页」（OK 会误退出）
         setTimeout(function () {
-          if (!curEl) focusEl(dp.container);
+          if (!curEl || !document.body.contains(curEl)) focusEl(dp.container, true);
         }, 400);
+        setTimeout(function () {
+          if (inCinema() || !visible(dp.container)) return;
+          var hd = document.querySelector('header');
+          if (!curEl || (hd && hd.contains(curEl))) focusEl(dp.container, true);
+        }, 1200);
       }
+      // 起播自动进影院（可在设置里关）；只做一次，用户退出后不再强拉
+      try {
+        if (dp.video) {
+          var onFirstPlay = function () {
+            try { dp.video.removeEventListener('playing', onFirstPlay); } catch (e) {}
+            if (cinemaWanted()) enterCinema();
+          };
+          dp.video.addEventListener('playing', onFirstPlay);
+        }
+      } catch (e) {}
+      injectFullBtn();
       dp.on('fullscreen', function () {
         document.body.classList.remove('tv-cinema');
       });
@@ -732,6 +779,18 @@
   function playerKey(name) {
     // 换源/选集抽屉打开时，BACK 先关抽屉（否则会直接退出播放页）
     if (name === 'BACK' && closeTopModal()) return 'handled';
+    /* 4.3.0-TV：视频容器很高（竖屏片可达 2000px），几何最近邻选不中它，
+       于是顶栏按「下」永远到不了视频。这里给一条显式顺序：顶栏 → 视频。 */
+    if (name === 'DOWN' && !inCinema()) {
+      var dpv = playerDp();
+      if (dpv && dpv.container && curEl !== dpv.container) {
+        var hd0 = document.querySelector('header');
+        if (!curEl || (hd0 && hd0.contains(curEl))) {
+          focusEl(dpv.container, true);
+          return 'handled';
+        }
+      }
+    }
     // 倍速面板开着时，方向键在面板内选档，BACK 只关面板
     var sp = speedApi();
     if (sp && sp.isOpen && sp.isOpen()) {
@@ -785,6 +844,12 @@
     if (name === 'BACK') {
       // 播放页永远先回列表/搜索页，不再先“清焦点”白按一次
       clearRing();
+      // 兜底：goBack 走 history 时可能被 bfcache 吞掉，300ms 还在播放页就直接回首页
+      setTimeout(function () {
+        try {
+          if (/player\.html/i.test(location.pathname)) location.replace('index.html');
+        } catch (e) {}
+      }, 300);
       if (typeof window.goBack === 'function') {
         try {
           window.goBack({
@@ -858,11 +923,9 @@
       window.location.href = 'index.html';
       return 'handled';
     }
-    if (curEl && zoneOf(curEl) !== 'nav') {
-      focusNav();
-      toast('已回到导航 · 按 → 回内容，再按返回退出', 2000);
-      return 'handled';
-    }
+    /* 4.3.0-TV：首页第一次返回就提示退出并进入确认窗口（以前要三次才退，
+       和电视习惯不符），期间焦点收回导航区。 */
+    if (curEl && zoneOf(curEl) !== 'nav') focusNav();
     var now = Date.now();
     if (now - lastBackAt < 2200) return 'exit';
     lastBackAt = now;
@@ -896,6 +959,10 @@
     if (name === 'BACK') {
       if (kbEl && kbEl.style.display !== 'none') {
         closeKeyboard();
+        return 'handled';
+      }
+      if (window.LVSheet && typeof window.LVSheet.isOpen === 'function' && window.LVSheet.isOpen()) {
+        window.LVSheet.close();
         return 'handled';
       }
       return homeBack();
@@ -941,12 +1008,17 @@
       };
     } catch (e) {}
   }
+  var bodyTvClass = '';
   function activate() {
     if (active) return;
     active = true;
     injectCss();
+    /* 电视标志由 tv_nav 自己兜底：原生注入的 __TV_MODE 在整页导航后会丢，
+       丢了会让「关于」显示手机版、首页 feed 走手机布局 */
+    try { window.__TV_MODE = true; } catch (e0) {}
     try {
-      document.body.classList.add(qs('bottomNav') ? 'tv-rail' : IS_PLAYER ? 'tv-player' : 'tv-doc');
+      bodyTvClass = qs('bottomNav') ? 'tv-rail' : IS_PLAYER ? 'tv-player' : 'tv-doc';
+      document.body.classList.add(bodyTvClass);
     } catch (e) {}
     blockExternal();
     // 输入框交回系统输入法（酷开 T9 全拼）；自绘键盘只打英文，已停用
@@ -973,10 +1045,37 @@
       setTimeout(function () {
         if (!curEl) focusEl(pickDefault());
       }, 900);
+      /* 从播放页返回时，把焦点还给上次点开的那张卡（结果会重新搜一遍） */
+      try {
+        var rt = sessionStorage.getItem('lvReturnTitle');
+        if (rt) {
+          sessionStorage.removeItem('lvReturnTitle');
+          var tries2 = 0;
+          var iv = setInterval(function () {
+            tries2++;
+            var cards = document.querySelectorAll('#results .lv-search-card, #lvFeedHome .lvf-card, #lvFeedHome .lvf-hero');
+            for (var ci = 0; ci < cards.length; ci++) {
+              if ((cards[ci].innerText || '').indexOf(rt) >= 0) {
+                focusEl(cards[ci], true);
+                clearInterval(iv);
+                return;
+              }
+            }
+            if (tries2 > 24) clearInterval(iv);
+          }, 500);
+        }
+      } catch (eR) {}
     }
     // 页面切换后，焦点元素可能被移除，自动兜底
     setInterval(function () {
       if (!active) return;
+      // 切页时 ui.js 会重写 body.className，tv-rail/tv-player 会被抹掉，补回来
+      try {
+        if (bodyTvClass && !document.body.classList.contains(bodyTvClass)) {
+          document.body.classList.add(bodyTvClass);
+        }
+        window.__TV_MODE = true;
+      } catch (eB) {}
       if (curEl && (!document.body.contains(curEl) || !visible(curEl))) {
         clearRing();
         focusEl(pickDefault());
@@ -1017,20 +1116,26 @@
   };
   /** 详情弹窗是异步填充的：填完再进弹窗，优先落在第一集，少按两次方向键 */
   window.__tvFocusModal = function () {
-    setTimeout(function () {
-      var m = qs('modal');
-      if (!m || !shown(m)) return;
-      var first = null;
-      var eps = m.querySelectorAll('.episode-btn');
-      for (var i = 0; i < eps.length; i++) {
-        if (visible(eps[i])) {
-          first = eps[i];
-          break;
+    var tries = 0;
+    (function step() {
+      tries++;
+      setTimeout(function () {
+        var m = qs('modal');
+        if (!m || !shown(m)) return;
+        var eps = m.querySelectorAll('.episode-btn');
+        var first = null;
+        for (var i = 0; i < eps.length; i++) {
+          if (visible(eps[i])) { first = eps[i]; break; }
         }
-      }
-      if (!first) first = collect(m)[0];
-      if (first) focusEl(first);
-    }, 120);
+        if (!first) {
+          /* 分集还没渲染：先别抢焦点（否则会落在右上角「×」，一按 OK 就把弹窗关了） */
+          if (tries < 12) { step(); return; }
+          var play = m.querySelector('.lv-mode-tabs button:not([disabled]), #modalContent button');
+          first = play && visible(play) ? play : collect(m)[0];
+        }
+        if (first) focusEl(first);
+      }, 120);
+    })();
   };
   /** 搜索出结果后把焦点送进结果区：点海报 → 搜索 这条链路上不能丢焦点 */
   window.__tvFocusResults = function () {

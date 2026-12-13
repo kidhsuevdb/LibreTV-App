@@ -1,137 +1,107 @@
 /* ============================================================
- * feed_home.js —— 首页「今日推荐」：信号流版
- * 数据：remote/feed.json（每天 08:00 由 scripts/feed.mjs 生成）
- * 设计：maintenance/60-首页与筛选错位-规格.md
- * 原则：
- *   - 每段必须有 why（由头），没有由头不渲染
- *   - 首页不出现 类型/地区/年份/排序，这些归筛选
- *   - 拉不到 feed.json 就整页回落到旧首页，不留空白
- * 兼容：Chromium 74（不用可选链、空值合并）
+ * feed_home.js —— 4.3.1「新片」首页
+ *
+ * 只展示 action=play/short 的条目；无源条目不进首页。
+ * 八个栏目：继续看 / 今晚就看它 / 今日上线(Grid) / 本周新片 /
+ *           新剧追更 / 口碑新片 / 新短剧 / 新番速递
+ * 卡片统一打开 home_sheet 操作层；不再从卡片自动切搜索。
+ * 兼容 Chromium 74：不用可选链 / 空值合并 / 箭头函数。
  * ============================================================ */
 (function () {
   'use strict';
-
   var OWNER = 'kidhsuevdb', REPO = 'LibreTV-App', BRANCH = 'main';
   var RAW = 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/remote/';
-  /* 不用 jsdelivr：它对 @main 最长 12 小时缓存，会稳定拿到昨天的 feed */
-  /* 第一个是相对路径：本地预览时把 feed.json 放到 public/remote/ 就能跑；
-     App 里会 404，立刻走远程，不影响启动 */
   var MIRRORS = ['./remote/', RAW, 'https://ghfast.top/' + RAW, 'https://gh-proxy.com/' + RAW];
-  var K_OFF = 'lvFeedHome';
-  var K_CACHE = 'lvFeedCache';
+  var CACHE_KEY = 'lvFeedV2Cache';
+  var CACHE_TTL = 30 * 60 * 1000;
 
   var LF = (window.LV_FEED_HOME = {
-    enabled: lsGet(K_OFF) !== '0',
+    enabled: true,
     data: null,
-    items: []
+    items: [],
+    fetching: false
   });
 
-  /* 详情页用：按片名从 feed 缓存里取「值不值得看」。
-     关掉信号流也保留，因为它只读缓存、不参与首页渲染。 */
-  window.lvVerdict = function (title) {
-    try {
-      var c = JSON.parse(lsGet(K_CACHE) || 'null');
-      if (!c || !c.sections) return '';
-      var n = String(title || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
-      if (!n) return '';
-      var hit = null;
-      for (var i = 0; i < c.sections.length && !hit; i++) {
-        var items = c.sections[i].items || [];
-        for (var j = 0; j < items.length; j++) {
-          var t = String(items[j].title || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
-          if (t && (t === n || n.indexOf(t) >= 0 || t.indexOf(n) >= 0)) {
-            hit = items[j];
-            break;
-          }
-        }
-      }
-      if (!hit || !hit.reason || !hit.reason.length) return '';
-      var lis = hit.reason
-        .slice(0, 3)
-        .map(function (r) {
-          return '<li style="font-size:12px;color:#c2c2c2;line-height:1.7">· ' + esc(r) + '</li>';
-        })
-        .join('');
-      return (
-        '<div style="background:#121216;border:1px solid #232329;border-radius:12px;padding:10px 12px;margin-bottom:12px">' +
-        '<div style="font-size:12px;color:#ff4f9a;font-weight:600;margin-bottom:4px">值不值得看</div>' +
-        '<ul style="list-style:none;padding:0;margin:0">' + lis + '</ul>' +
-        '</div>'
-      );
-    } catch (e) {
-      return '';
-    }
-  };
-
-  if (!LF.enabled) return;
-
-  /* ---------------- 小工具 ---------------- */
   function lsGet(k) {
-    try {
-      return localStorage.getItem(k);
-    } catch (e) {
-      return null;
-    }
+    try { return localStorage.getItem(k); } catch (e) { return null; }
   }
   function lsSet(k, v) {
-    try {
-      localStorage.setItem(k, v);
-    } catch (e) {}
+    try { localStorage.setItem(k, v); } catch (e) {}
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function weekOf(dateStr) {
-    var d = new Date(String(dateStr || '').replace(/-/g, '/'));
-    if (isNaN(d.getTime())) return '';
-    return '周' + '日一二三四五六'.charAt(d.getDay());
+  function normTitle(t) {
+    var s = String(t == null ? '' : t).toLowerCase();
+    s = s.replace(/\[[^\]]*\]|【[^】]*】|\([^)]*\)|（[^）]*）/g, ' ');
+    s = s.replace(/(19|20)\d{2}/g, ' ');
+    s = s.replace(/第[0-9一二三四五六七八九十百零]+季/g, ' ');
+    s = s.replace(/[\s\p{P}\p{S}]/gu, '');
+    return s || String(t == null ? '' : t);
   }
   function shortDate(dateStr) {
     var s = String(dateStr || '');
     if (!s) return '';
-    return s.slice(5, 10) + ' ' + weekOf(s);
+    var d = new Date(s.replace(/-/g, '/') + ' 00:00:00');
+    if (isNaN(d.getTime())) return s;
+    return s.slice(5, 10) + ' 周' + '日一二三四五六'.charAt(d.getDay());
+  }
+  function fmt(sec) {
+    var s = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var r = s % 60;
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return h > 0 ? h + ':' + p2(m) + ':' + p2(r) : m + ':' + p2(r);
   }
 
-  /* ---------------- 样式（内联，不动 tailwind 构建） ---------------- */
+  /* ---------------- 样式 ---------------- */
   function injectStyle() {
     if (document.getElementById('lvf-style')) return;
     var css = [
-      '.lvf-wrap{color:#e9e9e9;padding:4px 0 12px;width:100%;max-width:100%;overflow-x:hidden;box-sizing:border-box}',
+      '.lvf-wrap{color:#e9e9e9;padding:0 0 12px;width:100%;max-width:100%;overflow-x:hidden;box-sizing:border-box}',
       '.lvf-wrap *{box-sizing:border-box}',
-      'html,body{overflow-x:hidden;max-width:100%}',
-      '.lvf-top{display:flex;align-items:baseline;gap:8px;padding:10px 2px 2px}',
-      '.lvf-date{font-size:13px;color:#cfcfcf;font-weight:600}',
-      '.lvf-tagline{font-size:11px;color:#6f6f6f}',
-      '.lvf-sec{margin:18px 0 2px;min-width:0}',
+      '.lvf-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 2px 10px}',
+      '.lvf-bar-logo{display:flex;align-items:center;gap:6px;color:#fff;font-weight:800;font-size:16px;text-decoration:none}',
+      '.lvf-bar-logo svg{width:22px;height:22px;color:#ff4f9a}',
+      '.lvf-bar-meta{font-size:11px;color:#7d7d86;flex:1 1 auto;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.lvf-bar-refresh{flex:0 0 auto;background:#1a1a1f;border:1px solid #2b2b33;color:#bdbdc6;border-radius:8px;font-size:11px;padding:5px 9px}',
+      '.lvf-sec{margin:14px 0 2px;min-width:0}',
       '.lvf-hd{display:flex;align-items:baseline;padding:0 2px 8px;gap:8px}',
       '.lvf-hd h2{font-size:17px;font-weight:700;margin:0;color:#fff;flex:0 0 auto}',
-      '.lvf-why{font-size:11px;color:#7b7b7b;flex:1 1 auto;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.lvf-why{font-size:11px;color:#7b7b85;flex:1 1 auto;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.lvf-rail{display:flex;gap:10px;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:0 2px 8px;scrollbar-width:none}',
       '.lvf-rail::-webkit-scrollbar{display:none}',
-      '.lvf-card{flex:0 0 144px;width:144px;min-width:0;max-width:100%;outline:none}',
+      '.lvf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 2px 8px}',
+      '.lvf-card{flex:0 0 144px;width:144px;min-width:0;max-width:100%;outline:none;cursor:pointer;position:relative}',
+      '.lvf-grid .lvf-card{flex:none;width:auto}',
       '.lvf-card:focus{outline:2px solid #ff4f9a;border-radius:10px}',
       '.lvf-poster{position:relative;width:100%;padding-top:150%;border-radius:8px;overflow:hidden;background:#151515}',
       '.lvf-poster img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:block;z-index:1}',
-      '.lvf-ph{position:absolute;inset:0;z-index:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#3a3a42;background:linear-gradient(135deg,#1b1b1b,#262626)}',
-      '.lvf-badge{position:absolute;left:6px;bottom:6px;z-index:2;background:rgba(0,0,0,.66);border-radius:4px;font-size:11px;line-height:16px;padding:0 5px;color:#ffd43b}',
+      '.lvf-ph{position:absolute;top:0;right:0;bottom:0;left:0;z-index:0;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;color:#3a3a42;background:linear-gradient(135deg,#1b1b1b,#262626)}',
+      '.lvf-badge{position:absolute;left:6px;top:6px;z-index:3;background:rgba(0,0,0,.72);border-radius:4px;font-size:10px;line-height:16px;padding:0 5px;color:#ffd43b}',
+      '.lvf-badge.hot{color:#ff8ab8}',
+      '.lvf-rate{position:absolute;left:6px;bottom:6px;z-index:3;background:rgba(0,0,0,.66);border-radius:4px;font-size:10px;line-height:16px;padding:0 5px;color:#ffd43b}',
+      '.lvf-progress{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.16);z-index:3}',
+      '.lvf-progress i{display:block;height:100%;background:#ff4f9a}',
       '.lvf-name{font-size:12.5px;margin-top:6px;color:#ececec;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.lvf-r1{font-size:11px;color:#8b8b8b;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.lvf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 2px}',
-      '.lvf-grid .lvf-card{flex:none;width:auto}',
-      '.lvf-hero{display:flex;gap:12px;max-width:100%;background:#121216;border:1px solid #232329;border-radius:14px;padding:12px}',
+      '.lvf-meta{font-size:10.5px;color:#8b8b95;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.lvf-hero{display:flex;gap:12px;max-width:100%;background:#121216;border:1px solid #232329;border-radius:14px;padding:12px;cursor:pointer}',
       '.lvf-hero-p{flex:0 0 104px;width:104px}',
       '.lvf-hero-b{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}',
       '.lvf-hero-title{font-size:17px;font-weight:700;color:#fff;margin:0 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.lvf-hero-meta{font-size:11px;color:#9a9a9a;margin-bottom:8px}',
+      '.lvf-hero-meta{font-size:11px;color:#9a9aa4;margin-bottom:8px}',
       '.lvf-reasons{list-style:none;padding:0;margin:0 0 10px}',
-      '.lvf-reasons li{font-size:12px;color:#c2c2c2;line-height:1.65;padding-left:10px;position:relative}',
+      '.lvf-reasons li{font-size:12px;color:#c2c2c8;line-height:1.65;padding-left:10px;position:relative}',
       '.lvf-reasons li:before{content:"";position:absolute;left:0;top:8px;width:4px;height:4px;border-radius:50%;background:#ff4f9a}',
-      '.lvf-cta{align-self:flex-start;margin-top:auto;background:#ff4f9a;color:#fff;font-size:12.5px;font-weight:600;padding:7px 16px;border-radius:999px}',
-      '.lvf-empty{padding:10px 2px;color:#666;font-size:12px}',
+      '.lvf-cta{align-self:flex-start;margin-top:auto;background:#ff4f9a;color:#fff;font-size:12.5px;font-weight:600;padding:7px 16px;border-radius:999px;border:0}',
+      '.lvf-err{padding:28px 10px;text-align:center;color:#8b8b95;font-size:13px}',
+      '.lvf-err button{margin-top:10px;background:#ff4f9a;color:#fff;border:0;border-radius:999px;padding:8px 18px;font-size:13px}',
       '.lvf-tv .lvf-card{flex:0 0 190px;width:190px}',
-      '.lvf-tv .lvf-grid{grid-template-columns:repeat(6,1fr)}',
+      '.lvf-tv .lvf-grid .lvf-card{flex:none;width:auto}',
+      '.lvf-tv .lvf-grid{grid-template-columns:repeat(6,minmax(0,1fr))}',
       '.lvf-tv .lvf-hero-p{flex:0 0 150px;width:150px}',
       '.lvf-tv .lvf-hd h2{font-size:20px}'
     ].join('');
@@ -143,11 +113,21 @@
 
   /* ---------------- 卡片 ---------------- */
   function badgeOf(it) {
-    if (it.badge && it.badge.text) return esc(it.badge.text);
-    if (it.rate) return '★ ' + esc(it.rate);
-    return '';
+    if (it.action === 'short' || it.type === 'short') return { text: '短剧', cls: 'hot' };
+    if (it.is_ongoing) return { text: '更', cls: 'hot' };
+    var today = LF.data && LF.data.date ? String(LF.data.date) : '';
+    if (it.first_seen && today && String(it.first_seen) === today) return { text: '新', cls: '' };
+    return null;
   }
-  function posterHTML(it) {
+  function metaOf(it) {
+    var out = [];
+    if (it.source && it.action !== 'short') out.push(it.source);
+    if (it.episode) out.push(it.episode);
+    else if (it.episodes_count > 1) out.push('共 ' + it.episodes_count + ' 集');
+    if (it.rating) out.push('★ ' + it.rating);
+    return out.join(' · ');
+  }
+  function posterHTML(it, extra) {
     var C = window.LVCover;
     var cover = C ? C.normalize(it.cover) : it.cover;
     if (C) C.remember(it.title, cover);
@@ -156,83 +136,46 @@
       : cover
         ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(cover) + '" alt="">'
         : '';
-    /* 占位常驻在底层：图加载成功会盖住它，失败/无图时露出片名首字 */
     var ph = '<span class="lvf-ph">' + esc(String(it.title || '?').trim().charAt(0) || '?') + '</span>';
-    var badge = badgeOf(it);
-    return (
-      '<div class="lvf-poster">' +
-      ph +
-      img +
-      (badge ? '<span class="lvf-badge">' + badge + '</span>' : '') +
-      '</div>'
-    );
+    var b = badgeOf(it);
+    return '<div class="lvf-poster">' + ph + img +
+      (b ? '<span class="lvf-badge ' + b.cls + '">' + esc(b.text) + '</span>' : '') +
+      (it.rating ? '<span class="lvf-rate">★ ' + esc(it.rating) + '</span>' : '') +
+      (extra || '') +
+      '</div>';
   }
-
-  function cardHTML(it, i) {
-    return (
-      '<article class="lvf-card cursor-pointer" tabindex="0" data-i="' + i + '" onclick="__lvfOpen(' + i + ')">' +
-      posterHTML(it) +
+  function cardHTML(it, i, opts) {
+    opts = opts || {};
+    var prog = '';
+    if (opts.progress > 0) {
+      var pct = Math.max(3, Math.min(100, Math.round(opts.progress * 100)));
+      prog = '<div class="lvf-progress"><i style="width:' + pct + '%"></i></div>';
+    }
+    return '<article class="lvf-card" tabindex="0" data-i="' + i + '" onclick="__lvfOpen(' + i + ')">' +
+      posterHTML(it, prog) +
       '<div class="lvf-name">' + esc(it.title) + '</div>' +
-      (it.reason && it.reason[0] ? '<div class="lvf-r1">' + esc(it.reason[0]) + '</div>' : '') +
-      '</article>'
-    );
+      '<div class="lvf-meta">' + esc(opts.meta || metaOf(it)) + '</div>' +
+      '</article>';
   }
-
   function heroHTML(it, i) {
     var meta = [];
-    if (it.rate) meta.push('豆瓣 ' + esc(it.rate));
+    if (it.rating) meta.push('豆瓣 ' + esc(it.rating));
     if (it.episode) meta.push(esc(it.episode));
     if (it.source) meta.push(esc(it.source));
-    var reasons = (it.reason || [])
-      .map(function (r) {
-        return '<li>' + esc(r) + '</li>';
-      })
-      .join('');
-    return (
-      '<div class="lvf-hero cursor-pointer" tabindex="0" onclick="__lvfOpen(' + i + ')">' +
+    var reasons = (it.reason || []).filter(Boolean).slice(0, 3).map(function (r) {
+      return '<li>' + esc(r) + '</li>';
+    }).join('');
+    return '<div class="lvf-hero" tabindex="0" onclick="__lvfOpen(' + i + ')">' +
       '<div class="lvf-hero-p">' + posterHTML(it) + '</div>' +
       '<div class="lvf-hero-b">' +
       '<h3 class="lvf-hero-title">' + esc(it.title) + '</h3>' +
       (meta.length ? '<div class="lvf-hero-meta">' + meta.join(' · ') + '</div>' : '') +
       (reasons ? '<ul class="lvf-reasons">' + reasons + '</ul>' : '') +
-      '<span class="lvf-cta">去看</span>' +
-      '</div>' +
-      '</div>'
-    );
+      '<button type="button" class="lvf-cta" tabindex="-1">去看</button>' +
+      '</div></div>';
   }
 
-  /* ---------------- 段落 ---------------- */
-  function sectionHead(sec) {
-    /* 没有由头的段不渲染（规格 §3.2） */
-    if (!sec.why) return null;
-    return (
-      '<div class="lvf-hd"><h2>' + esc(sec.title) + '</h2><span class="lvf-why">' + esc(sec.why) + '</span></div>'
-    );
-  }
-
-  function buildSection(sec, base) {
-    var head = sectionHead(sec);
-    if (!head) return '';
-    var items = sec.items || [];
-    if (!items.length) return '';
-
-    var body;
-    if (sec.kind === 'pick') {
-      body = heroHTML(items[0], base);
-    } else {
-      body =
-        '<div class="lvf-rail">' +
-        items
-          .map(function (it, k) {
-            return cardHTML(it, base + k);
-          })
-          .join('') +
-        '</div>';
-    }
-    return '<section class="lvf-sec lvf-sec-' + esc(sec.id) + '">' + head + body + '</section>';
-  }
-
-  /* 续看：数据来自 LVHist（按片聚合），这里只管怎么显示 */
+  /* ---------------- 继续看 ---------------- */
   function resumeSection() {
     var H = window.LVHist;
     if (!H) return null;
@@ -240,261 +183,295 @@
       var gs = H.resumeGroups(10);
       if (!gs.length) return null;
       var items = gs.map(function (grp) {
-        var t = grp.target;
-        var multi = grp.main && grp.main.episodes && grp.main.episodes.length > 1;
+        var t = grp.target || {};
         var line = '';
         if (t.fromNext) line = '接着看第' + (t.index + 1) + '集';
-        else if (t.position > 10) line = '看到 ' + H.fmt(t.position);
-        else if (multi) line = '第' + (t.index + 1) + '集 · 上次看到一半';
+        else if (t.position > 10) line = '看到 ' + fmt(t.position);
         else line = '上次看到一半';
+        var dur = Number(grp.main && grp.main.duration) || 0;
+        var pos = Number(grp.main && grp.main.playbackPosition) || 0;
         return {
           title: grp.title,
           cover: grp.cover || (window.LVCover ? window.LVCover.coverForTitle(grp.title) : ''),
-          rate: '',
-          playable: true,
           reason: [line],
           resume: true,
-          recKey: grp.key
+          recKey: grp.key,
+          action: 'play',
+          progress: dur > 0 ? Math.min(1, pos / dur) : 0
         };
       });
       return { id: 'resume', kind: 'rail', title: '继续看', why: items.length + ' 部没看完', items: items };
-    } catch (e) {
-      return null;
-    }
+    } catch (e) { return null; }
   }
 
-  function mount(data) {
-    injectStyle();
-    LF.data = data;
-    LF.items = [];
-    var html = ['<div class="lvf-wrap' + (window.__TV_MODE ? ' lvf-tv' : '') + '">'];
-    html.push(
-      '<div class="lvf-top"><span class="lvf-date">' +
-        esc(shortDate(data.date)) +
-        '</span><span class="lvf-tagline">今天从这几部开始</span></div>'
-    );
-    var n = 0;
-    var resume = resumeSection();
-    var sections = (resume ? [resume] : []).concat(data.sections || []);
-    for (var i = 0; i < sections.length; i++) {
-      var sec = sections[i];
-      var items = sec.items || [];
-      if (!sec.why || !items.length) continue;
-      html.push(buildSection(sec, n));
-      LF.items = LF.items.concat(items);
-      n += items.length;
-    }
-    html.push('</div>');
-
-    var host = document.getElementById('lvFeedHome');
-    if (!host) {
-      host = document.createElement('div');
-      host.id = 'lvFeedHome';
-      var home = document.getElementById('home-content-area');
-      if (home) home.insertBefore(host, home.firstChild);
-      else {
-        var rec = document.getElementById('douban-recommendations-container');
-        if (rec && rec.parentNode) rec.parentNode.insertBefore(host, rec);
-        else return;
-      }
-    }
-    host.innerHTML = html.join('');
-    hideOldHome();
-    backfillResume();
-    mountWebNew(host);
+  /* ---------------- 段落 ---------------- */
+  function sectionHead(sec) {
+    if (!sec.why) return '';
+    return '<div class="lvf-hd"><h2>' + esc(sec.title) + '</h2><span class="lvf-why">' + esc(sec.why) + '</span></div>';
   }
-
-  /* 4.0：网页站新上。数据跟着「你启用的网页站」走，不是云端固定清单 */
-  function mountWebNew(host) {
-    if (!window.LVWebCatalog || typeof window.LVWebCatalog.homeSection !== 'function') return;
-    window.LVWebCatalog.homeSection(8).then(function (items) {
-      if (!items || !items.length) return;
-      var wrap = host.querySelector ? host.querySelector('.lvf-wrap') : null;
-      if (!wrap) return;
-      if (wrap.querySelector('.lvf-sec-web_new')) return;
-      var sec = {
-        id: 'web_new', kind: 'rail', title: '网页站新上',
-        why: '你启用的网页站 · 最近更新 ' + items.length + ' 部',
-        items: items
-      };
-      var html = buildSection(sec, LF.items.length);
-      if (!html) return;
-      wrap.insertAdjacentHTML('beforeend', html);
-      LF.items = LF.items.concat(items);
-    }).catch(function () {});
+  function buildSection(sec, base) {
+    var items = sec.items || [];
+    if (!items.length) return '';
+    var body;
+    if (sec.kind === 'pick') body = heroHTML(items[0], base);
+    else if (sec.kind === 'grid') {
+      body = '<div class="lvf-grid">' + items.map(function (it, k) { return cardHTML(it, base + k); }).join('') + '</div>';
+    } else {
+      body = '<div class="lvf-rail">' + items.map(function (it, k) { return cardHTML(it, base + k); }).join('') + '</div>';
+    }
+    return '<section class="lvf-sec lvf-sec-' + esc(sec.id) + '">' + sectionHead(sec) + body + '</section>';
   }
-
   function hideOldHome() {
+    var page = document.getElementById('page-home');
+    if (!page) return;
+    var h = page.querySelector('header');
+    if (h) h.style.display = 'none';
+    var btns = page.querySelector('div.flex.gap-2.mb-5');
+    if (btns) btns.style.display = 'none';
     var tags = document.getElementById('douban-tags');
-    if (tags) {
-      var box = tags.closest ? tags.closest('.mb-6') : null;
-      if (box) box.style.display = 'none';
-    }
+    if (tags && tags.parentNode) tags.parentNode.style.display = 'none';
     var rec = document.getElementById('douban-recommendations-container');
     if (rec) rec.style.display = 'none';
   }
-
-  function skeleton() {
+  function headerHTML(data) {
+    return '<div class="lvf-bar">' +
+      '<a class="lvf-bar-logo" href="#" onclick="navigateToTab(\'home\');return false;">' +
+      '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>' +
+      '<span>LibreTV</span></a>' +
+      '<span class="lvf-bar-meta" id="lvHomeMeta">' + esc(shortDate(data.date) + ' · 更新于 ' + String(data.updated || '').slice(11, 16)) + '</span>' +
+      '<button type="button" class="lvf-bar-refresh" id="lvHomeRefresh">刷新</button></div>';
+  }
+  function mount(data) {
+    if (!data || !Array.isArray(data.sections)) return;
     injectStyle();
+    hideOldHome();
+    LF.data = data;
+    LF.items = [];
+    var sections = [];
+    var resume = resumeSection();
+    if (resume) sections.push(resume);
+    for (var i = 0; i < data.sections.length; i++) {
+      var s = data.sections[i];
+      var items = (s.items || []).filter(function (it) {
+        return it && (it.action === 'play' || it.action === 'short');
+      });
+      if (!items.length) continue;
+      if (s.id === 'this_week' && items.length < 4) continue;
+      if (s.id === 'ongoing' && items.length < 3) continue;
+      if (s.id === 'quality' && items.length < 3) continue;
+      if (s.id === 'anime' && items.length < 6) continue;
+      if (s.id === 'short_new' && items.length < 4) continue;
+      sections.push({ id: s.id, kind: s.kind, title: s.title, why: s.why, items: items });
+    }
+    var html = ['<div class="lvf-wrap' + (window.__TV_MODE ? ' lvf-tv' : '') + '">', headerHTML(data)];
+    var n = 0;
+    for (var j = 0; j < sections.length; j++) {
+      var sec = sections[j];
+      if (sec.id === 'resume') {
+        var base0 = n;
+        var cards = sec.items.map(function (it, k) {
+          return cardHTML(it, base0 + k, { meta: it.reason && it.reason[0], progress: it.progress });
+        }).join('');
+        html.push('<section class="lvf-sec lvf-sec-resume">' + sectionHead(sec) + '<div class="lvf-rail">' + cards + '</div></section>');
+        LF.items = LF.items.concat(sec.items);
+        n += sec.items.length;
+        continue;
+      }
+      html.push(buildSection(sec, n));
+      LF.items = LF.items.concat(sec.items);
+      n += sec.items.length;
+    }
+    html.push('</div>');
     var host = document.getElementById('lvFeedHome');
     if (!host) {
       host = document.createElement('div');
       host.id = 'lvFeedHome';
-      var home = document.getElementById('home-content-area');
-      if (!home) return;
-      home.insertBefore(host, home.firstChild);
+      var area = document.getElementById('home-content-area');
+      if (area) area.insertBefore(host, area.firstChild);
+      else return;
     }
+    host.innerHTML = html.join('');
+    var refresh = document.getElementById('lvHomeRefresh');
+    if (refresh) refresh.addEventListener('click', function () { LF.reload(true); });
+    try { if (window.LVPerf && LVPerf.mark) LVPerf.mark('home_mount'); } catch (e) {}
+  }
+  function skeletonHTML() {
     var cells = '';
     for (var i = 0; i < 6; i++) {
-      cells +=
-        '<div class="lvf-card"><div class="lvf-poster" style="background:#141414"></div>' +
-        '<div style="height:10px;width:70%;background:#1b1b1b;border-radius:3px;margin-top:8px"></div></div>';
+      cells += '<div class="lvf-card"><div class="lvf-poster" style="background:#151515"></div><div style="height:10px;width:70%;background:#1b1b1b;border-radius:3px;margin-top:8px"></div></div>';
     }
-    host.innerHTML =
-      '<div class="lvf-wrap"><div class="lvf-top"><span class="lvf-date">今日推荐</span></div>' +
-      '<section class="lvf-sec"><div class="lvf-hd"><h2>正在排今天的片单</h2></div>' +
-      '<div class="lvf-rail">' + cells + '</div></section></div>';
+    return '<div class="lvf-wrap"><div class="lvf-bar"><span class="lvf-bar-logo">LibreTV</span><span class="lvf-bar-meta">正在排今天的片单…</span></div><section class="lvf-sec"><div class="lvf-rail">' + cells + '</div></section></div>';
+  }
+  function errHTML() {
+    return '<div class="lvf-wrap"><div class="lvf-bar"><span class="lvf-bar-logo">LibreTV</span><span class="lvf-bar-meta">首页加载失败</span></div><div class="lvf-err">没拉到今天的片单<br><button type="button" onclick="LV_FEED_HOME.reload(true)">重试</button></div></div>';
   }
 
-  /* ---------------- 点击 ---------------- */
-  /* 老记录没有封面：按片名补一次（有缓存、失败不重试），补到就换图并写回历史 */
-  function backfillResume() {
-    if (!window.LVCover) return;
-    var host = document.getElementById('lvFeedHome');
-    if (!host) return;
-    var queue = [];
-    for (var i = 0; i < LF.items.length; i++) {
-      if (LF.items[i] && LF.items[i].resume && !LF.items[i].cover) queue.push(i);
+  /* ---------------- 拉数据 ---------------- */
+  function pickNewest(got) {
+    if (!got.length) return null;
+    var best = got[0];
+    for (var i = 1; i < got.length; i++) {
+      if (String(got[i].updated || got[i].date || '') > String(best.updated || best.date || '')) best = got[i];
     }
-    var step = 0;
-    function next() {
-      if (step >= queue.length) return;
-      var index = queue[step++];
-      var it = LF.items[index];
-      window.LVCover.backfill(it.title, function (url) {
-        if (url) {
-          it.cover = url;
-          window.LVCover.saveHistoryCover(it.title, url);
-          var card = host.querySelector('[data-i="' + index + '"]');
-          var box = card && card.querySelector('.lvf-poster');
-          if (box) box.outerHTML = posterHTML(it);
-        }
-        setTimeout(next, 120);
-      });
-    }
-    next();
+    return best;
   }
+  function fetchFeed() {
+    var urls = MIRRORS.map(function (m) { return m + 'feed.json?t=' + Date.now(); });
+    return new Promise(function (resolve) {
+      var done = false, got = [], pending = urls.length;
+      function finish() {
+        if (done) return;
+        done = true;
+        resolve(pickNewest(got));
+      }
+      function settle() {
+        pending--;
+        if (pending <= 0) finish();
+      }
+      urls.forEach(function (u) {
+        fetch(u, { cache: 'no-store' }).then(function (r) {
+          return r && r.ok ? r.json() : null;
+        }).then(function (j) {
+          if (done) return;
+          if (j && Array.isArray(j.sections) && j.sections.length) got.push(j);
+        }).catch(function () {}).then(settle, settle);
+      });
+      /* 不等最慢的镜像：1.8s 内拿到哪份就用哪份（多个镜像时取 updated 最新的） */
+      setTimeout(finish, 1800);
+    });
+  }
+  function normalize(data) {
+    if (!data || !Array.isArray(data.sections)) return null;
+    var out = { schema: data.schema || 1, date: data.date || '', updated: data.updated || '', sections: [] };
+    for (var i = 0; i < data.sections.length; i++) {
+      var s = data.sections[i];
+      var items = [];
+      for (var j = 0; j < (s.items || []).length; j++) {
+        var it = s.items[j];
+        if (!it) continue;
+        var action = it.action || (it.sid && it.vid ? 'short' : it.url ? 'play' : 'search');
+        if (action === 'search') continue;
+        var eps = Array.isArray(it.eps) && it.eps.length ? it.eps : (it.url ? [it.url] : []);
+        if (action === 'play' && !eps.length) continue;
+        if (action === 'short' && (!it.sid || !it.vid)) continue;
+        items.push({
+          doubanId: it.doubanId || '',
+          title: it.title || '',
+          cover: it.cover || '',
+          rate: it.rate || '',
+          playable: true,
+          source: it.source || '',
+          episode: it.episode || '',
+          reason: Array.isArray(it.reason) ? it.reason : [],
+          url: it.url || '',
+          eps: eps,
+          sid: it.sid || '',
+          vid: it.vid || '',
+          type: it.type || 'tv',
+          action: action,
+          first_seen: it.first_seen || '',
+          updated_at: it.updated_at || '',
+          episodes_count: Number(it.episodes_count) || eps.length,
+          latest_index: Number(it.latest_index) >= 0 ? Number(it.latest_index) : Math.max(0, eps.length - 1),
+          is_ongoing: !!it.is_ongoing,
+          rating: it.rating || it.rate || '',
+          rating_count: Number(it.rating_count) || 0,
+          matchConfidence: it.matchConfidence || 'low'
+        });
+      }
+      if (items.length) out.sections.push({ id: s.id, kind: s.kind, title: s.title, why: s.why, items: items });
+    }
+    return out;
+  }
+
+  /* ---------------- boot ---------------- */
+  function boot(force) {
+    injectStyle();
+    hideOldHome();
+    var host = document.getElementById('lvFeedHome');
+    var cached = null;
+    try { cached = JSON.parse(lsGet(CACHE_KEY) || 'null'); } catch (e) { cached = null; }
+    var cacheData = cached && cached.data ? normalize(cached.data) : null;
+    if (cacheData && (!host || force)) mount(cacheData);
+    else if (!host) {
+      host = document.createElement('div');
+      host.id = 'lvFeedHome';
+      var area = document.getElementById('home-content-area');
+      if (area) area.insertBefore(host, area.firstChild);
+      host.innerHTML = skeletonHTML();
+    }
+    if (LF.fetching) return;
+    LF.fetching = true;
+    fetchFeed().then(function (data) {
+      LF.fetching = false;
+      var norm = normalize(data);
+      if (!norm) throw new Error('bad feed');
+      mount(norm);
+      try { lsSet(CACHE_KEY, JSON.stringify({ at: Date.now(), data: norm })); } catch (e) {}
+    }).catch(function () {
+      LF.fetching = false;
+      if (!cacheData) {
+        var h = document.getElementById('lvFeedHome');
+        if (h) h.innerHTML = errHTML();
+      }
+    });
+  }
+
+  /* 详情弹窗的「值不值得看」：只读缓存，不参与首页渲染 */
+  window.lvVerdict = function (title) {
+    try {
+      var c = JSON.parse(lsGet(CACHE_KEY) || 'null');
+      if (!c || !c.data || !c.data.sections) return '';
+      var n = normTitle(title);
+      if (!n) return '';
+      for (var i = 0; i < c.data.sections.length; i++) {
+        var items = c.data.sections[i].items || [];
+        for (var j = 0; j < items.length; j++) {
+          var t = normTitle(items[j].title);
+          if (t && (t === n || n.indexOf(t) >= 0 || t.indexOf(n) >= 0)) {
+            var rs = items[j].reason || [];
+            if (!rs.length) return '';
+            return '<div style="background:#121216;border:1px solid #232329;border-radius:12px;padding:10px 12px;margin-bottom:12px">' +
+              '<div style="font-size:12px;color:#ff4f9a;font-weight:600;margin-bottom:4px">值不值得看</div><ul style="list-style:none;padding:0;margin:0">' +
+              rs.slice(0, 3).map(function (r) { return '<li style="font-size:12px;color:#c2c2c8;line-height:1.7">· ' + esc(r) + '</li>'; }).join('') +
+              '</ul></div>';
+          }
+        }
+      }
+      return '';
+    } catch (e) { return ''; }
+  };
 
   window.__lvfOpen = function (i) {
     var it = LF.items[i];
     if (!it) return;
-    if (window.LVCover) {
-      window.LVCover.remember(it.title, it.cover);
-      window.__lvPlayPic = it.cover || '';
-    }
-    if (it.resume) {
-      if (it.recKey && window.LVHist) window.LVHist.openGroup(it.recKey);
-      else if (typeof window.lvOpenResume === 'function') window.lvOpenResume(it.recKey);
+    if (it.resume && it.recKey && window.LVHist) {
+      window.LVHist.openGroup(it.recKey);
       return;
     }
-    /* 短剧/AI漫剧：带源站 id，直接进选集（豆瓣没有它们的条目） */
-    if (it.vid && it.sid && window.LVShort) {
+    if (window.LVSheet && typeof window.LVSheet.open === 'function') {
+      window.LVSheet.open(it);
+      return;
+    }
+    if (it.action === 'short' && window.LVShort) {
       window.LVShort.open(it.vid, it.sid, it.title);
       return;
     }
     if (it.url && typeof window.playVideo === 'function') {
-      window.playVideo(it.url, it.title, it.source || '', 0);
-      return;
+      window.playVideo(it.url, it.title, it.sid || '', 0, it.cover || '');
     }
-    if (typeof window.fillAndSearchWithDouban === 'function') {
-      window.fillAndSearchWithDouban(it.title);
-      return;
-    }
-    location.href =
-      'watch.html?title=' + encodeURIComponent(it.title || '') + '&source=' + encodeURIComponent(it.source || '');
   };
 
-  /* ---------------- 拉数据 ---------------- */
-  function fetchFeed() {
-    if (window.LibreTVRemote && typeof window.LibreTVRemote.getJSON === 'function') {
-      return window.LibreTVRemote.getJSON('feed.json', 6000, { mirrors: MIRRORS }).then(function (j) {
-        return j && j.sections && j.sections.length ? j : null;
-      });
-    }
-    return new Promise(function (resolve) {
-      var idx = 0;
-      function next() {
-        if (idx >= MIRRORS.length) return resolve(null);
-        var url = MIRRORS[idx++] + 'feed.json?t=' + Date.now();
-        var ctl = new AbortController();
-        var t = setTimeout(function () {
-          ctl.abort();
-        }, 6000);
-        fetch(url, { signal: ctl.signal, cache: 'no-store' })
-          .then(function (r) {
-            clearTimeout(t);
-            return r.ok ? r.json() : null;
-          })
-          .then(function (j) {
-            if (j && j.sections && j.sections.length) resolve(j);
-            else next();
-          })
-          .catch(function () {
-            clearTimeout(t);
-            next();
-          });
-      }
-      next();
-    });
-  }
-
-  function fallbackToOld() {
-    LF.enabled = false;
-    var host = document.getElementById('lvFeedHome');
-    if (host && host.parentNode) host.parentNode.removeChild(host);
-    try {
-      if (typeof window.initDouban === 'function') window.initDouban({ forceMainView: true });
-    } catch (e) {}
-    try {
-      if (window.LibreTVRemote && typeof window.LibreTVRemote.renderDaily === 'function') {
-        window.LibreTVRemote.renderDaily(true);
-      }
-    } catch (e) {}
-  }
-
-  function boot() {
-    injectStyle();
-    var cached = null;
-    try {
-      cached = JSON.parse(lsGet(K_CACHE) || 'null');
-    } catch (e) {
-      cached = null;
-    }
-    if (cached && cached.sections && cached.sections.length) mount(cached);
-    else skeleton();
-
-    fetchFeed()
-      .then(function (data) {
-        if (!data) throw new Error('no feed');
-        LF.enabled = true;
-        mount(data);
-        try {
-          lsSet(K_CACHE, JSON.stringify(data));
-        } catch (e) {}
-      })
-      .catch(function () {
-        console.warn('[feed] 拉取失败');
-        if (!cached) fallbackToOld();
-      });
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
-  } else {
-    boot();
-  }
-
-  /* 供调试与验收脚本调用 */
-  LF.build = { buildSection: buildSection, cardHTML: cardHTML, heroHTML: heroHTML, esc: esc };
   LF.reload = boot;
+  LF.build = { buildSection: buildSection, cardHTML: cardHTML, heroHTML: heroHTML, normalize: normalize };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { boot(false); });
+  else boot(false);
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    var c = null;
+    try { c = JSON.parse(lsGet(CACHE_KEY) || 'null'); } catch (e) {}
+    if (!c || !c.at || Date.now() - c.at > CACHE_TTL) boot(false);
+  });
 })();

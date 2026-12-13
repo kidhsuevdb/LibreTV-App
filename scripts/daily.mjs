@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 
 const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
-const MAX_ITEMS = 12;
-const PER_SOURCE = 10;
+const MAX_ITEMS = 24;
+const PER_SOURCE = 12;
 // 短剧/漫剧/综艺/体育 这类流水线内容不进推送
 const BLOCK = ['短剧', '漫剧', '体育', '解说', '综艺', '预告', '花絮'];
 const TAIL = /(短剧|漫剧|综艺|体育|解说)$/;
@@ -77,14 +77,35 @@ for (const s of sources) {
     const title0 = normTitle(v.vod_name);
     if (!title0) continue;
     const blob = typeOf(v) + ' ' + title0;
-    const rec = { v, source: s.name, title: title0 };
+    const rec = { v, source: s.name, sourceId: s.id, title: title0 };
     if (BLOCK.some(k => blob.includes(k))) { if (f++ < 6) fallbackPool.push(rec); }
     else if (n++ < 10) normalPool.push(rec);
   }
 }
 
+
+function typeOfItem(v) {
+  const blob = [v.type_name, v.vod_class, v.vod_sub, v.vod_name].filter(Boolean).join(' ');
+  if (/动漫|动画|番剧|国漫|日漫|新番/.test(blob)) return 'anime';
+  if (/短剧|漫剧/.test(blob)) return 'short';
+  if (/电视剧|剧集|连续剧|国产剧|美剧|韩剧|日剧|港剧|台剧|综艺|纪录片/.test(blob)) return 'tv';
+  if (/电影|影片|片/.test(blob)) return 'movie';
+  return 'tv';
+}
+function ongoingOf(remarks, type) {
+  if (type !== 'tv' && type !== 'anime') return false;
+  const r = String(remarks || '');
+  if (!r) return false;
+  if (/全集|完结|已完结/.test(r)) return false;
+  return /更新至|连载|第\s*\d+\s*集/.test(r);
+}
+function scoreOf(v) {
+  const n = parseFloat(String(v.vod_score || '').replace(/[^0-9.]/g, ''));
+  return isFinite(n) ? n : 0;
+}
+
 const perSource = {};
-const PER_SOURCE_CAP = 4;
+const PER_SOURCE_CAP = 5;
 async function take(rec) {
   if (picked.length >= MAX_ITEMS) return;
   if ((perSource[rec.source] || 0) >= PER_SOURCE_CAP) return;
@@ -106,13 +127,26 @@ async function take(rec) {
   if (!url || !(await playable(url))) return;
   seen.add(title);
   perSource[rec.source] = (perSource[rec.source] || 0) + 1;
+  const epsRaw = withM3u8.length ? withM3u8[0].eps : (groups.length ? groups[0] : []);
+  const eps = (epsRaw || []).filter(function (u) { return /\.m3u8/i.test(u); });
+  const type = typeOfItem(v);
+  const remarks = String(v.vod_remarks || '');
   picked.push({
     title,
     source: rec.source,
+    source_code: String(rec.sourceId || ''),
+    vod_id: String(v.vod_id || ''),
     url,
+    eps,
     pic: cleanPic(v.vod_pic),
     time: String(v.vod_time || '').slice(0, 16),
-    remarks: String(v.vod_remarks || '')
+    remarks,
+    type,
+    year: String(v.vod_year || ''),
+    rate: scoreOf(v) ? String(scoreOf(v)) : '',
+    ongoing: ongoingOf(remarks, type),
+    episodes_count: eps.length,
+    latest_index: eps.length ? eps.length - 1 : 0
   });
   console.log(`✓ ${rec.source} | ${title} | ${String(v.vod_time || '').slice(0, 10)}`);
 }
@@ -141,4 +175,23 @@ const out = {
   items: picked
 };
 fs.writeFileSync(new URL('../remote/daily.json', import.meta.url), JSON.stringify(out, null, 2) + '\n');
-console.log(`\n共 ${picked.length} 条 -> remote/daily.json`);
+
+/* 7 天滚动池：首页「本周新片 / 新剧追更 / 口碑 / 新番」都从这里取。
+   同一天跑两次时按 source_code+title 合并，保留最新一条。 */
+const HISTORY = new URL('../remote/daily_history.json', import.meta.url);
+let hist = { updated: '', days: {} };
+try { hist = JSON.parse(fs.readFileSync(HISTORY, 'utf8')); } catch (e) { hist = { updated: '', days: {} }; }
+if (!hist.days || typeof hist.days !== 'object') hist.days = {};
+const prevDay = Array.isArray(hist.days[out.date]) ? hist.days[out.date] : [];
+const dayMap = new Map();
+for (const it of prevDay.concat(picked)) {
+  if (!it || !it.title) continue;
+  if (!Array.isArray(it.eps) || !it.eps.length) continue;
+  dayMap.set(String(it.source_code || '') + '|' + String(it.title), it);
+}
+hist.days[out.date] = Array.from(dayMap.values());
+const dayKeys = Object.keys(hist.days).sort();
+while (dayKeys.length > 9) delete hist.days[dayKeys.shift()];
+hist.updated = out.updated;
+fs.writeFileSync(HISTORY, JSON.stringify(hist, null, 2) + '\n');
+console.log(`\n共 ${picked.length} 条 -> remote/daily.json；7 天池 ${Object.keys(hist.days).length} 天`);

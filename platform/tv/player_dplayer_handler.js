@@ -51,7 +51,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
     fragLoadingTimeOut: 12000,
     fragLoadingRetryDelay: 1000,
     manifestLoadingMaxRetry: 3,
-    manifestLoadingTimeOut: 10000,
+    manifestLoadingTimeOut: 8000,
     manifestLoadingRetryDelay: 1000,
     levelLoadingMaxRetry: 4,
     levelLoadingRetryDelay: 1000,
@@ -112,10 +112,14 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
             } catch (e) {}
             document.getElementById('loading').style.display = 'none';
             document.getElementById('error').style.display = 'none';
+            try { if (window.LVPerf) { LVPerf.stallEnd(); LVPerf.mark('dec'); LVPerf.finish(''); } } catch (e0) {}
             if (dplayerErrorTimeout) {
               clearTimeout(dplayerErrorTimeout);
               dplayerErrorTimeout = null;
             }
+          });
+          videoElement.addEventListener('waiting', function () {
+            try { if (window.LVPerf) LVPerf.stallStart(); } catch (e0) {}
           });
           videoElement.addEventListener('timeupdate', function () {
             if (videoElement.currentTime > 1) {
@@ -129,6 +133,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
           videoElement.appendChild(sourceElementForAirplay);
           videoElement.disableRemotePlayback = false;
           hls.on(Hls.Events.MANIFEST_PARSED, function () {
+            try { if (window.LVPerf) LVPerf.mark('man'); } catch (e0) {}
             // 电视 WebView 上 1080p 高码率是卡顿主因：默认封顶 720p（设置里可用 lvMaxHeight 改）
             try {
               let cap = 0;
@@ -247,11 +252,14 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
             }
             killPlayer('网络错误', '已重试3次');
           });
-          hls.on(Hls.Events.FRAG_LOADED, () => {
-            document.getElementById('loading').style.display = 'none';
+          hls.on(Hls.Events.FRAG_LOADED, (ev0, data0) => {
+            try { if (window.LVPerf) LVPerf.frag(data0); } catch (e0) {}
+            /* 4.3.0：首片到了不等于有画面（还要解码）。这里先别撤 loading，
+               以前撤了会黑屏 4~5 秒，用户以为卡死。真正出画由 playing 撤。 */
+            if (hlsPlaybackStarted) document.getElementById('loading').style.display = 'none';
           });
           hls.on(Hls.Events.LEVEL_LOADED, () => {
-            document.getElementById('loading').style.display = 'none';
+            if (hlsPlaybackStarted) document.getElementById('loading').style.display = 'none';
           });
         }
       } // Explicitly no comma after customType if it's the last property of video

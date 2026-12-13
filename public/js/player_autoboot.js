@@ -49,6 +49,8 @@
   function failIfStillDead() {
     if (playing() || switched) return;
     finished = true;
+    /* 判死要落一条失败样本，否则「12 秒没画面」会被当成用户自己退出（abort），成功率虚高 */
+    try { if (window.LVPerf) LVPerf.finish('no_picture'); } catch (e0) {}
     try { if (typeof showError === 'function') showError('这个源播不了，换一个源试试'); } catch (e) {}
     try { if (window.LVFailover && LVFailover.open) LVFailover.open(); } catch (e) {}
   }
@@ -70,12 +72,13 @@
       var vv = window.__lvdp && window.__lvdp.video;
       if (vv && vv.currentTime > 10) pos = Math.floor(vv.currentTime);
     } catch (e) {}
+    try { if (window.LVPerf) LVPerf.switchStart({ id: item.sourceId, source: item.sourceName }); } catch (eP) {}
     var ok = false;
     try {
       ok = window.lvSwitchToSource(url, idx, pos, item.sourceName, item.sourceId, item.eps);
     } catch (e) { ok = false; }
     if (ok) {
-      try { if (window.LVPerf) LVPerf.switchDone(); } catch (e) {}
+      try { if (window.LVPerf) LVPerf.switchBegin(); } catch (e) {}
       toast('已换到 ' + (item.sourceName || '备用源'));
       return;
     }

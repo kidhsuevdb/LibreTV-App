@@ -438,6 +438,46 @@ fn set_ui_mode(app: tauri::AppHandle, mode: String) -> Result<String, String> {
     Ok(info)
 }
 
+// ---------- 性能诊断导出：写一份纯文本到应用专属外部目录，adb 可直接 pull ----------
+#[tauri::command]
+fn perf_dump(app: tauri::AppHandle, text: String) -> Result<String, String> {
+    use tauri::Manager;
+    let pkg = app.config().identifier.clone();
+    let env_root = std::env::var("EXTERNAL_STORAGE")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| "/storage/emulated/0".to_string());
+    let candidates = [
+        format!("{}/Download/LibreTV", env_root),
+        "/storage/emulated/0/Download/LibreTV".to_string(),
+        format!("{}/Android/data/{}/files", env_root, pkg),
+        format!("/storage/emulated/0/Android/data/{}/files", pkg),
+        /* 4.3.0：Android 10+ 分区存储下，前四个目录在电视上全都 mkdir 不了（无存储权限），
+           导出会整个失败。最后兜底到应用自己的数据目录，路径随值回给 toast。 */
+        app.path()
+            .app_data_dir()
+            .map(|d| d.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    ];
+    let mut last = String::new();
+    for base in candidates.iter() {
+        if base.is_empty() {
+            continue;
+        }
+        let dir = std::path::PathBuf::from(base);
+        if std::fs::create_dir_all(&dir).is_err() {
+            last = format!("mkdir failed: {}", base);
+            continue;
+        }
+        let p = dir.join("lvperf.json");
+        match std::fs::write(&p, text.as_bytes()) {
+            Ok(_) => return Ok(p.to_string_lossy().to_string()),
+            Err(e) => last = format!("write {}: {}", p.display(), e),
+        }
+    }
+    Err(last)
+}
+
 #[tauri::command]
 async fn make_http_request(options: HttpRequestOptions) -> Result<HttpResponse, HttpError> { // Removed pub
     log::debug!("[Rust] make_http_request called with URL: {}, Method: {:?}, Headers: {:?}, Timeout: {:?}", 
@@ -617,6 +657,7 @@ pub fn run() {
         make_http_request,
         fetch_image,
         set_ui_mode,
+        perf_dump,
         search_videos,
         download::download_start,
         download::download_list,

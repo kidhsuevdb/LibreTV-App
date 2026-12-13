@@ -85,28 +85,42 @@ function lvRace(p, ms) {
     });
 }
 
-function lvFetchSource(b, q) {
+function lvFetchSource(b, q, page) {
     var t0 = Date.now();
+    var pageNo = page || 1;
     var inv = (typeof tauriConstants !== 'undefined' && tauriConstants) ? tauriConstants.invoke : null;
-    if (!inv) return Promise.resolve({ status: 'error', items: [], ms: 0 });
-    var url = b.base + API_CONFIG.search.path + encodeURIComponent(q);
+    if (!inv) return Promise.resolve({ status: 'error', items: [], ms: 0, page: pageNo });
+    var url;
+    if (pageNo > 1 && API_CONFIG.search.pagePath) {
+        url = b.base + API_CONFIG.search.pagePath
+            .replace('{query}', encodeURIComponent(q))
+            .replace('{page}', String(pageNo));
+    } else {
+        url = b.base + API_CONFIG.search.path + encodeURIComponent(q);
+    }
     var task = inv('make_http_request', {
-        options: { url: url, method: 'GET', headers: API_CONFIG.search.headers, timeout_secs: 5 }
+        options: { url: url, method: 'GET', headers: API_CONFIG.search.headers, timeout_secs: pageNo > 1 ? 4 : 5 }
     }).then(function (r) {
-        if (!r || !(r.status >= 200 && r.status < 300)) return { status: 'error', items: [] };
+        var http = (r && r.status) || 0;
+        if (!r || !(r.status >= 200 && r.status < 300)) return { status: 'error', items: [], http: http, page: pageNo };
         var data = null;
-        try { data = JSON.parse(r.body); } catch (e) { return { status: 'error', items: [] }; }
-        if (!data || !Array.isArray(data.list)) return { status: 'error', items: [] };
+        try { data = JSON.parse(r.body); } catch (e) { return { status: 'error', items: [], http: http, page: pageNo }; }
+        if (!data || !Array.isArray(data.list)) return { status: 'error', items: [], http: http, page: pageNo };
         var items = data.list.map(function (it) {
             it.source_name = b.name;
             it.source_code = b.id;
             if (b.api_url) it.api_url = b.api_url;
             return it;
         });
-        return { status: items.length ? 'ok' : 'empty', items: items };
-    }).catch(function () { return { status: 'error', items: [] }; });
-    return lvRace(task, 6500).then(function (r) {
-        return { status: r.status, items: r.items || [], ms: Date.now() - t0 };
+        var total = parseInt(String(data.total || data.total_count || 0), 10);
+        if (!(total > 0)) total = 0;
+        return { status: items.length ? 'ok' : 'empty', items: items, http: http, total: total, page: pageNo };
+    }).catch(function () { return { status: 'error', items: [], http: 0, page: pageNo }; });
+    return lvRace(task, pageNo > 1 ? 4500 : 6500).then(function (r) {
+        return {
+            status: r.status, items: r.items || [], ms: Date.now() - t0,
+            http: r.http || 0, total: r.total || 0, page: r.page || pageNo
+        };
     });
 }
 
@@ -149,6 +163,24 @@ function lvAnyRelevant(items, plan) {
     return null;
 }
 
+/* 4.3.0：这一页里有没有「就是这部片」的条目；补页的触发与停止都靠它。 */
+function lvStrictItems(items, state) {
+    if (!items || !items.length || !window.LVSearchRank || !LVSearchRank.strictHit) return false;
+    var refs = null;
+    try { if (LVSearchRank.buildRefs) refs = LVSearchRank.buildRefs(state.query, state.canon); } catch (e0) {}
+    for (var i = 0; i < items.length; i++) {
+        var t = String(items[i] && items[i].vod_name || '');
+        if (!t) continue;
+        if (items[i].source_code && String(items[i].source_code).indexOf('web:') === 0 && LVSearchRank.cleanWebTitle) {
+            t = LVSearchRank.cleanWebTitle(t);
+        }
+        if (refs && LVSearchRank.strictHitRefs) {
+            if (LVSearchRank.strictHitRefs(t, refs)) return true;
+        } else if (LVSearchRank.strictHit(t, state.query, state.canon)) return true;
+    }
+    return false;
+}
+
 function lvAddItems(state, items, b) {
     var added = 0;
     (items || []).forEach(function (it) {
@@ -158,6 +190,7 @@ function lvAddItems(state, items, b) {
         state.items.push(it);
         added++;
     });
+    if (added && state.stream) lvStreamTick(state);
     return added;
 }
 
@@ -170,14 +203,22 @@ function lvRunBackend(state, b, queries) {
         var q = queries[i++].q;
         b.lastQuery = q;
         b.phases++;
-        var p = b.kind === 'web' ? lvFetchWeb(b, q) : lvFetchSource(b, q);
+        var p = b.kind === 'web' ? lvFetchWeb(b, q) : lvFetchSource(b, q, 1);
         return p.then(function (r) {
             b.ms += r.ms || 0;
+            if (b.kind === 'src' && q === state.plan.raw) {
+                b.total = r.total || 0;
+                b.page1Count = (r.items || []).length;
+                b.strict = lvStrictItems(r.items || [], state);
+                lvPage2Maybe(state, b);
+            }
+            try { if (window.LVPerf) LVPerf.searchBackend(b.id, r.ms, r.status, r.http, r.page || 1); } catch (e0) {}
             var hit = lvAnyRelevant(r.items || [], state.plan);
             if (hit) {
                 lvAddItems(state, r.items, b);
                 b.status = 'ok';
                 b.hits++;
+                try { lvPaintStatus(state); } catch (e1) {}
                 if (state.phase === 'C' && !state.corrected) {
                     state.corrected = { q: q, title: String(hit.vod_name || '') };
                 }
@@ -185,6 +226,7 @@ function lvRunBackend(state, b, queries) {
             }
             if ((r.status === 'timeout' || r.status === 'error') && b.status !== 'empty') b.status = r.status;
             else if (b.status === 'pending') b.status = 'empty';
+            try { lvPaintStatus(state); } catch (e1) {}
             return next();
         });
     }
@@ -194,6 +236,7 @@ function lvRunBackend(state, b, queries) {
 function lvRunPhase(state, phase, queries, targets) {
     if (!queries || !queries.length) return Promise.resolve();
     state.phase = phase;
+    try { if (window.LVPerf) LVPerf.searchPhase(phase); } catch (e0) {}
     lvPaintStatus(state);
     var jobs = [];
     (targets || []).forEach(function (b) {
@@ -269,9 +312,9 @@ function lvPaintStatus(state) {
     var el = document.getElementById('lvSearchStatus');
     if (!el || !state) return;
     function cnt(list) {
-        var done = 0, ok = 0;
-        list.forEach(function (b) { if (b.status !== 'pending') done++; if (b.status === 'ok') ok++; });
-        return ok + '/' + list.length;
+        var done = 0;
+        list.forEach(function (b) { if (b.status !== 'pending') done++; });
+        return done + '/' + list.length;
     }
     var src = [], web = [], bad = 0;
     state.backends.forEach(function (b) {
@@ -310,6 +353,20 @@ function lvSearchRetry() {
 }
 
 /* ---------------- 空态 ---------------- */
+/* 4.2.0 空态四态：把「为什么没有」说清楚，别四种情况共用一句话 */
+function lvEmptyReason(state) {
+    var b = (state && state.backends) || [];
+    if (!b.length) return 'no_backends';
+    var ok = 0, bad = 0;
+    b.forEach(function (x) {
+        if (x.status === 'timeout' || x.status === 'error') bad++;
+        else if (x.status === 'ok' || x.status === 'empty') ok++;
+    });
+    if (!ok && bad) return 'all_failed';
+    if (state.items && state.items.length) return 'filtered';
+    return 'no_content';
+}
+
 function lvEmptyHtml(state) {
     var q = (state.plan && state.plan.display) || state.query;
     var sites = (window.LVWebSites && LVWebSites.enabled) ? LVWebSites.enabled() : [];
@@ -321,13 +378,40 @@ function lvEmptyHtml(state) {
         hint = '<div class="lv-empty-hint"><div class="lv-empty-hint-t">这条在源站里有，可直接打开：</div>'
             + '<button type="button" class="lv-empty-btn primary" data-act="hint">直接打开</button></div>';
     }
+
+    var reason = lvFlagOn('emptyState') ? lvEmptyReason(state) : 'legacy';
+    var total = (state.backends || []).length;
+    var bad = (state.backends || []).filter(function (x) {
+        return x.status === 'timeout' || x.status === 'error';
+    }).length;
+    var title = '', sub = '', actions = '';
+
+    if (reason === 'all_failed') {
+        title = '源暂时不可达（' + bad + '/' + total + '）';
+        sub = '不是没有这部片——是这批源这会儿都没回。重试一次，或去网页站看。';
+        actions = '<button type="button" class="lv-empty-btn primary" data-act="retry">重试</button>' + webBtns;
+    } else if (reason === 'filtered') {
+        title = '有结果，但被过滤了';
+        sub = '《' + q + '》的条目在源站有，但全被过滤规则挡住。关掉过滤再搜一次。';
+        actions = '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>' + webBtns;
+    } else if (reason === 'no_backends') {
+        title = '没有可用的源';
+        sub = '选中的源都被判为不可用。去设置里重新启用几个。';
+        actions = '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>';
+    } else if (reason === 'legacy') {
+        title = '没有找到《' + q + '》';
+        sub = '已试过：原词、去空格、去季号、同音纠错。换个关键词，或去网页站里搜。';
+        actions = '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>' + webBtns;
+    } else {
+        title = '这批源里没有《' + q + '》';
+        sub = '已试过：原词、去空格、去季号、同音纠错。换个关键词，或去网页站里搜。';
+        actions = '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>' + webBtns;
+    }
+
     return '<div class="lv-empty">'
-        + '<div class="lv-empty-title">没有找到《' + lvSearchEsc(q) + '》</div>'
-        + '<div class="lv-empty-sub">已试过：原词、去空格、去季号、同音纠错。换个关键词，或去网页站里搜。</div>'
-        + '<div class="lv-empty-actions">'
-        + '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>'
-        + webBtns
-        + '</div>' + hint + '</div>';
+        + '<div class="lv-empty-title">' + lvSearchEsc(title) + '</div>'
+        + '<div class="lv-empty-sub">' + lvSearchEsc(sub) + '</div>'
+        + '<div class="lv-empty-actions">' + actions + '</div>' + hint + '</div>';
 }
 
 function lvBindEmpty(state) {
@@ -339,6 +423,7 @@ function lvBindEmpty(state) {
             var act = this.getAttribute('data-act');
             var url = this.getAttribute('data-web-url');
             if (act === 'kw') { lvFocusSearchInput(); return; }
+            if (act === 'retry') { lvSearchRetry(); return; }
             if (act === 'hint') {
                 if (window.LVShort && typeof LVShort.openDirect === 'function') LVShort.openDirect(state.hint);
                 return;
@@ -359,8 +444,200 @@ function lvFocusSearchInput() {
 }
 
 /* ---------------- 渲染 ---------------- */
+/* ---------------- 4.2.0 流式渲染 ----------------
+   纯追加：新到的作品只往列表末尾加，已上屏的卡不重建、不重排、不补源。
+   同 family 的后续条目会被 rank() 自然吞进已有卡，这里按“不更新”处理——
+   宁可少显示一个源名，也不把 A 片的源补进 B 片的卡。
+   开关：localStorage.lvFlags.stream === false 回到旧的“等 A 阶段结算再画”。 */
+function lvFlagOn(name) {
+    try {
+        var f = JSON.parse(localStorage.getItem('lvFlags') || '{}') || {};
+        return f[name] !== false;
+    } catch (e) { return true; }
+}
+
+function lvStreamTick(state) {
+    if (!state || !state.stream || state.id !== lvSearchSeq) return;
+    if (state.paintTimer) return;
+    state.paintTimer = setTimeout(function () {
+        state.paintTimer = 0;
+        lvStreamPaint(state, false);
+    }, 80);
+}
+
+/* 补封面：只改 img.src，不重建列表（重建会丢滚动、丢焦点） */
+async function lvFillShowCovers(state) {
+    var need = (state.rendered || []).filter(function (s) {
+        return !/^https?:/i.test(String(s.cover || ''));
+    }).slice(0, 12);
+    if (!need.length || !window.LVSearchRank) return;
+    var items = null;
+    try { items = await window.LVSearchRank.suggest(state.query); } catch (e) { items = null; }
+    if (!items || !items.length) return;
+    need.forEach(function (s) {
+        var key = window.LVSearchRank.norm(s.title);
+        for (var i = 0; i < items.length; i++) {
+            if (items[i].img && window.LVSearchRank.norm(items[i].title) === key) {
+                s.cover = items[i].img;
+                break;
+            }
+        }
+    });
+    if (state.id !== lvSearchSeq) return;
+    var box = document.getElementById('results');
+    if (!box) return;
+    state.rendered.forEach(function (s, i) {
+        if (!s.cover) return;
+        var card = box.querySelector('.lv-search-card[data-lv-i="' + i + '"]');
+        if (!card) return;
+        var img = card.querySelector('img[data-cover]');
+        if (img) {
+            img.src = s.cover;
+            img.setAttribute('data-cover', s.cover);
+            return;
+        }
+        var ph = card.querySelector('.lv-poster-ph-icon');
+        if (ph && ph.parentNode) {
+            ph.parentNode.innerHTML = '<img src="' + lvSearchEsc(s.cover) + '" data-cover="' + lvSearchEsc(s.cover) + '" alt="" class="w-full h-full object-cover" onerror="lvPosterFallback(this)" loading="lazy">';
+        }
+    });
+}
+
+function lvRootBase(show) {
+    return String((show && show.base) || '').replace(/^~/, '').split('#')[0];
+}
+function lvShowFamily(show) {
+    var b = (show && (show.best || (show.seasons && show.seasons[0]
+        && (show.seasons[0].bestNative || show.seasons[0].best)))) || null;
+    if (!b || !window.LVSearchRank || !LVSearchRank.typeFamily) return '';
+    try { return LVSearchRank.typeFamily(b); } catch (e) { return ''; }
+}
+
+function lvStreamPaint(state, final) {
+    if (!state || state.id !== lvSearchSeq) return;
+    var resultsDiv = document.getElementById('results');
+    if (!resultsDiv) return;
+    var ranked = null;
+    try {
+        if (window.LVSearchRank) ranked = LVSearchRank.rank(state.query, state.items, state.canon || []);
+    } catch (e) { ranked = null; }
+    if (ranked) {
+        window.LVSEARCH_GROUPS = ranked.groups || [];
+        state.ranked = ranked;
+    }
+    var shows = (ranked && ranked.shows) || [];
+    var fresh = [];
+    /* 4s 内只上「严格命中 + 有源」的卡：先到先占位会把「狂飙到古代」「繁花错」这种
+       前缀衍生、或者只有网页的卡排到第一张，用户点开发现不是那部。4s 后放宽，宁可快。 */
+    var strict = !final && (Date.now() - (state.started || Date.now())) < 4000;
+    var replaced = false;
+    state.relatedShown = state.relatedShown || 0;
+    state.relatedHidden = state.relatedHidden || 0;
+    for (var i = 0; i < shows.length; i++) {
+        var s = shows[i];
+        var k = s.base || s.title;
+        if (!k || state.renderedKeys[k]) continue;
+        if (strict && (!s.hasNative || s.tier > 1 || s.related)) continue;
+        /* 4.3.0 流式归并：先到的「无间道」可能还是没拆标签的粗卡；
+           后续数据到了会变成「无间道（剧集 2016）」。同根同类型就原地换卡，
+           不能纯追加——否则同一部剧会出现「无间道」+「无间道（剧集）」两张。 */
+        var ri = -1;
+        if (!s.related) {
+            for (var r = 0; r < state.rendered.length; r++) {
+                var ob = String(state.rendered[r].base || '');
+                if (ob === s.base) { ri = r; break; }
+                if (ob.indexOf('#') < 0 && lvRootBase(state.rendered[r]) === lvRootBase(s)
+                    && lvShowFamily(state.rendered[r]) === lvShowFamily(s)) { ri = r; break; }
+            }
+        }
+        if (ri >= 0) {
+            var old = state.rendered[ri];
+            if (old.base === s.base) {
+                /* 同一张卡后到的数据可能多了「另有 N 版」或源行；原地更新，不追加。 */
+                var better = ((s.altCount || 0) > (old.altCount || 0))
+                    || ((s.sources || []).length > (old.sources || []).length)
+                    || ((s.seasons || []).length > (old.seasons || []).length);
+                if (better) {
+                    state.rendered[ri] = s;
+                    var sameCard = resultsDiv.querySelector('.lv-search-card[data-lv-i="' + ri + '"]');
+                    if (sameCard) sameCard.outerHTML = lvShowCard(s, ri);
+                    replaced = true;
+                }
+                continue;
+            }
+            var upgrade = (String(old.base || '').indexOf('#') < 0 && String(s.base || '').indexOf('#') >= 0)
+                || (!!old.related && !s.related);
+            if (upgrade) {
+                try { delete state.renderedKeys[old.base || old.title]; } catch (eDel) {}
+                state.rendered[ri] = s;
+                state.renderedKeys[k] = 1;
+                var oldCard = resultsDiv.querySelector('.lv-search-card[data-lv-i="' + ri + '"]');
+                if (oldCard) oldCard.outerHTML = lvShowCard(s, ri);
+                replaced = true;
+            }
+            continue;
+        }
+        /* 4.3.0 相关卡限流：真片后面最多跟 3 张「相关」，其余只计数不铺屏。
+           补页会把 131 条衍生全拉进来，不限流会把真片埋掉。 */
+        if (s.related && state.relatedShown >= 3) {
+            state.relatedHidden++;
+            continue;
+        }
+        state.renderedKeys[k] = 1;
+        state.rendered.push(s);
+        if (s.related) state.relatedShown++;
+        fresh.push(s);
+    }
+    if (fresh.length || replaced) {
+        var start = state.rendered.length - fresh.length;
+        if (fresh.length) {
+            var html = '';
+            for (var j = 0; j < fresh.length; j++) html += lvShowCard(fresh[j], start + j);
+            if (!start) resultsDiv.innerHTML = '';
+            resultsDiv.insertAdjacentHTML('beforeend', html);
+        }
+        try {
+            resultsDiv.querySelectorAll('.lv-progress').forEach(function (b) {
+                b.onclick = function (e) {
+                    e.stopPropagation();
+                    lvResumeShow(b.getAttribute('data-progress-key'));
+                };
+            });
+        } catch (eProg) { }
+        var countEl = document.getElementById('searchResultsCount');
+        if (countEl) countEl.textContent = String(state.rendered.length);
+        state.shows = state.rendered;
+        window.LVSEARCH_SHOWS = state.rendered;
+        if (!state.painted && state.rendered.length) {
+            state.painted = true;
+            try { lvPage2Kick(state); } catch (eK) {}
+        }
+        /* 收遮罩只绑“第一条到达”，不绑 settle，也不绑 12s */
+        if (!start) {
+            try { if (window.LVPerf) LVPerf.searchPaint(); } catch (eP) {}
+            if (typeof hideLoading === 'function') hideLoading();
+        }
+    }
+    if (!final) return;
+    if (state.relatedHidden > 0 && !document.getElementById('lvRelatedMore')) {
+        resultsDiv.insertAdjacentHTML('beforeend',
+            '<div id="lvRelatedMore" style="padding:10px 4px;color:#8b96a7;font-size:13px">还有 '
+            + state.relatedHidden + ' 条相关结果，换更精确的关键词再试</div>');
+    }
+    state.shows = state.rendered;
+    window.LVSEARCH_SHOWS = state.rendered;
+    if (!state.rendered.length) {
+        resultsDiv.innerHTML = lvEmptyHtml(state);
+        lvBindEmpty(state);
+        if (typeof hideLoading === 'function') hideLoading();
+        return;
+    }
+    try { lvFillShowCovers(state); } catch (eC) { }
+}
+
 async function lvPaint(state, final) {
     if (!state || state.id !== lvSearchSeq) return;
+    if (state.stream) return lvStreamPaint(state, final);
     var resultsDiv = document.getElementById('results');
     if (!resultsDiv) return;
 
@@ -385,6 +662,7 @@ async function lvPaint(state, final) {
     if (countEl) countEl.textContent = String(shows.length);
     lvPaintStatus(state);
 
+    if (shows.length) { try { if (window.LVPerf) LVPerf.searchPaint(); } catch (eP) {} }
     if (!shows.length) {
         if (!final) {
             resultsDiv.innerHTML = '<div class="lv-empty-sub">正在搜…</div>';
@@ -406,6 +684,212 @@ async function lvPaint(state, final) {
     } catch (eProg) { }
 }
 
+/* ---------------- 4.2.0 阶段降级 ----------------
+   A 结算即「可点」，B/C/C2 在后台跑；整体 12s 硬顶，到点就收，不许无限补。 */
+var LV_BG_BUDGET = 12000;
+
+function lvFinishSearch(state, myId) {
+    if (!state || state.id !== lvSearchSeq || myId !== lvSearchSeq || state.done) return;
+    state.done = true;
+    if (state.hardTimer) { clearTimeout(state.hardTimer); state.hardTimer = 0; }
+    state.page2 = state.page2Used || 0;
+    state.phase = '';
+    try { lvPaint(state, true); } catch (e) {}
+    /* 4.3.0：结束时再刷一次状态条。以前只在流式 paint 里刷，
+       phase 清空后没人重绘，搜完还挂着「正在搜源和网页…」 */
+    try { lvPaintStatus(state); } catch (eS) {}
+    try { if (window.LVPerf) LVPerf.searchDone(state); } catch (eP) {}
+}
+
+function lvWaitHint(state) {
+    if (!state || state.rendered && state.rendered.length) return;
+    var box = document.getElementById('results');
+    if (box) box.innerHTML = '<div class="lv-empty-sub">仍在补搜…</div>';
+    if (typeof hideLoading === 'function') hideLoading();
+}
+
+/* B：补变体 → C：同音纠错 → C2：纠错后补搜。任一步被新搜索打断就退出。 */
+async function lvBackgroundPhases(state, plan, myId) {
+    function alive() { return state.id === lvSearchSeq && myId === lvSearchSeq && !state.done; }
+
+    if (plan.variants && plan.variants.length && alive()) {
+        var missed = state.backends.filter(function (b) {
+            return b.status !== 'ok' && b.status !== 'timeout' && b.status !== 'error';
+        });
+        if (missed.length) {
+            await lvRunPhase(state, 'B', plan.variants, missed);
+            if (!alive()) return;
+            await lvPaint(state, false);
+        }
+    }
+    if (!alive()) return;
+
+    if (!state.shows.length) {
+        var sugP = (window.LVSearchRank && LVSearchRank.suggest)
+            ? LVSearchRank.suggest(state.query).catch(function () { return []; })
+            : Promise.resolve([]);
+
+        var targets = state.backends.filter(function (b) { return b.status !== 'ok'; });
+        var webT = targets.filter(function (b) { return b.kind === 'web'; });
+        var srcT = targets.filter(function (b) { return b.kind === 'src'; })
+            .sort(function (a, b) { return (a.ms || 0) - (b.ms || 0); })
+            .slice(0, 4);
+        var corr = (plan.corrections || []).slice(0, 6);
+        if (corr.length && (webT.length || srcT.length) && alive()) {
+            await lvRunParallel(state, 'C', corr, webT.concat(srcT));
+            if (!alive()) return;
+            await lvPaint(state, false);
+        }
+
+        var sug = [];
+        try { sug = await sugP; } catch (eS) { sug = []; }
+        if (!alive()) return;
+        state.sug = sug || [];
+        if (state.sug.length) {
+            state.canon = (state.canon || []).concat(state.sug.map(function (x) {
+                return { title: x.title, year: x.year };
+            }));
+        }
+        if (state.corrected && state.corrected.title && alive()) {
+            var rest = state.backends.filter(function (b) { return b.status !== 'ok'; });
+            if (rest.length) {
+                await lvRunPhase(state, 'C2', [{ q: state.corrected.title }], rest);
+                if (!alive()) return;
+            }
+        }
+        await lvPaint(state, false);
+    }
+}
+
+/* ---------------- 4.3.0 条件补页 ----------------
+   只在「第 1 页成功、total 比本页多、没有严格命中」时补第 2–3 页。
+   预算 / 并发 / 冷却 / 429 熔断都在这里；首卡在 A 阶段已经上屏，补页只追加。 */
+var LV_PAGE2_COOL_KEY = 'lvPage2CoolV1';
+var LV_PAGE2_COOL_MS = 24 * 3600 * 1000;
+
+/* 冷却按版本隔离：升版后旧版本把某个源判过 timeout，不能连累新版永远不补页。 */
+function lvPage2CoolKey() {
+    var v = '';
+    try {
+        if (typeof SITE_CONFIG !== 'undefined' && SITE_CONFIG && SITE_CONFIG.version) v = SITE_CONFIG.version;
+    } catch (e) {}
+    return LV_PAGE2_COOL_KEY + (v ? ':' + v : '');
+}
+function lvPage2Read() {
+    try { return JSON.parse(localStorage.getItem(lvPage2CoolKey()) || '{}') || {}; } catch (e) { return {}; }
+}
+function lvPage2Write(obj) {
+    try { localStorage.setItem(lvPage2CoolKey(), JSON.stringify(obj || {})); } catch (e) {}
+}
+function lvPage2Cooled(id) {
+    var m = lvPage2Read(), x = m[String(id || '')];
+    if (!x || !x.at) return false;
+    return (Date.now() - x.at) < LV_PAGE2_COOL_MS;
+}
+function lvPage2Mark(id, kind) {
+    var m = lvPage2Read();
+    m[String(id || '')] = { at: Date.now(), kind: String(kind || 'cool') };
+    /* 只保留最近 80 条，避免 localStorage 长胖 */
+    var keys = Object.keys(m);
+    if (keys.length > 80) {
+        keys.sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); });
+        keys.slice(0, keys.length - 80).forEach(function (k) { delete m[k]; });
+    }
+    lvPage2Write(m);
+}
+
+/* 4.3.0-alpha4：补页不能等 A 全部结算——慢源会把 12s 顶满，补页永远没机会。
+   每个源第 1 页一回来就入队，4 个 worker 后台跑；首卡上屏前不抢带宽。 */
+function lvPage2Maybe(state, b) {
+    if (!state || !state.stream || state.done || !lvFlagOn('page2')) return;
+    if (!b || b.kind !== 'src' || b.strict) return;
+    if (!b.total || b.total <= (b.page1Count || 0)) return;
+    if (lvPage2Cooled(b.id)) return;
+    if ((state.page2Used || 0) >= (state.page2Budget || 0)) return;
+    if (b.page2Queued) return;
+    b.page2Queued = true;
+    b.page2Next = b.page2Next || 2;
+    state.page2Queue.push(b);
+    if (state.painted) lvPage2Kick(state);
+}
+
+function lvPage2Kick(state) {
+    if (!state || !state.stream || state.done || state.page2Running) return;
+    if (!state.page2Queue || !state.page2Queue.length) return;
+    state.page2Running = true;
+    function worker() {
+        if (state.done || state.id !== lvSearchSeq) return Promise.resolve();
+        if (!state.page2Queue.length || state.page2Used >= state.page2Budget) return Promise.resolve();
+        var b = state.page2Queue.shift();
+        var page = b.page2Next || 2;
+        state.page2Used++;
+        return lvFetchSource(b, state.plan.raw, page).then(function (r) {
+            if (state.done || state.id !== lvSearchSeq) return;
+            b.page2Queued = false;
+            if (r.http === 429 || r.http === 403) { lvPage2Mark(b.id, 'deg'); return; }
+            if (r.status === 'timeout' || r.status === 'error') { lvPage2Mark(b.id, 'cool'); return; }
+            var added = lvAddItems(state, r.items || [], b);
+            if (lvStrictItems(r.items || [], state)) { state.page2Hits = (state.page2Hits || 0) + 1; return; }
+            if (added && page < 3 && state.page2Used < state.page2Budget) {
+                b.page2Next = page + 1;
+                b.page2Queued = true;
+                state.page2Queue.push(b);
+            }
+        }).catch(function () {}).then(worker);
+    }
+    var ps = [];
+    for (var i = 0; i < 4; i++) ps.push(worker());
+    Promise.all(ps).then(function () {
+        state.page2Running = false;
+        if (state.page2Queue && state.page2Queue.length && !state.done && state.id === lvSearchSeq) lvPage2Kick(state);
+    });
+}
+
+async function lvPage2Phase(state, myId) {
+    if (!state || state.id !== lvSearchSeq || state.done || !lvFlagOn('page2')) return;
+    if (state.page2Done) return;
+    state.page2Done = true;
+    state.page2 = 0;
+    var budget = Math.min(Math.floor(1.5 * state.backends.length), 20);
+    if (budget < 1) return;
+    var used = 0, q = state.plan.raw;
+    var queue = state.backends.filter(function (b) {
+        if (b.kind !== 'src') return false;
+        if (b.status === 'timeout' || b.status === 'error') return false;
+        if (b.strict) return false;
+        if (!b.total || b.total <= (b.page1Count || 0)) return false;
+        if (lvPage2Cooled(b.id)) return false;
+        return true;
+    });
+    if (!queue.length) return;
+
+    async function worker() {
+        while (queue.length && used < budget && state.id === lvSearchSeq && !state.done) {
+            var b = queue.shift();
+            for (var p = 2; p <= 3; p++) {
+                if (used >= budget || state.id !== lvSearchSeq || state.done) return;
+                used++;
+                var r = await lvFetchSource(b, q, p);
+                if (state.id !== lvSearchSeq || state.done) return;
+                if (r.http === 429 || r.http === 403) { lvPage2Mark(b.id, 'deg'); return; }
+                if (r.status === 'timeout' || r.status === 'error') { lvPage2Mark(b.id, 'cool'); return; }
+                var added = lvAddItems(state, r.items || [], b);
+                if (added && b.status === 'empty') b.status = 'ok';
+                if (lvStrictItems(r.items || [], state)) { state.page2Hits = (state.page2Hits || 0) + 1; return; }
+                if (!added) return;
+            }
+        }
+    }
+    var workers = [];
+    for (var i = 0; i < 4; i++) workers.push(worker());
+    await Promise.all(workers);
+    state.page2 = used;
+    if (used) {
+        try { lvPaintStatus(state); } catch (e0) {}
+        if (state.stream) lvStreamTick(state);
+    }
+}
+
 /* ---------------- 主入口 ---------------- */
 async function search() {
     if (window.isPasswordProtected && window.isPasswordVerified) {
@@ -425,6 +909,8 @@ async function search() {
     }
 
     var myId = ++lvSearchSeq;
+    try { if (lvSearchState && lvSearchState.hardTimer) clearTimeout(lvSearchState.hardTimer); } catch (e0) {}
+    try { if (window.LVPerf) LVPerf.searchStart(); } catch (eP) {}
     if (typeof showLoading === 'function') showLoading();
 
     try {
@@ -441,13 +927,20 @@ async function search() {
         var state = {
             id: myId, plan: plan, query: query, items: [], seen: {},
             backends: lvBuildBackends(), phase: '', corrected: null, canon: [], sug: null,
-            hint: window.__lvSearchHint || null, started: Date.now(), shows: []
+            hint: window.__lvSearchHint || null, started: Date.now(), shows: [],
+            stream: lvFlagOn('stream'), rendered: [], renderedKeys: {}, paintTimer: 0,
+            page2Queue: [], page2Used: 0, page2Hits: 0, page2Running: false,
+            page2Budget: 0, painted: false
         };
+        state.page2Budget = Math.min(Math.floor(1.5 * state.backends.length), 20);
         lvSearchState = state;
         window.LVLastSearch = state;
+        /* 整体 12s 硬顶从 T0 起算：不等 A 结算，否则最坏会拖成 6.5+12 */
+        if (state.stream) state.hardTimer = setTimeout(function () { lvFinishSearch(state, myId); }, LV_BG_BUDGET);
         window.__lvSearchHint = null;
 
         if (!state.backends.length) {
+            try { if (window.LVPerf) LVPerf.searchAbort('no_backends'); } catch (eP) {}
             if (typeof showToast === 'function') showToast('选中的源暂不可用，去设置里换几个试试', 'warning');
             if (typeof hideLoading === 'function') hideLoading();
             return;
@@ -471,6 +964,23 @@ async function search() {
         await lvRunPhase(state, 'A', [{ q: plan.raw }], state.backends);
         if (myId !== lvSearchSeq) return;
         await lvPaint(state, false);
+
+        if (!state.stream) {
+            await lvPage2Phase(state, myId);
+            if (myId !== lvSearchSeq) return;
+            await lvPaint(state, false);
+        }
+
+        if (state.stream) {
+            if (!state.rendered.length) lvWaitHint(state);
+            lvBackgroundPhases(state, plan, myId).then(function () {
+                lvFinishSearch(state, myId);
+            }, function (eB) {
+                console.warn('后台补搜失败:', eB && eB.message);
+                lvFinishSearch(state, myId);
+            });
+            return;
+        }
 
         // B：只补「没回相关」的源/站
         if (plan.variants && plan.variants.length) {
@@ -523,13 +1033,16 @@ async function search() {
         }
 
         await lvPaint(state, true);
+        try { if (window.LVPerf) LVPerf.searchDone(state); } catch (eP) {}
     } catch (error) {
         console.error('搜索错误:', error);
+        try { if (window.LVPerf) LVPerf.searchAbort('error'); } catch (eP) {}
         if (typeof showToast === 'function') {
             showToast(error && error.name === 'AbortError' ? '搜索请求超时，请检查网络连接' : '搜索请求失败，请稍后重试', 'error');
         }
     } finally {
-        if (typeof hideLoading === 'function') hideLoading();
+        /* 旧搜索的 finally 不许关掉新搜索的遮罩（线上实测会把新搜索的加载态吃掉） */
+        if (myId === lvSearchSeq && typeof hideLoading === 'function') hideLoading();
     }
 }
 
@@ -581,7 +1094,13 @@ function lvShowCard(s, index) {
 
     var summary = '';
     if (n > 1) {
-        summary = n + ' 季' + (eps > 0 ? ' · ' + eps + ' 集' + (s.episodesUnknown ? '+' : '') : '');
+        if (window.__TV_MODE) {
+            /* 电视：多季卡不累加集数（各季「1 集 / 网页」相加会变成「1 集+」） */
+            var knownSeasons = (s.seasons || []).filter(function (x) { return x.episodes > 0; }).length;
+            summary = n + ' 季' + (knownSeasons === n && eps > 0 ? ' · 共 ' + eps + ' 集' : '');
+        } else {
+            summary = n + ' 季' + (eps > 0 ? ' · ' + eps + ' 集' + (s.episodesUnknown ? '+' : '') : '');
+        }
     } else if (eps > 0) {
         var rem = String(item.vod_remarks || '');
         summary = /更新|连载/.test(rem) ? ('更新至 ' + eps + ' 集') : ('全 ' + eps + ' 集');
@@ -593,6 +1112,8 @@ function lvShowCard(s, index) {
     if (summary) badges += '<span class="lv-badge lv-badge-ep">' + lvSearchEsc(summary) + '</span>';
     if (typeName) badges += '<span class="lv-badge lv-badge-type">' + lvSearchEsc(typeName) + '</span>';
     if (year) badges += '<span class="lv-badge lv-badge-year">' + lvSearchEsc(year) + '</span>';
+    if (s.related) badges += '<span class="lv-badge lv-badge-related">相关</span>';
+    if (s.altCount) badges += '<span class="lv-badge lv-badge-alt" title="' + lvSearchEsc((s.altTitles || []).join(' / ')) + '">另有 ' + s.altCount + ' 版</span>';
 
     var chips = '';
     if (n > 1) {
@@ -646,6 +1167,7 @@ function lvShowCard(s, index) {
             + '</div></div>';
 
     return '<div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.01] h-full shadow-sm hover:shadow-md lv-search-card" '
+        + 'data-lv-i="' + index + '" '
         + 'onclick="lvOpenShow(' + index + ')">'
         + '<div class="flex h-full">'
         + poster
@@ -680,6 +1202,15 @@ function lvOpenShowAt(index, si) {
 
     var modal = document.getElementById('modal');
     if (modal) modal.classList.remove('hidden');
+    /* 4.3.0：先把标题占住。详情是异步拉的，旧逻辑要等 lvPaintDetail 才换标题，
+       加载那一两秒里会露出上一部片的标题（点庆余年却显示小城之春）。 */
+    try {
+        var tEl = window.__TV_MODE ? document.getElementById('modalTitle') : null;
+        if (tEl) {
+            tEl.innerHTML = '<span class="break-words">' + lvSearchEsc(s.title) + '</span>'
+                + '<span class="text-sm font-normal text-gray-400 ml-2">共 ' + (s.seasonCount || 1) + ' 季</span>';
+        }
+    } catch (eT) {}
 
     if (season.hasNative) {
         var b = season.bestNative || season.best;
@@ -843,6 +1374,7 @@ function lvPaintDetail() {
     lvBindDetail(header, s, si, srcBody, webBody);
     lvSetDetailMode(ctx.mode);
     modal.classList.remove('hidden');
+    try { if (window.LVPerf) LVPerf.detailReady(1); } catch (eP) {}
 }
 
 

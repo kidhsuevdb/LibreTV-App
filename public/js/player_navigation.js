@@ -1,5 +1,6 @@
 // 更新播放视频函数，修改为在新标签页中打开播放页面，并保存到历史记录
-function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
+function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic, opts) {
+    opts = opts || {};
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) { // Assuming these are globally available
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {
@@ -12,9 +13,9 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
         return;
     }
     
-    let sourceName = '';
+    let sourceName = opts.sourceName || '';
     const modalTitleEl = document.getElementById('modalTitle'); // Corrected from modalTitle
-    if (modalTitleEl) {
+    if (!sourceName && modalTitleEl) {
         const sourceSpan = modalTitleEl.querySelector('span.text-gray-400');
         if (sourceSpan) {
             const sourceText = sourceSpan.textContent;
@@ -29,8 +30,10 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
     const currentVideoTitleForStorage = vod_name || currentVideoTitle;
     localStorage.setItem('currentVideoTitle', currentVideoTitleForStorage);
     localStorage.setItem('currentEpisodeIndex', episodeIndex);
-    localStorage.setItem('currentEpisodes', JSON.stringify(currentEpisodes)); // Store the global currentEpisodes
+    const episodes = Array.isArray(opts.episodes) ? opts.episodes : currentEpisodes;
+    localStorage.setItem('currentEpisodes', JSON.stringify(episodes || [])); // Store the global currentEpisodes
     localStorage.setItem('episodesReversed', episodesReversed);
+    const playPosition = Math.max(0, Number(opts.position) || 0);
 
     const modal = document.getElementById('modal');
     if (modal) {
@@ -44,7 +47,7 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
     /* 封面随片走：详情/搜索/首页把海报传进来，历史里才留得住图 */
     const cover = pic || window.__lvPlayPic || '';
     if (cover && window.LVCover) window.LVCover.remember(videoTitleForHistory, cover);
-    const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(videoTitleForHistory)}&index=${episodeIndex}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}` + (cover ? `&pic=${encodeURIComponent(cover)}` : '');
+    const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(videoTitleForHistory)}&index=${episodeIndex}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}` + (playPosition > 0 ? `&position=${playPosition}` : '') + (cover ? `&pic=${encodeURIComponent(cover)}` : '');
     /* 3.4.2：点集数这一刻就把「直链 + 播放页地址」一起写进记录。
        以前只写裸地址，全靠播放页 3 秒后的那一次补全；那次没落地，
        记录就永远残着，首页续看只能退化成搜索。 */
@@ -56,7 +59,7 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
         directVideoUrl: url,
         playerUrl: playerUrl,
         episodeIndex: episodeIndex,
-        episodes: currentEpisodes && currentEpisodes.length > 0 ? [...currentEpisodes] : []
+        episodes: episodes && episodes.length > 0 ? [...episodes] : []
     };
 
     // addToViewingHistory is assumed to be global or in another module (e.g., history.js)
@@ -66,6 +69,8 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
         window.LVHist.push(videoInfo);
     }
 
+    /* 4.3.0-TV：记住这次点开的片名，回到列表时把焦点还给它 */
+    try { sessionStorage.setItem('lvReturnTitle', String(videoTitleForHistory || '')); } catch (eR) {}
     try { if (window.LVPerf) LVPerf.click({ id: sourceCode, title: videoTitleForHistory, source: sourceName }); } catch (e) {}
     showVideoPlayer(playerUrl);
 }

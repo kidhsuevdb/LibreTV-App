@@ -247,6 +247,56 @@
     return best;
   }
 
+  /* 4.3.0：严格命中 = 去掉季号后的片名与查询（或规范名）完全相等。
+     不看年份——年份交给 split/折叠；这里只回答「这是不是同一部片」。
+     「狂飙之浴血玫瑰」base 不同，返回 false；「无间道」2002/2016 都返回 true。 */
+  function strictHitRefs(title, refs) {
+    var info = parseSeason(title);
+    if (!info.base || !refs) return false;
+    for (var i = 0; i < refs.length; i++) {
+      if (refs[i].base && info.base === refs[i].base) return true;
+    }
+    return false;
+  }
+  function strictHit(title, query, canonicals) {
+    return strictHitRefs(title, buildRefs(query, canonicals));
+  }
+
+  /* 4.3.0：同名不同作品的拆分维度。类型取大类，年份按 5 年一桶；
+     没有年份归 0，不与有年份的合并。 */
+  function typeFamily(item) {
+    var t = String((item && item.type_name) || '');
+    if (/短剧/.test(t)) return '短剧';
+    if (/动漫|动画/.test(t)) return '动漫';
+    if (/综艺/.test(t)) return '综艺';
+    if (/纪录/.test(t)) return '纪录片';
+    if (/电影|片/.test(t)) return '电影';
+    if (/剧/.test(t)) return '剧集';
+    return '其他';
+  }
+  function yearBucket(item) {
+    var y = yearOf(item);
+    return y ? Math.floor(y / 5) : 0;
+  }
+  /* 年份只用来拆「电影/纪录片」；剧集/动漫/综艺/短剧的年份差异多半是季或源标注，
+     按年拆会把《进击的巨人》这种长番拆成多张。类型不同仍然拆（无间道电影/剧集）。 */
+  function splitKeyOf(item) {
+    var fam = typeFamily(item);
+    var yb = (fam === '电影' || fam === '纪录片') ? yearBucket(item) : 0;
+    return fam + '|' + yb;
+  }
+  function splitTitleOf(item) {
+    var fam = typeFamily(item);
+    var y = yearOf(item);
+    return fam + (y ? ' ' + y : '');
+  }
+  function splitOn() {
+    try {
+      var f = JSON.parse(localStorage.getItem('lvFlags') || '{}') || {};
+      return f.split !== false;
+    } catch (e) { return true; }
+  }
+
   /* 4.0.2：黄色过滤从旧搜索迁到新流水线（旧 search_module 已不加载） */
   var YELLOW_BANNED = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒',
     'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播',
@@ -303,7 +353,10 @@
         explicit: info.season > 0,
         year: yearOf(item),
         isWeb: web,
-        title: title
+        title: title,
+        /* 4.3.0：非严格命中单独成簇，绝不并进真片卡；补页把衍生条目拉进来时，
+           这是「狂飙能搜到，但搜出来不是错的」的最小保险。 */
+        strict: strictHitRefs(title, refs)
       };
     });
 
@@ -314,13 +367,16 @@
     list.forEach(function (item) {
       var base = item.__lv.base || norm(item.vod_name);
       var season = item.__lv.season || 1;
-      var k = base + '|' + season;
+      /* 4.3.0：严格命中与「相关/衍生」分两个命名空间。
+         非严格条目仍可在自己的 ~ 空间内按片名+季合并，但永远不会并进真片卡。 */
+      var k = (item.__lv.strict ? '' : '~') + base + '|' + season;
       var g = map[k];
       if (!g) {
         g = map[k] = {
           key: k, base: base, season: season, explicit: false,
           items: [], web: [], score: -1, nativeScore: -1, webScore: -1,
-          tier: 9, bestNative: null, bestWeb: null, best: null
+          tier: 9, bestNative: null, bestWeb: null, best: null,
+          strict: false, related: false
         };
         keys.push(k);
       }
@@ -331,10 +387,89 @@
         g.items.push(item);
         if (item.__lv.score > g.nativeScore) { g.nativeScore = item.__lv.score; g.bestNative = item; }
       }
+      if (item.__lv.strict) g.strict = true;
       if (item.__lv.explicit) g.explicit = true;
       if (item.__lv.tier < g.tier) g.tier = item.__lv.tier;
       if (item.__lv.score > g.score) g.score = item.__lv.score;
     });
+    keys.forEach(function (k) {
+      var g = map[k];
+      if (g) g.related = !g.strict && (g.items.length > 0 || g.web.length > 0);
+    });
+    /* 4.3.0：同一 base + 季内，按类型大类 / 年份桶再分组。
+       无间道 2002 电影与 2016 剧、小城之春 1948/2002 都在这里分开；
+       只有同一 base 出现多个桶时才在标题带标签，避免把庆余年 2 季误标。 */
+    var doSplit = splitOn();
+    var splitMap = {}, splitKeys = [];
+    if (doSplit) {
+    keys.forEach(function (k) {
+      var g = map[k];
+      if (!g || !g.items || !g.items.length) {
+        if (g) { splitMap[k] = g; splitKeys.push(k); }
+        return;
+      }
+      var buckets = {}, bkeys = [];
+      g.items.forEach(function (it) {
+        var bk = splitKeyOf(it);
+        if (!buckets[bk]) { buckets[bk] = []; bkeys.push(bk); }
+        buckets[bk].push(it);
+      });
+      if (bkeys.length <= 1) {
+        g.splitLabel = '';
+        g.splitTitle = '';
+        g.__wasSplit = false;
+        splitMap[k] = g; splitKeys.push(k);
+        return;
+      }
+      bkeys.forEach(function (bk, bi) {
+        var ng = {
+          key: k + '|' + bk, base: g.base, season: g.season, explicit: g.explicit,
+          items: buckets[bk], web: bi === 0 ? (g.web || []).slice() : [],
+          score: -1, nativeScore: -1, webScore: -1, tier: 9,
+          bestNative: null, bestWeb: null, best: null,
+          strict: g.strict, related: g.related, splitLabel: bk,
+          splitTitle: splitTitleOf(buckets[bk][0]), __wasSplit: true
+        };
+        ng.items.forEach(function (it) {
+          if (it.__lv.score > ng.nativeScore) { ng.nativeScore = it.__lv.score; ng.bestNative = it; }
+          if (it.__lv.tier < ng.tier) ng.tier = it.__lv.tier;
+          if (it.__lv.score > ng.score) ng.score = it.__lv.score;
+        });
+        ng.web.forEach(function (it) {
+          if (it.__lv.score > ng.webScore) { ng.webScore = it.__lv.score; ng.bestWeb = it; }
+          if (it.__lv.tier < ng.tier) ng.tier = it.__lv.tier;
+          if (it.__lv.score > ng.score) ng.score = it.__lv.score;
+        });
+        ng.best = ng.bestNative || ng.bestWeb;
+        splitMap[ng.key] = ng; splitKeys.push(ng.key);
+      });
+    });
+    map = splitMap; keys = splitKeys;
+    /* 只有「同一季内确实混了类型/年份」的 base 才打标签：
+       无间道的 S2 会按 bucket 并进「剧集」，庆余年的 S1/S2 不会被年份拆开。 */
+    var splitBuckets = {};
+    keys.forEach(function (k) {
+      var g = map[k];
+      if (!g || !g.__wasSplit) return;
+      var set = splitBuckets[g.base] || (splitBuckets[g.base] = {});
+      set[g.splitLabel] = 1;
+    });
+    keys.forEach(function (k) {
+      var g = map[k];
+      if (!g || g.__wasSplit) return;
+      var b = g.bestNative || g.bestWeb;
+      var bk = b ? splitKeyOf(b) : '';
+      var set = splitBuckets[g.base];
+      if (set && bk && set[bk]) {
+        g.splitLabel = bk;
+        g.splitTitle = splitTitleOf(b);
+      } else {
+        g.splitLabel = '';
+        g.splitTitle = '';
+      }
+    });
+    }
+
     keys.forEach(function (k) {
       var g = map[k];
       g.best = g.bestNative || g.bestWeb;
@@ -364,9 +499,16 @@
     keys.forEach(function (k) {
       var g = map[k];
       if (!g.best) return;
-      var ck = g.base || ('@' + k);
+      var ck = (g.strict ? '' : '~') + (g.base || ('@' + k)) + (g.splitTitle ? '#' + g.splitLabel : '');
       var c = cMap[ck];
-      if (!c) { c = cMap[ck] = { base: ck, groups: [], score: -1, year: 0, tier: 9, hasNative: false }; clusters.push(c); }
+      if (!c) {
+        c = cMap[ck] = {
+          key: ck, base: g.base || ('@' + k), related: !g.strict,
+          splitLabel: g.splitLabel || '', splitTitle: g.splitTitle || '',
+          groups: [], score: -1, year: 0, tier: 9, hasNative: false
+        };
+        clusters.push(c);
+      }
       c.groups.push(g);
       if (g.score > c.score) c.score = g.score;
       if (g.tier < c.tier) c.tier = g.tier;
@@ -385,6 +527,7 @@
       });
     });
     clusters.sort(function (a, b) {
+      if (!!a.related !== !!b.related) return a.related ? 1 : -1;
       if (b.score !== a.score) return b.score - a.score;
       if (a.hasNative !== b.hasNative) return a.hasNative ? -1 : 1;
       if (b.year !== a.year) return b.year - a.year;
@@ -412,6 +555,7 @@
       }
     }
     var shows = buildShows(clusters, want);
+    if (doSplit) shows = foldShows(shows);
     return { groups: groups, shows: shows, topTier: groups.length ? groups[0].tier : 9, query: q, refs: refs };
   }
 
@@ -463,6 +607,62 @@
     return out;
   }
 
+  /* 4.3.0：同片不同写法折叠。只折「同一作品」的版本后缀，不折续集：
+     - 粤语版/国语版/HD/高清/修复版/完整版/加长版/导演剪辑版
+     - 末尾只去一个「1」（英雄本色1 是同一部；英雄本色2 是续集，保留） */
+  function foldKeyOf(show) {
+    var b = String((show && show.base) || '').replace(/^~/, '');
+    b = b.replace(/[（(](?:粤语|国语|粤语版|国语版|hd|高清|修复版|完整版|加长版|导演剪辑版)[）)]/gi, '');
+    b = b.replace(/(?:粤语版|国语版|粤语|国语|hd|高清|修复版|完整版|加长版|导演剪辑版)$/i, '');
+    b = b.replace(/1$/, '');
+    return b;
+  }
+  /* 4.3.0-TV：判断这个名字是否本来就是「某某版本」写法。
+     是的话，它和同名主卡之间年份不同也允许折叠（英雄本色 1986 / 英雄本色粤语 2017），
+     否则会各出一张卡、还丢「另有 N 版」。 */
+  function hadVersionSuffix(show) {
+    var b = String((show && show.base) || '').replace(/^~/, '');
+    return /(?:粤语版|国语版|粤语|国语|hd|高清|修复版|完整版|加长版|导演剪辑版)$/i.test(b)
+      || /[（(](?:粤语|国语|hd|高清|修复版|完整版|加长版|导演剪辑版)[）)]/i.test(b);
+  }
+  function foldShows(shows) {
+    var by = {}, order = [];
+    (shows || []).forEach(function (s) {
+      if (!s) return;
+      var k = foldKeyOf(s);
+      if (!by[k]) { by[k] = []; order.push(k); }
+      by[k].push(s);
+    });
+    var drop = {};
+    order.forEach(function (k) {
+      var arr = by[k];
+      if (arr.length < 2) return;
+      /* 只有真片卡存在时才折；全是衍生卡的组不折，避免把「狂飙之…」并成一坨。 */
+      var strict = arr.filter(function (s) { return !s.related; });
+      if (!strict.length) return;
+      var anchor = strict[0];
+      var fam = typeFamily(anchor.best);
+      var yb = yearBucket(anchor.best);
+      var same = arr.filter(function (s) {
+        if (typeFamily(s.best) !== fam) return false;
+        if (yearBucket(s.best) === yb) return true;
+        /* 版本后缀写法（粤语/国语/HD…）与主卡合并，不受 5 年桶限制 */
+        return !!window.__TV_MODE && (hadVersionSuffix(s) || hadVersionSuffix(anchor));
+      });
+      if (same.length < 2) return;
+      same.sort(function (a, b) {
+        if (!!a.related !== !!b.related) return a.related ? 1 : -1;
+        if ((a.title || '').length !== (b.title || '').length) return (a.title || '').length - (b.title || '').length;
+        return (b.score || 0) - (a.score || 0);
+      });
+      var keep = same[0];
+      keep.altCount = same.length - 1;
+      keep.altTitles = same.slice(1).map(function (s) { return s.title; });
+      same.slice(1).forEach(function (s) { drop[s.base + '|' + s.title] = 1; });
+    });
+    return (shows || []).filter(function (s) { return !drop[s.base + '|' + s.title]; });
+  }
+
   /**
    * 把「主体 → 各季」的簇摊平成搜索结果要的一张卡：
    * { title, cover, seasons:[{season,label,best,bestNative,cands,sources,web,episodes,hasNative}],
@@ -490,6 +690,7 @@
           web: seasonWeb(g),
           episodes: groupEpisodes(g),
           hasNative: !!(g.items && g.items.length),
+          strict: !!g.strict,
           tier: g.tier,
           score: g.score
         });
@@ -507,11 +708,13 @@
       var single = seasons.length === 1;
       var title = baseTitle;
       if (single && first.season > 1) title = baseTitle + ' ' + first.label;
+      if (c.splitTitle) title = title + '（' + c.splitTitle + '）';
 
       var srcAll = [], seenS = {}, webAll = [], seenW = {};
       var episodes = 0, unknown = false;
-      var hasNative = false, hasWeb = false;
+      var hasNative = false, hasWeb = false, related = true;
       seasons.forEach(function (s) {
+        if (s.strict) related = false;
         s.sources.forEach(function (x) {
           if (x.name && !seenS[x.name]) { seenS[x.name] = 1; srcAll.push(x.name); }
         });
@@ -533,7 +736,7 @@
       if (defaultIdx < 0) defaultIdx = 0;
 
       shows.push({
-        base: c.base,
+        base: (c.related ? '~' : '') + c.base + (c.splitTitle ? '#' + c.splitLabel : ''),
         title: title || String((first.best && first.best.vod_name) || ''),
         cover: first.cover || '',
         seasons: seasons,
@@ -545,6 +748,7 @@
         episodesUnknown: unknown,
         hasNative: hasNative,
         hasWeb: hasWeb,
+        related: related,
         defaultSeason: defaultIdx,
         year: c.year || 0,
         score: c.score,
@@ -554,6 +758,7 @@
       });
     });
     shows.sort(function (a, b) {
+      if (!!a.related !== !!b.related) return a.related ? 1 : -1;
       if (b.score !== a.score) return b.score - a.score;
       if (a.hasNative !== b.hasNative) return a.hasNative ? -1 : 1;
       if (b.year !== a.year) return b.year - a.year;
@@ -664,6 +869,10 @@
     scoreOne: scoreOne,
     buildRefs: buildRefs,
     tierOf: tierOf,
+    strictHit: strictHit,
+    strictHitRefs: strictHitRefs,
+    typeFamily: typeFamily,
+    yearBucket: yearBucket,
     rank: rank,
     buildShows: buildShows,
     loadAliases: loadAliases,
