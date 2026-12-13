@@ -76,6 +76,8 @@ for (const day of Object.keys(days).sort()) {
     const ch = chartByTitle.get(n) || null;
     const rate = String(it.rate || (ch && ch.rate) || '');
     const type = it.type || 'tv';
+    /* first_seen 取最早那天：以前每天覆盖成当天，三天前开播的剧会被当成「今天新片」 */
+    const prior = byTitle.get(n) || null;
     const rawLatest = Number(it.latest_index);
     const latest = Math.max(0, Math.min(isFinite(rawLatest) && rawLatest >= 0 ? rawLatest : eps.length - 1, Math.min(eps.length, 240) - 1));
     const item = {
@@ -90,7 +92,7 @@ for (const day of Object.keys(days).sort()) {
       episode: it.remarks || '',
       remarks: it.remarks || '',
       time: it.time || '',
-      first_seen: day,
+      first_seen: prior && prior.first_seen ? prior.first_seen : day,
       updated_at: it.time || '',
       episodes_count: Math.min(eps.length, 240),
       latest_index: Math.min(latest, Math.min(eps.length, 240) - 1),
@@ -104,8 +106,7 @@ for (const day of Object.keys(days).sort()) {
     const bd = badgeOf(item, prevMap.get(n) || null);
     item.badge = bd.badge;
     item.badge_n = bd.n;
-    const prev = byTitle.get(n);
-    if (!prev || String(item.time) > String(prev.time)) byTitle.set(n, item);
+    if (!prior || String(item.time) > String(prior.time)) byTitle.set(n, item);
   }
 }
 const pool = Array.from(byTitle.values()).sort((a, b) => String(b.time).localeCompare(String(a.time)));
