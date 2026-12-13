@@ -498,6 +498,16 @@ async function lvFillShowCovers(state) {
     });
 }
 
+function lvRootBase(show) {
+    return String((show && show.base) || '').replace(/^~/, '').split('#')[0];
+}
+function lvShowFamily(show) {
+    var b = (show && (show.best || (show.seasons && show.seasons[0]
+        && (show.seasons[0].bestNative || show.seasons[0].best)))) || null;
+    if (!b || !window.LVSearchRank || !LVSearchRank.typeFamily) return '';
+    try { return LVSearchRank.typeFamily(b); } catch (e) { return ''; }
+}
+
 function lvStreamPaint(state, final) {
     if (!state || state.id !== lvSearchSeq) return;
     var resultsDiv = document.getElementById('results');
@@ -515,21 +525,60 @@ function lvStreamPaint(state, final) {
     /* 4s 内只上「严格命中 + 有源」的卡：先到先占位会把「狂飙到古代」「繁花错」这种
        前缀衍生、或者只有网页的卡排到第一张，用户点开发现不是那部。4s 后放宽，宁可快。 */
     var strict = !final && (Date.now() - (state.started || Date.now())) < 4000;
+    var replaced = false;
+    state.relatedShown = state.relatedShown || 0;
+    state.relatedHidden = state.relatedHidden || 0;
     for (var i = 0; i < shows.length; i++) {
         var s = shows[i];
         var k = s.base || s.title;
         if (!k || state.renderedKeys[k]) continue;
         if (strict && (!s.hasNative || s.tier > 1 || s.related)) continue;
+        /* 4.3.0 流式归并：先到的「无间道」可能还是没拆标签的粗卡；
+           后续数据到了会变成「无间道（剧集 2016）」。同根同类型就原地换卡，
+           不能纯追加——否则同一部剧会出现「无间道」+「无间道（剧集）」两张。 */
+        var ri = -1;
+        if (!s.related) {
+            for (var r = 0; r < state.rendered.length; r++) {
+                var ob = String(state.rendered[r].base || '');
+                if (ob === s.base) { ri = r; break; }
+                if (ob.indexOf('#') < 0 && lvRootBase(state.rendered[r]) === lvRootBase(s)
+                    && lvShowFamily(state.rendered[r]) === lvShowFamily(s)) { ri = r; break; }
+            }
+        }
+        if (ri >= 0) {
+            var old = state.rendered[ri];
+            if (old.base === s.base) continue;
+            var upgrade = (String(old.base || '').indexOf('#') < 0 && String(s.base || '').indexOf('#') >= 0)
+                || (!!old.related && !s.related);
+            if (upgrade) {
+                try { delete state.renderedKeys[old.base || old.title]; } catch (eDel) {}
+                state.rendered[ri] = s;
+                state.renderedKeys[k] = 1;
+                var oldCard = resultsDiv.querySelector('.lv-search-card[data-lv-i="' + ri + '"]');
+                if (oldCard) oldCard.outerHTML = lvShowCard(s, ri);
+                replaced = true;
+            }
+            continue;
+        }
+        /* 4.3.0 相关卡限流：真片后面最多跟 3 张「相关」，其余只计数不铺屏。
+           补页会把 131 条衍生全拉进来，不限流会把真片埋掉。 */
+        if (s.related && state.relatedShown >= 3) {
+            state.relatedHidden++;
+            continue;
+        }
         state.renderedKeys[k] = 1;
         state.rendered.push(s);
+        if (s.related) state.relatedShown++;
         fresh.push(s);
     }
-    if (fresh.length) {
+    if (fresh.length || replaced) {
         var start = state.rendered.length - fresh.length;
-        var html = '';
-        for (var j = 0; j < fresh.length; j++) html += lvShowCard(fresh[j], start + j);
-        if (!start) resultsDiv.innerHTML = '';
-        resultsDiv.insertAdjacentHTML('beforeend', html);
+        if (fresh.length) {
+            var html = '';
+            for (var j = 0; j < fresh.length; j++) html += lvShowCard(fresh[j], start + j);
+            if (!start) resultsDiv.innerHTML = '';
+            resultsDiv.insertAdjacentHTML('beforeend', html);
+        }
         try {
             resultsDiv.querySelectorAll('.lv-progress').forEach(function (b) {
                 b.onclick = function (e) {
@@ -549,6 +598,11 @@ function lvStreamPaint(state, final) {
         }
     }
     if (!final) return;
+    if (state.relatedHidden > 0 && !document.getElementById('lvRelatedMore')) {
+        resultsDiv.insertAdjacentHTML('beforeend',
+            '<div id="lvRelatedMore" style="padding:10px 4px;color:#8b96a7;font-size:13px">还有 '
+            + state.relatedHidden + ' 条相关结果，换更精确的关键词再试</div>');
+    }
     state.shows = state.rendered;
     window.LVSEARCH_SHOWS = state.rendered;
     if (!state.rendered.length) {
