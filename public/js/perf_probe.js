@@ -357,8 +357,11 @@
     var list = readJSON(K, []);
     if (!Array.isArray(list)) list = [];
     var se = [], tt = [], det = [], navT = [], ok = 0, fail = 0, ab = 0, st = 0;
+    var cur = ver();
     list.forEach(function (e) {
       if (!e) return;
+      /* 只看本版本：升版后环形里还留着上一版的样本，混着算会把改前改后搅在一起 */
+      if (cur && e.ver && e.ver !== cur) return;
       if (e.kind === 'search' && e.t_first_paint) se.push(e.t_first_paint);
       if (e.kind === 'play' || e.kind === 'switch') {
         if (e.ok === 0) fail++;
