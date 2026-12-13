@@ -257,8 +257,8 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
             if(typeof showPositionRestoreHint === 'function') showPositionRestoreHint(savedPosition);
         } else {
             try {
-                const progressKey = 'videoProgress_' + currentVideoUrl;
-                const progressStr = localStorage.getItem(progressKey);
+                const progressKey = lvProgressKey(currentVideoUrl);
+                const progressStr = progressKey ? localStorage.getItem(progressKey) : null;
                 if (progressStr && dp && dp.video && dp.video.duration > 0) {
                     const progress = JSON.parse(progressStr);
                     if (progress && typeof progress.position === 'number' && progress.position > 10 && progress.position < dp.video.duration - 2) {

@@ -90,16 +90,25 @@ function startProgressSaveInterval() {
     progressSaveInterval = setInterval(saveCurrentProgress, 30000);
 }
 
+/* 播放进度键的唯一实现：写、读、清三处都必须走这里。
+   键 = videoProgress_ + encodeURIComponent(URL)，手机 / 电视 / 网页版共用同一条规则。
+   3.4.2 之前的 bug：写用编码后的 URL、读用原始 URL，兜底续播永不命中。 */
+function lvProgressKey(url) {
+    url = String(url || '');
+    if (!url) return '';
+    return 'videoProgress_' + encodeURIComponent(url);
+}
+
 var lvLastSavedPos = -1;
 function saveCurrentProgress() {
     // Assumes dp, currentVideoTitle, currentEpisodeIndex, currentVideoUrl are global
-    // Assumes getVideoId is global or imported
     if (!dp || !dp.video) return;
     const currentTime = dp.video.currentTime;
     const duration = dp.video.duration;
     if (!duration || currentTime < 1) return;
 
-    const progressKey = `videoProgress_${getVideoId()}`;
+    const progressKey = lvProgressKey(currentVideoUrl);
+    if (!progressKey) return;
     const progressData = { position: currentTime, duration: duration, timestamp: Date.now() };
     try {
         localStorage.setItem(progressKey, JSON.stringify(progressData));
@@ -124,18 +133,13 @@ function saveCurrentProgress() {
 }
 
 function clearVideoProgress() {
-    // Assumes getVideoId is global or imported
-    const progressKey = `videoProgress_${getVideoId()}`;
+    const progressKey = lvProgressKey(currentVideoUrl);
+    lvLastSavedPos = -1; /* 下一次 tick 立即重写记录层，别等 30 秒后才对齐 */
+    if (!progressKey) return;
     try {
         localStorage.removeItem(progressKey);
         console.log('已清除播放进度记录');
     } catch (e) { console.error('清除播放进度记录失败', e); }
-}
-
-function getVideoId() {
-    // Assumes currentVideoUrl, currentVideoTitle, currentEpisodeIndex are global
-    if (currentVideoUrl) return `${encodeURIComponent(currentVideoUrl)}`;
-    return `${encodeURIComponent(currentVideoTitle)}_${currentEpisodeIndex}`;
 }
 
 function setupLongPressSpeedControl() {

@@ -134,6 +134,8 @@ function showPositionRestoreHint(position) {
         btn.addEventListener('click', function (ev) {
             ev.preventDefault();
             ev.stopPropagation();
+            /* 从头播 = 丢弃旧进度：清本机键，记录层由下一次 tick（≤30s）重写为真实位置 */
+            if (typeof clearVideoProgress === 'function') clearVideoProgress();
             try { if (dp && dp.seek) dp.seek(0); } catch (e) {}
             try { if (dp && dp.play) dp.play(); } catch (e) {}
             hint.remove();

@@ -563,8 +563,8 @@ function initPlayer(videoUrl, sourceCode) {
         } else {
             // 否则尝试从本地存储恢复播放进度
             try {
-                const progressKey = 'videoProgress_' + currentVideoUrl; // Use currentVideoUrl for unique key
-                const progressStr = localStorage.getItem(progressKey);
+                const progressKey = lvProgressKey(currentVideoUrl); // 与写入端同一条键规则
+                const progressStr = progressKey ? localStorage.getItem(progressKey) : null;
                 if (progressStr && dp && dp.video && dp.video.duration > 0) {
                     const progress = JSON.parse(progressStr);
                     if (
@@ -1220,7 +1220,8 @@ function saveCurrentProgress() {
     if (!duration || currentTime < 1) return;
 
     // 在localStorage中保存进度
-    const progressKey = `videoProgress_${getVideoId()}`;
+    const progressKey = lvProgressKey(currentVideoUrl);
+    if (!progressKey) return;
     const progressData = {
         position: currentTime,
         duration: duration,
@@ -1376,7 +1377,8 @@ function setupLongPressSpeedControl() {
 
 // 清除视频进度记录
 function clearVideoProgress() {
-    const progressKey = `videoProgress_${getVideoId()}`;
+    const progressKey = lvProgressKey(currentVideoUrl);
+    if (!progressKey) return;
     try {
         localStorage.removeItem(progressKey);
         console.log('已清除播放进度记录');
@@ -1385,14 +1387,11 @@ function clearVideoProgress() {
     }
 }
 
-// 获取视频唯一标识
-function getVideoId() {
-    // 使用视频标题和集数索引作为唯一标识
-    // If currentVideoUrl is available and more unique, prefer it. Otherwise, fallback.
-    if (currentVideoUrl) {
-         return `${encodeURIComponent(currentVideoUrl)}`;
-    }
-    return `${encodeURIComponent(currentVideoTitle)}_${currentEpisodeIndex}`;
+// 播放进度键的唯一实现：写、读、清三处都必须走这里（与 App 版 same 规则）
+function lvProgressKey(url) {
+    url = String(url || '');
+    if (!url) return '';
+    return 'videoProgress_' + encodeURIComponent(url);
 }
 
 let controlsLocked = false;
