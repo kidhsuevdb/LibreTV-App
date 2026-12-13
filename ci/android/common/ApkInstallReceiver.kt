@@ -47,9 +47,9 @@ class ApkInstallReceiver : BroadcastReceiver() {
     @Suppress("DEPRECATION")
     private fun confirmIntent(intent: Intent): Intent? =
         if (Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(PackageInstaller.EXTRA_INTENT, Intent::class.java)
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
         } else {
-            intent.getParcelableExtra(PackageInstaller.EXTRA_INTENT)
+            intent.getParcelableExtra(Intent.EXTRA_INTENT)
         }
 
     private fun write(context: Context, phase: String, msg: String) {
