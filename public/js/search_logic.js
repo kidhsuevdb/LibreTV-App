@@ -480,10 +480,14 @@ function lvStreamPaint(state, final) {
     }
     var shows = (ranked && ranked.shows) || [];
     var fresh = [];
+    /* 4s 内只上「严格命中 + 有源」的卡：先到先占位会把「狂飙到古代」「繁花错」这种
+       前缀衍生、或者只有网页的卡排到第一张，用户点开发现不是那部。4s 后放宽，宁可快。 */
+    var strict = !final && (Date.now() - (state.started || Date.now())) < 4000;
     for (var i = 0; i < shows.length; i++) {
         var s = shows[i];
         var k = s.base || s.title;
         if (!k || state.renderedKeys[k]) continue;
+        if (strict && (!s.hasNative || s.tier > 1)) continue;
         state.renderedKeys[k] = 1;
         state.rendered.push(s);
         fresh.push(s);

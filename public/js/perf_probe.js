@@ -76,7 +76,8 @@
     } catch (e) { return ''; }
   }
   function ver() {
-    try { return (window.SITE_CONFIG && SITE_CONFIG.version) || ''; } catch (e) { return ''; }
+    /* SITE_CONFIG 是顶层 const，不在 window 上，写成 window.SITE_CONFIG 永远是空 */
+    try { return (typeof SITE_CONFIG !== 'undefined' && SITE_CONFIG && SITE_CONFIG.version) || ''; } catch (e) { return ''; }
   }
   function base() {
     return { ver: ver(), sid: sid(), did: did(), bucket: bucket() };
