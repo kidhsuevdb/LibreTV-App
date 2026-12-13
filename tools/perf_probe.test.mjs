@@ -24,6 +24,7 @@ function makeEnv(opts) {
     };
   }
   let clock = opts.clock || 0;
+  const base = Date.now();
   const handlers = {};
   if (opts.flags) store.set('lvFlags', JSON.stringify(opts.flags));
   const sandbox = {
@@ -40,7 +41,7 @@ function makeEnv(opts) {
       addEventListener: () => {}
     },
     performance: {
-      timeOrigin: 1000,
+      timeOrigin: base,
       now: () => clock
     },
     addEventListener: (name, fn) => { (handlers[name] = handlers[name] || []).push(fn); }
@@ -55,7 +56,7 @@ function makeEnv(opts) {
     handlers,
     advance: (ms) => { clock += ms; },
     setClock: (v) => { clock = v; },
-    now: () => 1000 + clock,
+    now: () => base + clock,
     events: () => JSON.parse(store.get('lvPerfV1') || '[]'),
     fire: (name) => (handlers[name] || []).forEach((f) => f())
   };

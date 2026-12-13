@@ -1,0 +1,97 @@
+{
+  "generatedAt": "2026-12-13T23:28:42.695Z",
+  "note": "由 jsdom 运行 4.4.0 真实代码路径生成；不是真机行为，证据等级=逻辑正确",
+  "deadclick": {
+    "record": {
+      "sel": "#home-refresh",
+      "el": "刷新",
+      "page": "首页",
+      "suspect": 0,
+      "dead": 1,
+      "last": 1797204519822
+    },
+    "summary": {
+      "at": 1797204519822,
+      "sels": 1,
+      "dead": 1,
+      "suspect": 0,
+      "top": [
+        {
+          "sel": "#home-refresh",
+          "el": "刷新",
+          "page": "首页",
+          "suspect": 0,
+          "dead": 1,
+          "last": 1797204519822
+        }
+      ]
+    }
+  },
+  "funnel": {
+    "record": {
+      "sid": "esb8mi",
+      "at": 1797204522690,
+      "title": "庆余年",
+      "id": "123",
+      "source": "甲资源",
+      "c2d": 122,
+      "d2p": 341,
+      "p2s": 2103,
+      "total": 2566
+    },
+    "line": "点卡 122ms → 详情 341ms → 起播 2.1s（n=1）"
+  },
+  "flags": {
+    "from": "LVPerf 事件 envelope",
+    "value": {
+      "stream": 1,
+      "emptyState": 1,
+      "bootV2": 1,
+      "page2": 1,
+      "split": 1,
+      "timeout": 1,
+      "perf": 1,
+      "tvCinema": 1,
+      "health3": 1,
+      "srcState": 1,
+      "deadclick": 1,
+      "funnel": 1,
+      "settingsIA": 0
+    },
+    "human": "流式搜索 开 · 空态说明 开 · 单文档起播 开 · 条件补页 开 · 同名拆分/折叠 开 · 起播超时收紧 开 · 性能埋点 开 · 三段式体检 开 · 源三态保护 开 · 死点击计数 开 · 操作链漏斗 开 · 设置页合并 关"
+  },
+  "emptyReason": {
+    "record": {
+      "kind": "empty",
+      "ts": 1797204517807,
+      "reason": "all_failed",
+      "page": "search",
+      "ver": "",
+      "sid": "esb8mi",
+      "did": "jqn0tqzn",
+      "bucket": "4g|9.9",
+      "flags": {
+        "stream": 1,
+        "emptyState": 1,
+        "bootV2": 1,
+        "page2": 1,
+        "split": 1,
+        "timeout": 1,
+        "perf": 1,
+        "tvCinema": 1,
+        "health3": 1,
+        "srcState": 1,
+        "deadclick": 1,
+        "funnel": 1,
+        "settingsIA": 0
+      }
+    },
+    "all": {
+      "unreach": 1,
+      "noresult": 0,
+      "filtered": 0,
+      "nosource": 0,
+      "other": 0
+    }
+  }
+}

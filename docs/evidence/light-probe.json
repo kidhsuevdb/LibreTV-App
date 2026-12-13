@@ -1,0 +1,330 @@
+{
+  "at": "2026-12-13T23:28:37.752Z",
+  "total": 32,
+  "ok": 13,
+  "timeout": 9,
+  "empty": 0,
+  "error": 10,
+  "results": [
+    {
+      "id": "dyttzy",
+      "name": "电影天堂资源",
+      "url": "http://caiji.dyttzyapi.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4502,
+      "kind": "timeout"
+    },
+    {
+      "id": "ruyi",
+      "name": "如意资源",
+      "url": "https://cj.rycjapi.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4500,
+      "kind": "timeout"
+    },
+    {
+      "id": "bfzy",
+      "name": "暴风资源",
+      "url": "https://bfzyapi.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4502,
+      "kind": "timeout"
+    },
+    {
+      "id": "tyyszy",
+      "name": "天涯资源",
+      "url": "https://tyyszy.com",
+      "http": 200,
+      "ok": false,
+      "list": -1,
+      "ms": 918,
+      "kind": "not-json"
+    },
+    {
+      "id": "xiaomaomi",
+      "name": "小猫咪资源",
+      "url": "https://zy.xiaomaomi.cc",
+      "http": 502,
+      "ok": false,
+      "list": -1,
+      "ms": 1561,
+      "kind": "not-json"
+    },
+    {
+      "id": "ffzy",
+      "name": "非凡影视",
+      "url": "https://ffzy.tv",
+      "http": 200,
+      "ok": true,
+      "list": 8,
+      "ms": 1049,
+      "kind": "ok"
+    },
+    {
+      "id": "heimuer",
+      "name": "黑木耳",
+      "url": "https://json.heimuer.xyz",
+      "http": 200,
+      "ok": false,
+      "list": -1,
+      "ms": 1176,
+      "kind": "not-json"
+    },
+    {
+      "id": "zy360",
+      "name": "360资源",
+      "url": "https://360zy.com",
+      "http": 200,
+      "ok": true,
+      "list": 3,
+      "ms": 779,
+      "kind": "ok"
+    },
+    {
+      "id": "wolong",
+      "name": "卧龙资源",
+      "url": "https://wolongzyw.com",
+      "http": 200,
+      "ok": false,
+      "list": -1,
+      "ms": 1211,
+      "kind": "not-json"
+    },
+    {
+      "id": "hwba",
+      "name": "华为吧资源",
+      "url": "https://cjhwba.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 280,
+      "kind": "error"
+    },
+    {
+      "id": "jisu",
+      "name": "极速资源",
+      "url": "https://jszyapi.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4501,
+      "kind": "timeout"
+    },
+    {
+      "id": "dbzy",
+      "name": "豆瓣资源",
+      "url": "https://dbzy.com",
+      "http": 404,
+      "ok": false,
+      "list": -1,
+      "ms": 1012,
+      "kind": "not-json"
+    },
+    {
+      "id": "mozhua",
+      "name": "魔爪资源",
+      "url": "https://mozhuazy.com",
+      "http": 200,
+      "ok": false,
+      "list": -1,
+      "ms": 1192,
+      "kind": "not-json"
+    },
+    {
+      "id": "mdzy",
+      "name": "魔都资源",
+      "url": "https://www.mdzyapi.com",
+      "http": 200,
+      "ok": true,
+      "list": 3,
+      "ms": 924,
+      "kind": "ok"
+    },
+    {
+      "id": "zuid",
+      "name": "最大资源",
+      "url": "https://api.zuidapi.com",
+      "http": 200,
+      "ok": true,
+      "list": 20,
+      "ms": 763,
+      "kind": "ok"
+    },
+    {
+      "id": "yinghua",
+      "name": "樱花资源",
+      "url": "https://m3u8.apiyhzy.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4501,
+      "kind": "timeout"
+    },
+    {
+      "id": "baidu",
+      "name": "百度云资源",
+      "url": "https://api.apibdzy.com",
+      "http": 200,
+      "ok": true,
+      "list": 2,
+      "ms": 1593,
+      "kind": "ok"
+    },
+    {
+      "id": "wujin",
+      "name": "无尽资源",
+      "url": "https://api.wujinapi.com",
+      "http": 200,
+      "ok": true,
+      "list": 20,
+      "ms": 1105,
+      "kind": "ok"
+    },
+    {
+      "id": "wwzy",
+      "name": "旺旺短剧",
+      "url": "https://wwzy.tv",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4500,
+      "kind": "timeout"
+    },
+    {
+      "id": "ikun",
+      "name": "iKun资源",
+      "url": "https://ikunzyapi.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 773,
+      "kind": "error"
+    },
+    {
+      "id": "hongniu",
+      "name": "红牛资源",
+      "url": "https://www.hongniuzy2.com",
+      "http": 200,
+      "ok": true,
+      "list": 8,
+      "ms": 1008,
+      "kind": "ok"
+    },
+    {
+      "id": "lzizy",
+      "name": "量子资源",
+      "url": "https://lzizy1.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4502,
+      "kind": "timeout"
+    },
+    {
+      "id": "hhzy",
+      "name": "火狐资源",
+      "url": "https://hhzyapi.com",
+      "http": 200,
+      "ok": true,
+      "list": 8,
+      "ms": 1130,
+      "kind": "ok"
+    },
+    {
+      "id": "jyzy",
+      "name": "金鹰资源",
+      "url": "https://jyzyapi.com",
+      "http": 200,
+      "ok": true,
+      "list": 8,
+      "ms": 781,
+      "kind": "ok"
+    },
+    {
+      "id": "huya",
+      "name": "虎牙资源",
+      "url": "https://www.huyaapi.com",
+      "http": 200,
+      "ok": true,
+      "list": 8,
+      "ms": 852,
+      "kind": "ok"
+    },
+    {
+      "id": "iqiyi",
+      "name": "爱奇艺资源",
+      "url": "https://iqiyizyapi.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 315,
+      "kind": "error"
+    },
+    {
+      "id": "subo",
+      "name": "速播资源",
+      "url": "https://subocj.com",
+      "http": 200,
+      "ok": true,
+      "list": 8,
+      "ms": 1093,
+      "kind": "ok"
+    },
+    {
+      "id": "guangsu",
+      "name": "光速资源",
+      "url": "https://api.guangsuapi.com",
+      "http": 200,
+      "ok": true,
+      "list": 8,
+      "ms": 1144,
+      "kind": "ok"
+    },
+    {
+      "id": "dyttcj",
+      "name": "天堂资源",
+      "url": "https://api.dyttcj.com",
+      "http": 200,
+      "ok": true,
+      "list": 7,
+      "ms": 820,
+      "kind": "ok"
+    },
+    {
+      "id": "ffzy1",
+      "name": "非凡备用",
+      "url": "https://ffzy1.tv",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4501,
+      "kind": "timeout"
+    },
+    {
+      "id": "wujinme",
+      "name": "无尽备用",
+      "url": "https://api.wujinapi.me",
+      "http": 403,
+      "ok": false,
+      "list": -1,
+      "ms": 819,
+      "kind": "not-json"
+    },
+    {
+      "id": "lziapi",
+      "name": "量子备用",
+      "url": "https://cj.lziapi.com",
+      "http": 0,
+      "ok": false,
+      "list": -1,
+      "ms": 4501,
+      "kind": "timeout"
+    }
+  ]
+}

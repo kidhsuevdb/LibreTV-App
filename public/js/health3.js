@@ -22,6 +22,11 @@
   var K_UNDO = 'lvCheckUndoV2';
   var running = false;
   var cancelled = false;
+  var traceLog = [];
+  function note(s) {
+    try { traceLog.push({ t: Date.now(), s: String(s) }); } catch (e) {}
+    if (traceLog.length > 400) traceLog = traceLog.slice(traceLog.length - 400);
+  }
 
   function $(id) { return document.getElementById(id); }
   function toast(m, t) { if (typeof showToast === 'function') showToast(m, t || 'info'); }
@@ -96,7 +101,8 @@
   function setStage(n, text) {
     var u = panel();
     u.title.textContent = '体检 · 第 ' + n + '/3 段';
-    if (text) u.meta.textContent = text;
+    note('== 第 ' + n + '/3 段');
+    if (text) { u.meta.textContent = text; note(text); }
   }
   function setProgress(done, total, current) {
     var u = panel();
@@ -104,6 +110,7 @@
     u.meta.textContent = '第 ' + done + '/' + total + ' 个' + (current ? ' · ' + current : '');
   }
   function logLine(text, ok) {
+    note(text);
     var u = panel();
     var d = document.createElement('div');
     d.style.color = ok === true ? '#34d399' : (ok === false ? '#f87171' : '#9aa4b5');
@@ -142,9 +149,11 @@
       + '<br>跑完只按三态规则改「自动」的源；你手动开关过的只会收到建议。</div>'
       + '<div style="display:flex;gap:8px;margin-top:14px"><button type="button" data-no style="flex:1;padding:9px;border-radius:8px;border:1px solid #2d3748;background:#1e2534;color:#dbe3f0;font-size:13px">取消</button>'
       + '<button type="button" data-yes style="flex:1;padding:9px;border-radius:8px;border:1px solid #be185d;background:#be185d;color:#fff;font-size:13px">开始体检</button></div>';
+    var started = false;
     var s = simpleSheet('体检前确认', html, function (m, close) {
-      m.querySelector('[data-no]').addEventListener('click', close);
-      m.querySelector('[data-yes]').addEventListener('click', function () { close(); cb(); });
+      m.querySelector('[data-no]').addEventListener('click', function () { close(); running = false; });
+      m.querySelector('[data-x]').addEventListener('click', function () { if (!started) running = false; });
+      m.querySelector('[data-yes]').addEventListener('click', function () { started = true; close(); cb(); });
     });
     return s;
   }
@@ -171,9 +180,14 @@
       + '<div style="display:flex;gap:8px;margin-top:14px">'
       + '<button type="button" data-skip style="flex:1;padding:9px;border-radius:8px;border:1px solid #2d3748;background:#1e2534;color:#dbe3f0;font-size:13px">先不处理</button>'
       + '<button type="button" data-ok style="flex:1;padding:9px;border-radius:8px;border:1px solid #be185d;background:#be185d;color:#fff;font-size:13px">完成</button></div>';
+    var answered = false;
     simpleSheet('首次体检 · 待确认 ' + fails.length + ' 个源', html, function (m, close) {
-      m.querySelector('[data-skip]').addEventListener('click', function () { close(); cb(null); });
+      m.querySelector('[data-x]').addEventListener('click', function () {
+        if (!answered) { answered = true; cb(null); }
+      });
+      m.querySelector('[data-skip]').addEventListener('click', function () { answered = true; close(); cb(null); });
       m.querySelector('[data-ok]').addEventListener('click', function () {
+        answered = true;
         var ids = [];
         var boxes = m.querySelectorAll('[data-off]');
         for (var k = 0; k < boxes.length; k++) {
@@ -206,6 +220,7 @@
       ? ('网页源 可搜 ' + webRes.ok + ' / 不可达 ' + webRes.unreachable + ' / 需登录 ' + webRes.login)
       : '网页源 未探测';
     var text = s1 + ' · ' + s2;
+    note('完成：' + text);
     var suggestions = (applied && applied.suggestions) || [];
     writeJSON(K_RUN, {
       at: Date.now(), cancelled: false, text: text,
@@ -288,7 +303,7 @@
     }, 6).then(function (res) {
       if (cancelled) { finish({ onDone: opts.onDone }, null, null); return; }
       results = res.results || results;
-      logLine('第 1 段完成：' + results.length + ' 个源，' + ms(done) + '，通过 ' + results.filter(function (x) { return x.ok; }).length + ' 个', true);
+      logLine('第 1 段完成：' + results.length + ' 个源，' + ms(t0) + '，通过 ' + results.filter(function (x) { return x.ok; }).length + ' 个', true);
       stage2(webOn(), results, opts);
     }).catch(function (e) {
       logLine('第 1 段出错：' + (e && e.message ? e.message : e), false);
@@ -393,6 +408,7 @@
     run: run,
     lastRun: lastRun,
     isRunning: isRunning,
+    trace: function () { return traceLog.slice(); },
     cancel: function () { cancelled = true; try { if (window.LVSourcePool && LVSourcePool._cancel) LVSourcePool._cancel(); } catch (e) {} },
     costText: function () {
       var a = 0, b = 0;

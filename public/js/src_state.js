@@ -126,8 +126,13 @@
       var st = d.map[r.id] || 'auto';
       var was = before.indexOf(r.id) >= 0;
       if (st === 'auto') {
-        if (r.ok) { add(r.id); if (!was) enabled.push(r.id); }
-        else { del(r.id); if (was) disabled.push(r.id); }
+        if (r.ok) {
+          add(r.id);
+          if (was) unchanged.push(r.id); else enabled.push(r.id);
+        } else {
+          del(r.id);
+          if (was) disabled.push(r.id); else unchanged.push(r.id);
+        }
       } else if (st === 'manual_on') {
         add(r.id);
         if (r.ok) unchanged.push(r.id);
