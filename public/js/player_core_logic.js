@@ -139,7 +139,7 @@ function finishPlayerInit() {
 function lvSwitchToSource(url, idx, pos, sourceName, sourceId, eps) {
     try {
         if (!url) return false;
-        if (typeof saveCurrentProgress === 'function' && window.dp && dp.video) saveCurrentProgress();
+        if (typeof saveCurrentProgress === 'function' && dp && dp.video) saveCurrentProgress();
         var i = parseInt(idx, 10);
         if (!isFinite(i) || i < 0) i = 0;
         if (eps && eps.length) {
@@ -168,8 +168,9 @@ function lvSwitchToSource(url, idx, pos, sourceName, sourceId, eps) {
 
         try { if (currentHls && currentHls.destroy) currentHls.destroy(); } catch (e) {}
         currentHls = null;
-        try { if (window.dp && dp.destroy) dp.destroy(); } catch (e) {}
+        try { if (dp && dp.destroy) dp.destroy(); } catch (e) {}
         dp = null;
+        try { window.__lvdp = null; } catch (e) {}
 
         var loading = document.getElementById('loading');
         if (loading) { loading.style.display = 'flex'; loading.innerHTML = '<div class="loading-spinner"></div>'; }

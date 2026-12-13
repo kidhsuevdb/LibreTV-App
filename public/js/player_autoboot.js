@@ -36,7 +36,7 @@
   }
   function playing() {
     try {
-      var v = window.dp && window.dp.video;
+      var v = window.__lvdp && window.__lvdp.video;
       return !!(v && v.readyState >= 2 && v.currentTime > 0.3 && !v.paused);
     } catch (e) { return false; }
   }
@@ -67,7 +67,8 @@
     switched = true;
     var pos = POS;
     try {
-      if (window.dp && dp.video && dp.video.currentTime > 10) pos = Math.floor(dp.video.currentTime);
+      var vv = window.__lvdp && window.__lvdp.video;
+      if (vv && vv.currentTime > 10) pos = Math.floor(vv.currentTime);
     } catch (e) {}
     var ok = false;
     try {
