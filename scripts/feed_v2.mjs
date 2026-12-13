@@ -116,8 +116,12 @@ function strip(it) {
     reason: reasonOf(it),
     url: it.url || '',
     eps: it.eps || [],
-    sid: it.sid || '',
-    vid: it.vid || '',
+    /* 4.3.0 客户端看到 sid+vid 会当短剧；普通条目用 source_code/vod_id 传，
+       避免旧包把正片误送进短剧库。短剧条目在下面单独保留 sid/vid。 */
+    sid: '',
+    vid: '',
+    source_code: it.sid || '',
+    vod_id: it.vid || '',
     type: it.type || 'tv',
     action: 'play',
     first_seen: it.first_seen || '',

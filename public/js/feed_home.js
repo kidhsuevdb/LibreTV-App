@@ -366,8 +366,8 @@
           reason: Array.isArray(it.reason) ? it.reason : [],
           url: it.url || '',
           eps: eps,
-          sid: it.sid || '',
-          vid: it.vid || '',
+          sid: it.sid || it.source_code || '',
+          vid: it.vid || it.vod_id || '',
           type: it.type || 'tv',
           action: action,
           first_seen: it.first_seen || '',
@@ -459,7 +459,7 @@
       return;
     }
     if (it.url && typeof window.playVideo === 'function') {
-      window.playVideo(it.url, it.title, it.sid || '', 0, it.cover || '');
+      window.playVideo(it.url, it.title, it.sid || it.source_code || '', 0, it.cover || '');
     }
   };
 
