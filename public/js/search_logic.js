@@ -166,13 +166,17 @@ function lvAnyRelevant(items, plan) {
 /* 4.3.0：这一页里有没有「就是这部片」的条目；补页的触发与停止都靠它。 */
 function lvStrictItems(items, state) {
     if (!items || !items.length || !window.LVSearchRank || !LVSearchRank.strictHit) return false;
+    var refs = null;
+    try { if (LVSearchRank.buildRefs) refs = LVSearchRank.buildRefs(state.query, state.canon); } catch (e0) {}
     for (var i = 0; i < items.length; i++) {
         var t = String(items[i] && items[i].vod_name || '');
         if (!t) continue;
         if (items[i].source_code && String(items[i].source_code).indexOf('web:') === 0 && LVSearchRank.cleanWebTitle) {
             t = LVSearchRank.cleanWebTitle(t);
         }
-        if (LVSearchRank.strictHit(t, state.query, state.canon)) return true;
+        if (refs && LVSearchRank.strictHitRefs) {
+            if (LVSearchRank.strictHitRefs(t, refs)) return true;
+        } else if (LVSearchRank.strictHit(t, state.query, state.canon)) return true;
     }
     return false;
 }
@@ -206,6 +210,7 @@ function lvRunBackend(state, b, queries) {
                 b.total = r.total || 0;
                 b.page1Count = (r.items || []).length;
                 b.strict = lvStrictItems(r.items || [], state);
+                lvPage2Maybe(state, b);
             }
             try { if (window.LVPerf) LVPerf.searchBackend(b.id, r.ms, r.status, r.http, r.page || 1); } catch (e0) {}
             var hit = lvAnyRelevant(r.items || [], state.plan);
@@ -591,6 +596,10 @@ function lvStreamPaint(state, final) {
         if (countEl) countEl.textContent = String(state.rendered.length);
         state.shows = state.rendered;
         window.LVSEARCH_SHOWS = state.rendered;
+        if (!state.painted && state.rendered.length) {
+            state.painted = true;
+            try { lvPage2Kick(state); } catch (eK) {}
+        }
         /* 收遮罩只绑“第一条到达”，不绑 settle，也不绑 12s */
         if (!start) {
             try { if (window.LVPerf) LVPerf.searchPaint(); } catch (eP) {}
@@ -671,6 +680,7 @@ function lvFinishSearch(state, myId) {
     if (!state || state.id !== lvSearchSeq || myId !== lvSearchSeq || state.done) return;
     state.done = true;
     if (state.hardTimer) { clearTimeout(state.hardTimer); state.hardTimer = 0; }
+    state.page2 = state.page2Used || 0;
     try { lvPaint(state, true); } catch (e) {}
     try { if (window.LVPerf) LVPerf.searchDone(state); } catch (eP) {}
 }
@@ -685,13 +695,6 @@ function lvWaitHint(state) {
 /* B：补变体 → C：同音纠错 → C2：纠错后补搜。任一步被新搜索打断就退出。 */
 async function lvBackgroundPhases(state, plan, myId) {
     function alive() { return state.id === lvSearchSeq && myId === lvSearchSeq && !state.done; }
-
-    /* 补页先行：它是召回的主收益；B/C 仍然在后面跑，不抢首卡。 */
-    if (lvFlagOn('page2') && alive()) {
-        await lvPage2Phase(state, myId);
-        if (!alive()) return;
-        await lvPaint(state, false);
-    }
 
     if (plan.variants && plan.variants.length && alive()) {
         var missed = state.backends.filter(function (b) {
@@ -769,6 +772,53 @@ function lvPage2Mark(id, kind) {
         keys.slice(0, keys.length - 80).forEach(function (k) { delete m[k]; });
     }
     lvPage2Write(m);
+}
+
+/* 4.3.0-alpha4：补页不能等 A 全部结算——慢源会把 12s 顶满，补页永远没机会。
+   每个源第 1 页一回来就入队，4 个 worker 后台跑；首卡上屏前不抢带宽。 */
+function lvPage2Maybe(state, b) {
+    if (!state || !state.stream || state.done || !lvFlagOn('page2')) return;
+    if (!b || b.kind !== 'src' || b.strict) return;
+    if (!b.total || b.total <= (b.page1Count || 0)) return;
+    if (lvPage2Cooled(b.id)) return;
+    if ((state.page2Used || 0) >= (state.page2Budget || 0)) return;
+    if (b.page2Queued) return;
+    b.page2Queued = true;
+    b.page2Next = b.page2Next || 2;
+    state.page2Queue.push(b);
+    if (state.painted) lvPage2Kick(state);
+}
+
+function lvPage2Kick(state) {
+    if (!state || !state.stream || state.done || state.page2Running) return;
+    if (!state.page2Queue || !state.page2Queue.length) return;
+    state.page2Running = true;
+    function worker() {
+        if (state.done || state.id !== lvSearchSeq) return Promise.resolve();
+        if (!state.page2Queue.length || state.page2Used >= state.page2Budget) return Promise.resolve();
+        var b = state.page2Queue.shift();
+        var page = b.page2Next || 2;
+        state.page2Used++;
+        return lvFetchSource(b, state.plan.raw, page).then(function (r) {
+            if (state.done || state.id !== lvSearchSeq) return;
+            b.page2Queued = false;
+            if (r.http === 429 || r.http === 403) { lvPage2Mark(b.id, 'deg'); return; }
+            if (r.status === 'timeout' || r.status === 'error') { lvPage2Mark(b.id, 'cool'); return; }
+            var added = lvAddItems(state, r.items || [], b);
+            if (lvStrictItems(r.items || [], state)) { state.page2Hits = (state.page2Hits || 0) + 1; return; }
+            if (added && page < 3 && state.page2Used < state.page2Budget) {
+                b.page2Next = page + 1;
+                b.page2Queued = true;
+                state.page2Queue.push(b);
+            }
+        }).catch(function () {}).then(worker);
+    }
+    var ps = [];
+    for (var i = 0; i < 4; i++) ps.push(worker());
+    Promise.all(ps).then(function () {
+        state.page2Running = false;
+        if (state.page2Queue && state.page2Queue.length && !state.done && state.id === lvSearchSeq) lvPage2Kick(state);
+    });
 }
 
 async function lvPage2Phase(state, myId) {
@@ -854,8 +904,11 @@ async function search() {
             id: myId, plan: plan, query: query, items: [], seen: {},
             backends: lvBuildBackends(), phase: '', corrected: null, canon: [], sug: null,
             hint: window.__lvSearchHint || null, started: Date.now(), shows: [],
-            stream: lvFlagOn('stream'), rendered: [], renderedKeys: {}, paintTimer: 0
+            stream: lvFlagOn('stream'), rendered: [], renderedKeys: {}, paintTimer: 0,
+            page2Queue: [], page2Used: 0, page2Hits: 0, page2Running: false,
+            page2Budget: 0, painted: false
         };
+        state.page2Budget = Math.min(Math.floor(1.5 * state.backends.length), 20);
         lvSearchState = state;
         window.LVLastSearch = state;
         /* 整体 12s 硬顶从 T0 起算：不等 A 结算，否则最坏会拖成 6.5+12 */

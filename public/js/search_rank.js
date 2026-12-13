@@ -250,14 +250,16 @@
   /* 4.3.0：严格命中 = 去掉季号后的片名与查询（或规范名）完全相等。
      不看年份——年份交给 split/折叠；这里只回答「这是不是同一部片」。
      「狂飙之浴血玫瑰」base 不同，返回 false；「无间道」2002/2016 都返回 true。 */
-  function strictHit(title, query, canonicals) {
+  function strictHitRefs(title, refs) {
     var info = parseSeason(title);
-    if (!info.base) return false;
-    var refs = buildRefs(query, canonicals);
+    if (!info.base || !refs) return false;
     for (var i = 0; i < refs.length; i++) {
       if (refs[i].base && info.base === refs[i].base) return true;
     }
     return false;
+  }
+  function strictHit(title, query, canonicals) {
+    return strictHitRefs(title, buildRefs(query, canonicals));
   }
 
   /* 4.3.0：同名不同作品的拆分维度。类型取大类，年份按 5 年一桶；
@@ -354,7 +356,7 @@
         title: title,
         /* 4.3.0：非严格命中单独成簇，绝不并进真片卡；补页把衍生条目拉进来时，
            这是「狂飙能搜到，但搜出来不是错的」的最小保险。 */
-        strict: strictHit(title, query, canonicals)
+        strict: strictHitRefs(title, refs)
       };
     });
 
@@ -857,6 +859,7 @@
     buildRefs: buildRefs,
     tierOf: tierOf,
     strictHit: strictHit,
+    strictHitRefs: strictHitRefs,
     typeFamily: typeFamily,
     yearBucket: yearBucket,
     rank: rank,
