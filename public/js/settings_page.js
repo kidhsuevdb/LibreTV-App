@@ -538,10 +538,14 @@
       + '<div class="lv-set-row" style="border-bottom:0"><div id="lvPerfBoard" style="width:100%;font-size:15px;line-height:1.9;color:#cbd5e1;font-variant-numeric:tabular-nums"></div></div>'
       + '<div class="lv-set-row" id="lvSetUpdRow" style="display:none;border-bottom:0">'
       + '<div class="lv-set-sub" id="lvSetUpdBox" style="width:100%"></div></div>'
+      + '<div class="lv-set-row" style="border-bottom:0"><div style="width:100%"><div class="lv-set-name">实验特性</div>'
+      + '<div class="lv-set-sub">出问题就关掉对应项，立刻回到旧行为（下一个动作生效）</div>'
+      + '<div id="lvFlagList" style="margin-top:6px"></div></div></div>'
       + '<div class="lv-set-row" style="border-bottom:0"><div><div class="lv-set-name" style="color:#f87171">重置所有数据</div>'
       + '<div class="lv-set-sub">清空源、记录和设置，回到首次安装</div></div>'
       + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>';
     $('lvSetCheck').addEventListener('click', checkUpdate);
+    renderFlags();
     $('lvSetReset').addEventListener('click', resetAll);
     /* 汇总上屏：电视没剪贴板也能看到四个数；手机用来一眼确认 */
     try {
@@ -579,6 +583,48 @@
         toast('导出失败：' + (e && e.message ? e.message : e), 'error');
       });
     });
+  }
+
+  /* 逃生开关：默认全开；关掉 = 回到旧行为。flag 在动作开始时读，不用重启 */
+  var FLAG_DEFS = [
+    { k: 'stream', name: '流式搜索', sub: '先到先显示；关掉＝等全部源结算再画' },
+    { k: 'emptyState', name: '空态说明', sub: '区分「源不可达」「源里没有」「被过滤」' },
+    { k: 'bootV2', name: '单文档起播', sub: '关掉＝回到旧的测速页起播' },
+    { k: 'perf', name: '性能埋点', sub: '只存本机；关掉不再记录样本' }
+  ];
+
+  function readFlags() {
+    try { return JSON.parse(localStorage.getItem('lvFlags') || '{}') || {}; } catch (e) { return {}; }
+  }
+  function writeFlags(f) {
+    try { localStorage.setItem('lvFlags', JSON.stringify(f || {})); } catch (e) {}
+  }
+  function renderFlags() {
+    var box = $('lvFlagList');
+    if (!box) return;
+    var f = readFlags();
+    var html = '';
+    FLAG_DEFS.forEach(function (d) {
+      var on = f[d.k] !== false;
+      html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #1f2733">'
+        + '<div style="flex:1;min-width:0"><div style="font-size:14px;color:#e5e7eb">' + d.name + '</div>'
+        + '<div style="font-size:12px;color:#8b96a7;line-height:1.5">' + d.sub + '</div></div>'
+        + '<button type="button" class="lv-set-btn" data-flag="' + d.k + '" '
+        + 'style="min-width:64px;color:' + (on ? '#34d399' : '#9aa4b2') + '">' + (on ? '已开' : '已关') + '</button></div>';
+    });
+    box.innerHTML = html;
+    var btns = box.querySelectorAll('[data-flag]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].onclick = function () {
+        var k = this.getAttribute('data-flag');
+        var cur = readFlags();
+        var on = cur[k] !== false;
+        cur[k] = !on;
+        writeFlags(cur);
+        renderFlags();
+        toast(FLAG_DEFS.filter(function (d) { return d.k === k; })[0].name + '：' + (on ? '已关' : '已开'), 'info');
+      };
+    }
   }
 
   function render() {
