@@ -85,6 +85,14 @@ jobs:
       - name: Prepare frontend (${{ matrix.variant }})
         run: node ci/prepare.mjs ${{ matrix.variant }}
 
+      - name: Version guard
+        # 检查更新比较的是 SITE_CONFIG.version；这里挡住「版本没注入」的包，
+        # 否则装完仍报旧版本，点更新会无限「发现新版本」自己。
+        run: |
+          V=$(node -p "require('./package.json').version")
+          grep -q "version: '$V'" public/js/config.js || { echo "✗ config.js 版本未注入（期望 $V）"; exit 1; }
+          echo "✓ 版本一致：$V"
+
       - name: Variant guard
         run: node ci/guard.mjs ${{ matrix.variant }}
 
@@ -210,15 +218,21 @@ jobs:
               };
             }
             if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
+            const notes=fs.readFileSync("release_notes.md","utf8").trim();
             const out={
               version:v,
-              notes:v+"：修复应用内安装：安装包先复制到公共 Download/LibreTV（MediaStore）再交给系统安装器，绕开一加等 ROM 读不了私有目录 content URI、误报「安装包已损坏」的问题；其余同 4.0.7。",
+              notes:notes,
               releasedAt:new Date().toISOString(),
               assets:map
             };
             fs.writeFileSync("out/update.json", JSON.stringify(out,null,2));
             console.log(JSON.stringify(out,null,1));
           '
+
+      - name: Make release body
+        run: |
+          cp release_notes.md out/release_body.md
+          printf '\n\n源码：kidhsuevdb/LibreTV-App@%s\n' "${{ github.sha }}" >> out/release_body.md
 
       - name: Publish release (both APKs + update.json)
         uses: softprops/action-gh-release@v2
@@ -228,14 +242,7 @@ jobs:
           files: |
             out/*.apk
             out/update.json
-          body: |
-            版本 ${{ env.VER }} · 手机 + 电视双包（同一份源码）· 单源构建
-            源码：kidhsuevdb/LibreTV-App@${{ github.sha }}
-            - **修复安装失败**：4.0.3–4.0.5 会报「Failed to find configured root that contains …/files/lvupdate/…」，原因是复用了 Tauri 的 FileProvider（只暴露 external/cache）；4.0.6 起用更新专用 `.lvupdate` provider
-            - **检查更新**：清单第一顺位是 ghfast，其后 jsDelivr、GitHub 直连；任一镜像失败自动换下一个
-            - **下载**：4 路 Range 分片并行，20 秒无数据视为停滞并切换；服务器不支持分片时自动退回单流
-            - 下载完成校验 sha256，再拉起系统安装器
-            - 播放器：倍速只留齿轮入口；右竖滑调系统媒体音量（4.0.4 起）
+          body_path: out/release_body.md
 
       - name: Sync update.json to main
         continue-on-error: true

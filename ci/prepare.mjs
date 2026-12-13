@@ -10,6 +10,23 @@ if (!['phone', 'tv'].includes(variant)) {
   process.exit(1);
 }
 
+/* 版本号只有一个事实源：package.json。
+   以前 SITE_CONFIG.version 靠手改，4.1.0 若忘记改，装完仍报旧版本，
+   检查更新会永远「发现新版本」自己、装完还是旧版本（自更新死循环）。
+   这里在构建期写死，两端都一样。 */
+const PKG = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+{
+  const p = 'public/js/config.js';
+  const src = fs.readFileSync(p, 'utf8');
+  const out = src.replace(/version:\s*'[^']*'/, `version: '${PKG.version}'`);
+  if (out === src && !src.includes(`version: '${PKG.version}'`)) {
+    console.error('✗ public/js/config.js 里找不到 version 字段，无法注入版本号');
+    process.exit(1);
+  }
+  fs.writeFileSync(p, out);
+  console.log('✓ 版本注入 SITE_CONFIG.version = ' + PKG.version);
+}
+
 const SHARED_SCRIPTS = [
   '    <script src="js/play_sources.js"></script>',
   '    <script src="js/player_boot.js"></script>'
