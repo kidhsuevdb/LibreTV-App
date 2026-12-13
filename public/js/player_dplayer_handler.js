@@ -142,6 +142,11 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
                         document.getElementById('loading').style.display = 'none';
                         document.getElementById('error').style.display = 'none';
                         if (dplayerErrorTimeout) { clearTimeout(dplayerErrorTimeout); dplayerErrorTimeout = null; }
+                        /* 4.1.0 埋点：首帧到达 = TTFF 结束 */
+                        try { if (window.LVPerf) { LVPerf.stallEnd(); LVPerf.mark('dec'); LVPerf.finish(''); } } catch (e) {}
+                    });
+                    videoElement.addEventListener('waiting', function() {
+                        try { if (window.LVPerf) LVPerf.stallStart(); } catch (e) {}
                     });
                     videoElement.addEventListener('timeupdate', function() { 
                         if (videoElement.currentTime > 1) {
@@ -158,6 +163,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
                     videoElement.disableRemotePlayback = false;
                     
                     hls.on(Hls.Events.MANIFEST_PARSED, function() { 
+                        try { if (window.LVPerf) LVPerf.mark('man'); } catch (e) {}
                         if (autoplayEnabled) {
                            videoElement.play().catch(e => console.warn('自动播放被阻止:', e));
                         }
@@ -219,7 +225,10 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
                         }
                         failPlayback('网络错误', '已重试3次');
                     });
-                    hls.on(Hls.Events.FRAG_LOADED, () => { document.getElementById('loading').style.display = 'none'; });
+                    hls.on(Hls.Events.FRAG_LOADED, (ev, data) => {
+                        document.getElementById('loading').style.display = 'none';
+                        try { if (window.LVPerf) LVPerf.frag(data); } catch (e) {}
+                    });
                     hls.on(Hls.Events.LEVEL_LOADED, () => { document.getElementById('loading').style.display = 'none'; });
                 }
             } // Explicitly no comma after customType if it's the last property of video

@@ -1,6 +1,7 @@
 /* 起播分流：auto=1 时先进测速页（player_gate.js），否则正常加载播放器模块 */
 (function () {
   'use strict';
+  try { if (window.LVPerf) LVPerf.boot(); } catch (e) {}
   var qs = new URLSearchParams(location.search);
   /* 封面随片走：带 pic 进来就记住，换集/换源时 history 还能留住海报 */
   window.__lvPlayPic = qs.get('pic') || window.__lvPlayPic || '';

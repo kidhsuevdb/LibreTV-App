@@ -66,6 +66,7 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic) {
         window.LVHist.push(videoInfo);
     }
 
+    try { if (window.LVPerf) LVPerf.click({ id: sourceCode, title: videoTitleForHistory, source: sourceName }); } catch (e) {}
     showVideoPlayer(playerUrl);
 }
 

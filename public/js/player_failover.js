@@ -124,6 +124,7 @@
       (ex.length ? ('&exclude=' + encodeURIComponent(ex.join(','))) : '');
     try { sessionStorage.setItem('lvauto:' + TITLE, String(state.autoCount)); } catch (e) {}
     toast(opts.auto ? ('已自动换到 ' + (item.sourceName || '备用源')) : ('正在切换到 ' + (item.sourceName || '')), 1800);
+    try { if (window.LVPerf) LVPerf.switchStart({ id: item.sourceId, source: item.sourceName }); } catch (e) {}
     setTimeout(function () { location.href = next; }, 160);
     return true;
   }
