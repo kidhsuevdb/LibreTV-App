@@ -263,10 +263,8 @@ function renderDoubanCardsAsCarousel(data, carouselTrackElement, type, tagForCon
         if (originalCoverUrl && originalCoverUrl.includes('doubanio.com')) {
             originalCoverUrl = originalCoverUrl.replace(/@.*?$/, '');
         }
+        /* App 没有 /proxy 路由：防盗链封面走 cover.js 的 fetch_image，这里只用占位兜底 */
         let proxiedCoverUrl = LV_COVER_FALLBACK;
-        if (typeof PROXY_URL !== 'undefined' && PROXY_URL && item.cover) {
-            proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover);
-        }
         card.innerHTML = `
             <div class="relative w-full aspect-[2/3] overflow-hidden cursor-pointer" onclick="fillAndSearchWithDouban('${safeTitle}')">
                 <img src="${originalCoverUrl}" data-cover="${originalCoverUrl}" alt="${safeTitle}" 
@@ -314,11 +312,8 @@ function renderCategoryGridCards(data, gridContainer) {
             coverImage = coverImage.replace(/@.*?$/, '');
         }
         
-        let proxiedCoverUrl = LV_COVER_FALLBACK; // Fallback for onerror
-        // Ensure the proxy logic uses the determined coverImage
-        if (typeof PROXY_URL !== 'undefined' && PROXY_URL && (item.cover_url || item.cover)) {
-            proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover_url || item.cover);
-        }
+        /* App 没有 /proxy 路由：防盗链封面走 cover.js 的 fetch_image，这里只用占位兜底 */
+        let proxiedCoverUrl = LV_COVER_FALLBACK;
 
         card.innerHTML = `
             <div class="relative w-full aspect-[2/3] overflow-hidden" onclick="fillAndSearchWithDouban('${safeTitle}')">
@@ -363,11 +358,8 @@ function renderDoubanSearchResultsGrid(data, gridContainer) {
             coverImage = coverImage.replace(/@.*?$/, '');
         }
 
-        let proxiedCoverUrl = LV_COVER_FALLBACK; // Fallback for onerror
-        // Ensure the proxy logic uses the determined coverImage
-        if (typeof PROXY_URL !== 'undefined' && PROXY_URL && (item.cover_url || item.cover)) {
-            proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover_url || item.cover);
-        }
+        /* App 没有 /proxy 路由：防盗链封面走 cover.js 的 fetch_image，这里只用占位兜底 */
+        let proxiedCoverUrl = LV_COVER_FALLBACK;
 
         card.innerHTML = `
             <div class="relative w-full aspect-[2/3] overflow-hidden" onclick="fillAndSearchWithDouban('${safeTitle}')">

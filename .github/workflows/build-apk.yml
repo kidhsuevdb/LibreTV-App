@@ -68,6 +68,11 @@ jobs:
           grep -m1 '"version"' src-tauri/tauri.conf.json
           grep -m1 '^version' src-tauri/Cargo.toml
 
+      - name: Channel boundary check
+        # 网页版（root，走 /proxy）与 App 版（public，走 Tauri IPC）是两套网络模型：
+        # 禁止彼此越界，并钉住播放进度键只有一条实现。详见 ci/boundary.mjs
+        run: node ci/boundary.mjs
+
       - name: Frontend deps
         run: npm install
 
