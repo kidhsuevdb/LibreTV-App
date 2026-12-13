@@ -392,8 +392,9 @@ function lvEmptyHtml(state) {
         actions = '<button type="button" class="lv-empty-btn primary" data-act="retry">重试</button>' + webBtns;
     } else if (reason === 'filtered') {
         title = '有结果，但被过滤了';
-        sub = '《' + q + '》的条目在源站有，但全被过滤规则挡住。关掉过滤再搜一次。';
-        actions = '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>' + webBtns;
+        sub = '《' + q + '》的条目在源站有，但全被过滤规则挡住。可以先打开原始结果，再决定。';
+        actions = '<button type="button" class="lv-empty-btn primary" data-act="raw">显示全部 ' + state.items.length + ' 条</button>'
+            + '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>' + webBtns;
     } else if (reason === 'no_backends') {
         title = '没有可用的源';
         sub = '选中的源都被判为不可用。去设置里重新启用几个。';
@@ -414,6 +415,34 @@ function lvEmptyHtml(state) {
         + '<div class="lv-empty-actions">' + actions + '</div>' + hint + '</div>';
 }
 
+function lvRawResults(state) {
+    var root = document.getElementById('results');
+    if (!root) return;
+    var items = (state.items || []).slice(0, 30);
+    var html = '<div style="padding:4px 2px 12px"><div class="lv-empty-sub" style="margin-bottom:8px">原始结果 · 共 ' + state.items.length + ' 条</div>';
+    for (var i = 0; i < items.length; i++) {
+        var it = items[i] || {};
+        var id = String(it.vod_id || '');
+        var name = String(it.vod_name || it.name || '');
+        var code = String(it.source_code || it.code || '');
+        if (!id || !name) continue;
+        html += '<button type="button" data-raw-i="' + i + '" style="display:flex;width:100%;align-items:center;gap:10px;text-align:left;background:#141419;border:1px solid #26262e;border-radius:10px;padding:10px 12px;margin-bottom:8px;color:#e9e9ee">'
+            + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px">' + lvSearchEsc(name) + '</span>'
+            + '<span style="flex:0 0 auto;font-size:11px;color:#8b8b95">打开</span></button>';
+    }
+    html += '</div>';
+    root.innerHTML = html;
+    var btns = root.querySelectorAll('[data-raw-i]');
+    for (var j = 0; j < btns.length; j++) {
+        btns[j].onclick = function () {
+            var k = parseInt(this.getAttribute('data-raw-i'), 10);
+            var x = items[k];
+            if (!x) return;
+            if (typeof showDetails === 'function') showDetails(String(x.vod_id || ''), String(x.vod_name || x.name || ''), String(x.source_code || x.code || ''));
+        };
+    }
+}
+
 function lvBindEmpty(state) {
     var root = document.getElementById('results');
     if (!root) return;
@@ -423,6 +452,7 @@ function lvBindEmpty(state) {
             var act = this.getAttribute('data-act');
             var url = this.getAttribute('data-web-url');
             if (act === 'kw') { lvFocusSearchInput(); return; }
+            if (act === 'raw') { lvRawResults(state); return; }
             if (act === 'retry') { lvSearchRetry(); return; }
             if (act === 'hint') {
                 if (window.LVShort && typeof LVShort.openDirect === 'function') LVShort.openDirect(state.hint);

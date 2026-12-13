@@ -184,9 +184,15 @@
       secondary +
       '</div>' +
       epHtml +
-      '<div style="font-size:11px;color:#6f6f78;line-height:1.6">' + (item.matchConfidence === 'low' ? '同名条目待确认，播放以源站为准' : '已验可播 · 链接来自源站，失效可换源') + '</div>' +
+      '<div style="font-size:11px;color:#6f6f78;line-height:1.6">' + (item.matchConfidence === 'low' && item.rating ? '同名条目待确认，播放以源站为准' : '已验可播 · 链接来自源站，失效可换源') + '</div>' +
       '</div></div>';
 
+    if (!document.getElementById('lvSheetStyle')) {
+      var st = document.createElement('style');
+      st.id = 'lvSheetStyle';
+      st.textContent = '#lvSheet img{width:100%;height:100%;object-fit:cover;display:block}#lvSheet button{font-family:inherit}#lvSheet button:focus{outline:2px solid #ff4f9a;outline-offset:2px}';
+      document.head.appendChild(st);
+    }
     var old = document.getElementById('lvSheetOverlay');
     if (old && old.parentNode) old.parentNode.removeChild(old);
     document.body.insertAdjacentHTML('beforeend', html);

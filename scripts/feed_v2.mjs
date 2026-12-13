@@ -52,7 +52,8 @@ for (const day of Object.keys(days).sort()) {
     const ch = chartByTitle.get(n) || null;
     const rate = String(it.rate || (ch && ch.rate) || '');
     const type = it.type || 'tv';
-    const latest = Math.max(0, Math.min(Number(it.latest_index) || eps.length - 1, eps.length - 1));
+    const rawLatest = Number(it.latest_index);
+    const latest = Math.max(0, Math.min(isFinite(rawLatest) && rawLatest >= 0 ? rawLatest : eps.length - 1, Math.min(eps.length, 240) - 1));
     const item = {
       title: it.title,
       cover: it.pic || (ch && ch.cover) || '',
@@ -101,7 +102,6 @@ function reasonOf(it) {
   if (it.episode) r.push(it.episode);
   if (it.type) r.push(typeLabel(it.type));
   if (it.rating) r.push('豆瓣 ' + it.rating);
-  else if (it.matchConfidence === 'low') r.push('同名条目待确认');
   return r.filter(Boolean).slice(0, 3);
 }
 function strip(it) {
@@ -139,11 +139,15 @@ const fallbackToday = pool.filter((x) => x.first_seen === latestDay);
 const sourceToday = todayItems.length ? todayItems : fallbackToday;
 
 /* 1. 今晚就看它：评分 + 更新速度 + 连载加权 */
-const scored = sourceToday.slice().sort((a, b) => {
-  const sa = (parseFloat(a.rating) || 0) * 10 + (a.is_ongoing ? 2 : 0) + (a.episodes_count > 1 ? 1 : 0);
-  const sb = (parseFloat(b.rating) || 0) * 10 + (b.is_ongoing ? 2 : 0) + (b.episodes_count > 1 ? 1 : 0);
-  return sb - sa;
-});
+function heroScore(x) {
+  return (parseFloat(x.rating) || 0) * 10
+    + (x.type === 'movie' ? 8 : 0)
+    + ((Number(x.episodes_count) || 1) <= 2 ? 5 : 0)
+    + (x.is_ongoing ? 2 : 0)
+    + (x.title ? 0 : -99);
+}
+const heroPool = sourceToday.filter((x) => (Number(x.episodes_count) || 1) <= 30);
+const scored = (heroPool.length ? heroPool : sourceToday).slice().sort((a, b) => heroScore(b) - heroScore(a));
 const hero = take(scored, 1)[0];
 if (hero) {
   const day = String(hero.first_seen || '').slice(5, 10) || '今日';
