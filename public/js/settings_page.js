@@ -446,6 +446,11 @@
         }
         return;
       }
+      if (ins.phase === 'done') {
+        tip('安装完成，如未自动重启请手动打开 LibreTV。');
+        clearInterval(updTimer); updTimer = null;
+        return;
+      }
       if (ins.phase === 'error') {
         tip('安装失败：' + (ins.msg || '未知错误'));
         clearInterval(updTimer); updTimer = null;
@@ -505,6 +510,9 @@
       + '<div class="lv-set-row"><div><div class="lv-set-name">LibreTV</div>'
       + '<div class="lv-set-sub" id="lvSetVer">版本 ' + esc(ver) + ' · ' + plat + '</div></div>'
       + '<button class="lv-set-btn" id="lvSetCheck" type="button">检查更新</button></div>'
+      + '<div class="lv-set-row"><div><div class="lv-set-name">性能诊断</div>'
+      + '<div class="lv-set-sub" id="lvSetPerfSub">起播 / 换源 / 卡顿样本（只在本机）</div></div>'
+      + '<button class="lv-set-btn" id="lvSetPerf" type="button">复制</button></div>'
       + '<div class="lv-set-row" id="lvSetUpdRow" style="display:none;border-bottom:0">'
       + '<div class="lv-set-sub" id="lvSetUpdBox" style="width:100%"></div></div>'
       + '<div class="lv-set-row" style="border-bottom:0"><div><div class="lv-set-name" style="color:#f87171">重置所有数据</div>'
@@ -512,6 +520,14 @@
       + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>';
     $('lvSetCheck').addEventListener('click', checkUpdate);
     $('lvSetReset').addEventListener('click', resetAll);
+    var pb = $('lvSetPerf');
+    if (pb) pb.addEventListener('click', function () {
+      var raw = window.LVPerf ? LVPerf.dump() : '[]';
+      var n = 0;
+      try { n = (JSON.parse(raw) || []).length; } catch (e) {}
+      copyText(raw);
+      toast('已复制 ' + n + ' 条性能样本', 'success');
+    });
   }
 
   function render() {

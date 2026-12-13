@@ -40,6 +40,11 @@ for (const f of fs.readdirSync(`ci/android/${variant}`)) {
   fs.writeFileSync(dst, kt);
   console.log('✓ 已放入 ApkUpdater.kt');
 
+  const rsrc = 'ci/android/common/ApkInstallReceiver.kt';
+  const rdst = path.join(path.dirname(DST_KT), 'ApkInstallReceiver.kt');
+  fs.writeFileSync(rdst, fs.readFileSync(rsrc, 'utf8').replace(/^package\s+\S+/m, 'package ' + PKG));
+  console.log('✓ 已放入 ApkInstallReceiver.kt');
+
   const xmlDir = `${MAIN}/res/xml`;
   fs.mkdirSync(xmlDir, { recursive: true });
   fs.writeFileSync(`${xmlDir}/lv_file_paths.xml`,
@@ -69,6 +74,15 @@ for (const f of fs.readdirSync(`ci/android/${variant}`)) {
       '            android:resource="@xml/lv_file_paths" />\n' +
       '    </provider>\n' +
       '    </application>'
+    );
+  }
+  if (!um.includes('ApkInstallReceiver')) {
+    um = um.replace(
+      '</application>',
+      '    <receiver\n' +
+      '            android:name=".ApkInstallReceiver"\n' +
+      '            android:exported="false" />\n' +
+      '</application>'
     );
   }
   if (um === fs.readFileSync(MANIFEST, 'utf8')) {
