@@ -58,7 +58,10 @@
       else localStorage.removeItem('lvSrcTestedAtV1');
     } catch (e) {}
     lsDel(K_UNDO);
-    try { if (window.LVSourceSettings && LVSourceSettings.render) LVSourceSettings.render(); } catch (e2) {}
+    try {
+      if (window.LVSourceSettings && LVSourceSettings.reloadSel) LVSourceSettings.reloadSel();
+      if (window.LVSourceSettings && LVSourceSettings.render) LVSourceSettings.render();
+    } catch (e2) {}
     hideNotice();
     toast('已恢复体检前的启用状态', 'success');
   }

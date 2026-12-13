@@ -48,6 +48,41 @@
     return Math.round(ok * 1000 / (ok + fail)) / 10;
   }
 
+  /* 上一个版本的起播/成功率：从环形里按 ver 分组算。
+     4.3.2 是第一次有体检卡，没有 lvHealthHist，但 4.3.1 的样本还在环里，
+     所以升级后第一次打开就能看到「4.3.1 → 4.3.2」的对比。 */
+  function prevFromSamples() {
+    if (!window.LVPerf || !LVPerf.dump) return null;
+    var list;
+    try { list = JSON.parse(LVPerf.dump() || '[]'); } catch (e) { return null; }
+    if (!Array.isArray(list) || !list.length) return null;
+    var cur = ver();
+    var groups = {};
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (!e || !e.ver || e.ver === cur) continue;
+      var g = groups[e.ver] || (groups[e.ver] = { ver: e.ver, tt: [], ok: 0, fail: 0, at: 0 });
+      if (e.ts > g.at) g.at = e.ts;
+      if (e.kind === 'play' || e.kind === 'switch') {
+        if (e.ok === 0) g.fail++;
+        else if (e.ttff) { g.ok++; g.tt.push(e.ttff); }
+      }
+    }
+    var best = null;
+    for (var k in groups) {
+      if (!groups[k].tt.length) continue;
+      if (!best || groups[k].at > best.at) best = groups[k];
+    }
+    if (!best) return null;
+    best.tt.sort(function (a, b) { return a - b; });
+    var idx = Math.round((best.tt.length - 1) * 0.5);
+    return {
+      ver: best.ver,
+      ttff: best.tt[idx],
+      rate: (best.ok + best.fail) ? Math.round(best.ok * 1000 / (best.ok + best.fail)) / 10 : -1
+    };
+  }
+
   /* ---------------- 生成 ---------------- */
   function build() {
     var ps = (window.LVPerf && LVPerf.summary) ? LVPerf.summary() : null;
@@ -119,6 +154,7 @@
     for (var i = hist.length - 1; i >= 0; i--) {
       if (hist[i] && hist[i].ver && hist[i].ver !== ver()) { prev = hist[i]; break; }
     }
+    if (!prev) prev = prevFromSamples();
     if (prev && prev.ttff && ps.ttff.n >= 3) {
       var d = ps.ttff.p50 - prev.ttff;
       if (Math.abs(d) >= 300) {

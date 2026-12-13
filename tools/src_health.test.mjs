@@ -117,6 +117,22 @@ function envCard(seed, perf, health) {
   ok(c.items.some((x) => /对比 4\.3\.1/.test(x.text)), '有上一版对比结论');
 }
 
+/* 6b. 没有历史卡时，从环形里按 ver 找上一版做对比 */
+{
+  const raw = [
+    { kind: 'play', ver: '4.3.1', ok: 1, ttff: 8000, ts: 1 },
+    { kind: 'play', ver: '4.3.1', ok: 1, ttff: 9000, ts: 2 },
+    { kind: 'play', ver: '4.3.1', ok: 0, ts: 3 }
+  ];
+  const perf = {
+    summary: () => ({ n: 4, nTotal: 7, search: { n: 1, p50: 900, p95: 900 }, ttff: { n: 3, p50: 6000, p95: 6500 }, play: { ok: 3, fail: 0, abort: 0, rate: 100 }, detail: { n: 1, p50: 500 }, nav: { n: 1, p50: 300 }, stall: 0 }),
+    dump: () => JSON.stringify(raw)
+  };
+  const { C } = envCard({}, perf);
+  const c = C.regen();
+  ok(c.items.some((x) => /对比 4\.3\.1/.test(x.text)), '没有历史卡也能跟环里的 4.3.1 比');
+}
+
 /* 7. 7 天内不重复生成；版本变了才重生成 */
 {
   const perf = { summary: () => ({ n: 4, nTotal: 4, search: { n: 1, p50: 900, p95: 900 }, ttff: { n: 3, p50: 2000, p95: 2500 }, play: { ok: 3, fail: 0, abort: 0, rate: 100 }, detail: { n: 1, p50: 500 }, nav: { n: 1, p50: 300 }, stall: 0 }) };

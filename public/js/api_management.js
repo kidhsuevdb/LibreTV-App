@@ -552,6 +552,14 @@
     }
   }
 
+  /* 撤销体检时，把内存里的 selectedAPIs 重新对齐 localStorage */
+  function reloadSel() {
+    try {
+      var a = JSON.parse(localStorage.getItem('selectedAPIs') || '[]');
+      if (Array.isArray(a)) selectedAPIs = a;
+    } catch (e) {}
+  }
+
   /* 行内重绘（轻量）：测试后只重画列表，不整卡重建 */
   function renderListOnly() {
     var v = visibleIds();
@@ -596,7 +604,7 @@
     render();
   }
 
-  window.LVSourceSettings = { render: render, renderListOnly: renderListOnly, updateCounts: updateCounts, updateAll: updateAll, saveUndo: saveUndo };
+  window.LVSourceSettings = { render: render, renderListOnly: renderListOnly, updateCounts: updateCounts, updateAll: updateAll, saveUndo: saveUndo, reloadSel: reloadSel };
 
   window.initAPICheckboxes = function () { render(); };
   window.renderCustomAPIsList = function () { render(); };
