@@ -1,29 +1,29 @@
 {
-  "version": "4.3.1",
-  "notes": "4.3.1：新片首页改成「只有能播的」，卡片统一进操作层。\n\n- 八个栏目：继续看 / 今晚就看它 / 今日上线(Grid) / 本周新片 / 新剧追更 / 口碑新片 / 新短剧 / 新番速递；不足自动隐藏\n- 统一操作层：最新集、续看、选集一次到位；不再出现「有的直接播、有的跳搜索」\n- feed v2：每条带 source_code/vod_id/eps/latest_index/type/更新集数（短剧用 sid/vid）；无源条目不上首页\n- 7 天滚动池：本周新片、新剧追更、口碑、新番从池里取，不再只看今天 6 部\n- 播放器：直连带分集上下文，修 source_code 传源名的问题；失败可换源\n- 头部压缩：首屏=继续看+今晚就看它+今日上线首行；今日上线改 Grid\n- 搜索：空态保留网页站出口，状态条收尾重绘",
-  "releasedAt": "2026-12-13T14:30:20.843Z",
+  "version": "4.3.2",
+  "notes": "4.3.2：修「短剧/AI漫剧 拉不到库」，拆开更新与诊断，新片按事件打标。\n\n- 短剧库：数据打进安装包，断网或被墙也能先看；补 jsDelivr 镜像；等待 2.5s → 12s（306KB 等不完）；过期缓存照用；空态给「重试」\n- 首页：feed 同样优先本地快照，加载上限 1.8s → 7s\n- 设置：版本更新 / 高级诊断 / 实验特性拆成三块，更新块不再插在诊断数字中间\n- 高级诊断：默认折叠，关于页只留一行运行状态；样本数只算本版，没样本显示「暂无」\n- 体检卡：升级后或每 7 天生成一次，3 条结论 + 建议；原始样本 + 30 天日汇总\n- 源台账：搜索/起播/体检的结果只记录，不改你的启用；点「数据源 → 体检」才统一应用，可撤销\n- 新片：角标改成事件驱动（新 / 更 N 集 / 完结），不再拿 remarks 猜\n- 数量：每日池 24 → 60，新番速递 / 新剧追更 / 今日上线各 18 部",
+  "releasedAt": "2026-12-13T15:37:59.252Z",
   "assets": {
     "phone": {
-      "name": "LibreTV-4.3.1-phone.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.1/LibreTV-4.3.1-phone.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.1-phone.apk",
+      "name": "LibreTV-4.3.2-phone.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.2/LibreTV-4.3.2-phone.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.2-phone.apk",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.1-phone.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.1/LibreTV-4.3.1-phone.apk"
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.2-phone.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.2/LibreTV-4.3.2-phone.apk"
       ],
-      "sha256": "ac9399428ab27b71cc4a0c9612f8f9c2e60c74dc8675637b58d41834953b4710",
-      "size": 16249155
+      "sha256": "edd4ef01aeac523ff8a4e89a6e3d805f410281066dbfe8a1e721814101cabfd1",
+      "size": 16450379
     },
     "tv": {
-      "name": "LibreTV-4.3.1-tv.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.1/LibreTV-4.3.1-tv.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.1-tv.apk",
+      "name": "LibreTV-4.3.2-tv.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.2/LibreTV-4.3.2-tv.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.2-tv.apk",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.1-tv.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.1/LibreTV-4.3.1-tv.apk"
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.2-tv.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.2/LibreTV-4.3.2-tv.apk"
       ],
-      "sha256": "4e5ec6ed0e4d78776e4a5a45ad015149041ce901711a36fe84d57dbaeedcb803",
-      "size": 13126818
+      "sha256": "457c4e263f71b110dfd1a366d23541191af0402b13414d770ff67d05dc835cfe",
+      "size": 13323178
     }
   }
 }
