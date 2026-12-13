@@ -1,7 +1,7 @@
 {
   "version": "4.3.1",
   "notes": "4.3.1：新片首页改成「只有能播的」，卡片统一进操作层。\n\n- 八个栏目：继续看 / 今晚就看它 / 今日上线(Grid) / 本周新片 / 新剧追更 / 口碑新片 / 新短剧 / 新番速递；不足自动隐藏\n- 统一操作层：最新集、续看、选集一次到位；不再出现「有的直接播、有的跳搜索」\n- feed v2：每条带 sid/vid/eps/latest_index/type/更新集数；无源条目不上首页\n- 7 天滚动池：本周新片、新剧追更、口碑、新番从池里取，不再只看今天 6 部\n- 播放器：直连带分集上下文，修 source_code 传源名的问题；失败可换源\n- 头部压缩：首屏=继续看+今晚就看它+今日上线首行；今日上线改 Grid\n- 搜索：空态保留网页站出口，状态条收尾重绘",
-  "releasedAt": "2026-12-13T14:19:45.800Z",
+  "releasedAt": "2026-12-13T14:30:20.843Z",
   "assets": {
     "phone": {
       "name": "LibreTV-4.3.1-phone.apk",
@@ -11,7 +11,7 @@
         "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.1-phone.apk",
         "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.1/LibreTV-4.3.1-phone.apk"
       ],
-      "sha256": "f8e330c79da094ff391585bd076678dac4b7e90e4914fe645faea1ebd0bf0ed4",
+      "sha256": "ac9399428ab27b71cc4a0c9612f8f9c2e60c74dc8675637b58d41834953b4710",
       "size": 16249155
     },
     "tv": {
@@ -22,8 +22,8 @@
         "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.3.1-tv.apk",
         "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.3.1/LibreTV-4.3.1-tv.apk"
       ],
-      "sha256": "d0f91f267581a9568c39cefff28cc8f93a97ed04d194bebfd4b3d7ef73eefbc2",
-      "size": 13126178
+      "sha256": "4e5ec6ed0e4d78776e4a5a45ad015149041ce901711a36fe84d57dbaeedcb803",
+      "size": 13126818
     }
   }
 }
