@@ -552,7 +552,19 @@ function lvStreamPaint(state, final) {
         }
         if (ri >= 0) {
             var old = state.rendered[ri];
-            if (old.base === s.base) continue;
+            if (old.base === s.base) {
+                /* 同一张卡后到的数据可能多了「另有 N 版」或源行；原地更新，不追加。 */
+                var better = ((s.altCount || 0) > (old.altCount || 0))
+                    || ((s.sources || []).length > (old.sources || []).length)
+                    || ((s.seasons || []).length > (old.seasons || []).length);
+                if (better) {
+                    state.rendered[ri] = s;
+                    var sameCard = resultsDiv.querySelector('.lv-search-card[data-lv-i="' + ri + '"]');
+                    if (sameCard) sameCard.outerHTML = lvShowCard(s, ri);
+                    replaced = true;
+                }
+                continue;
+            }
             var upgrade = (String(old.base || '').indexOf('#') < 0 && String(s.base || '').indexOf('#') >= 0)
                 || (!!old.related && !s.related);
             if (upgrade) {
@@ -751,11 +763,19 @@ async function lvBackgroundPhases(state, plan, myId) {
 var LV_PAGE2_COOL_KEY = 'lvPage2CoolV1';
 var LV_PAGE2_COOL_MS = 24 * 3600 * 1000;
 
+/* 冷却按版本隔离：升版后旧版本把某个源判过 timeout，不能连累新版永远不补页。 */
+function lvPage2CoolKey() {
+    var v = '';
+    try {
+        if (typeof SITE_CONFIG !== 'undefined' && SITE_CONFIG && SITE_CONFIG.version) v = SITE_CONFIG.version;
+    } catch (e) {}
+    return LV_PAGE2_COOL_KEY + (v ? ':' + v : '');
+}
 function lvPage2Read() {
-    try { return JSON.parse(localStorage.getItem(LV_PAGE2_COOL_KEY) || '{}') || {}; } catch (e) { return {}; }
+    try { return JSON.parse(localStorage.getItem(lvPage2CoolKey()) || '{}') || {}; } catch (e) { return {}; }
 }
 function lvPage2Write(obj) {
-    try { localStorage.setItem(LV_PAGE2_COOL_KEY, JSON.stringify(obj || {})); } catch (e) {}
+    try { localStorage.setItem(lvPage2CoolKey(), JSON.stringify(obj || {})); } catch (e) {}
 }
 function lvPage2Cooled(id) {
     var m = lvPage2Read(), x = m[String(id || '')];

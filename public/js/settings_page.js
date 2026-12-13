@@ -544,7 +544,8 @@
       + '<div id="lvFlagList" style="margin-top:6px"></div></div></div>'
       + '<div class="lv-set-row" style="border-bottom:0"><div><div class="lv-set-name" style="color:#f87171">重置所有数据</div>'
       + '<div class="lv-set-sub">清空源、记录和设置，回到首次安装</div></div>'
-      + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>';
+      + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>'
+      + '<div style="height:96px"></div>';
     $('lvSetCheck').addEventListener('click', checkUpdate);
     renderFlags();
     $('lvSetReset').addEventListener('click', resetAll);
