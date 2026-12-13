@@ -22,7 +22,7 @@
   var K = 'lvPerfV1';
   var K_FLAGS = 'lvFlags';
   var K_DID = 'lvDid';
-  var MAX = 300;
+  var MAX = 600;
   var MAX_BYTES = 256 * 1024;
   /* 页面加载离点击超过这个时间，就不再当成一次换源（防 4.1.1 那种 25s nav） */
   var STALE_MS = 15000;
@@ -278,9 +278,13 @@
     if (status === 'ok') s.ok++;
     else if (status === 'timeout' || status === 'error') s.fail++;
     if (!s.first) s.first = Math.round(now() - s.t0);
+    /* 正常的快源不落盘：一条搜索 14 个源，全存会把环形挤爆，把 search 事件冲掉。
+       只留失败的和慢的（>2.5s），够定位问题，也不占预算。 */
+    var st = String(status || '');
+    if (st === 'ok' && !(ms > 2500)) return;
     push({
       kind: 'search_backend', ts: Math.round(now()), id: String(id || ''),
-      ms: Math.round(ms || 0), st: String(status || ''), http: String(http || '')
+      ms: Math.round(ms || 0), st: st, http: String(http || '')
     });
   }
   function searchPaint() {

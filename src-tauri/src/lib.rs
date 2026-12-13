@@ -450,6 +450,8 @@ fn perf_dump(app: tauri::AppHandle, text: String) -> Result<String, String> {
     let candidates = [
         format!("{}/Android/data/{}/files", env_root, pkg),
         format!("/storage/emulated/0/Android/data/{}/files", pkg),
+        format!("{}/Download/LibreTV", env_root),
+        "/storage/emulated/0/Download/LibreTV".to_string(),
     ];
     let mut last = String::new();
     for base in candidates.iter() {

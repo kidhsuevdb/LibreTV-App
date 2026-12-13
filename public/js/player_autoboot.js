@@ -49,6 +49,8 @@
   function failIfStillDead() {
     if (playing() || switched) return;
     finished = true;
+    /* 判死要落一条失败样本，否则「12 秒没画面」会被当成用户自己退出（abort），成功率虚高 */
+    try { if (window.LVPerf) LVPerf.finish('no_picture'); } catch (e0) {}
     try { if (typeof showError === 'function') showError('这个源播不了，换一个源试试'); } catch (e) {}
     try { if (window.LVFailover && LVFailover.open) LVFailover.open(); } catch (e) {}
   }

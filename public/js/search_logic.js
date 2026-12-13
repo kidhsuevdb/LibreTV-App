@@ -787,7 +787,8 @@ async function search() {
             showToast(error && error.name === 'AbortError' ? '搜索请求超时，请检查网络连接' : '搜索请求失败，请稍后重试', 'error');
         }
     } finally {
-        if (typeof hideLoading === 'function') hideLoading();
+        /* 旧搜索的 finally 不许关掉新搜索的遮罩（线上实测会把新搜索的加载态吃掉） */
+        if (myId === lvSearchSeq && typeof hideLoading === 'function') hideLoading();
     }
 }
 

@@ -162,7 +162,13 @@ function makeEnv(opts) {
   ok(s[0].ok === 1 && s[0].fail === 1, '源成功/失败分开计');
   ok(s[0].cards === 3, '卡片数入账');
   const b = e.events().filter((x) => x.kind === 'search_backend');
-  ok(b.length === 2 && b[0].http === '200', '单源明细带 http 状态码');
+  ok(b.length === 1 && b[0].st === 'timeout', '快源不落盘，只留失败/慢源');
+  e.LVPerf.searchStart();
+  e.LVPerf.searchBackend('slow', 3200, 'ok', '200');
+  e.LVPerf.searchBackend('fast', 200, 'ok', '200');
+  e.LVPerf.searchDone({ shows: [] });
+  const b2 = e.events().filter((x) => x.kind === 'search_backend' && x.id === 'slow');
+  ok(b2.length === 1 && b2[0].http === '200', '慢源带 http 状态码入库');
 }
 
 /* 8. 汇总：成功率分母 = 成功 + 失败，abort 不算 */
