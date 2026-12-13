@@ -1,2 +1,4 @@
 node_modules
 ci/livetv.keystore
+# 构建期注入的 remote 快照
+public/remote/

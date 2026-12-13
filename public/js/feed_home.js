@@ -11,7 +11,7 @@
   'use strict';
   var OWNER = 'kidhsuevdb', REPO = 'LibreTV-App', BRANCH = 'main';
   var RAW = 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/remote/';
-  var MIRRORS = ['./remote/', RAW, 'https://ghfast.top/' + RAW, 'https://gh-proxy.com/' + RAW];
+  var MIRRORS = ['./remote/', 'https://cdn.jsdelivr.net/gh/' + OWNER + '/' + REPO + '@' + BRANCH + '/remote/', 'https://ghfast.top/' + RAW, 'https://gh-proxy.com/' + RAW, RAW];
   var CACHE_KEY = 'lvFeedV2Cache';
   var CACHE_TTL = 30 * 60 * 1000;
 
@@ -115,6 +115,12 @@
   /* ---------------- 卡片 ---------------- */
   function badgeOf(it) {
     if (it.action === 'short' || it.type === 'short') return { text: '短剧', cls: 'hot' };
+    /* 4.3.2：服务端按「事件」算好角标，客户端不再拿 remarks 猜
+       new=今天第一次进可播池 / upd=今天集数涨了 / done=今天完结 */
+    if (it.badge === 'new') return { text: '新', cls: '' };
+    if (it.badge === 'upd') return { text: it.badge_n > 1 ? '更 ' + it.badge_n + ' 集' : '更', cls: 'hot' };
+    if (it.badge === 'done') return { text: '完结', cls: '' };
+    /* 旧 feed 兜底 */
     if (it.is_ongoing) return { text: '更', cls: 'hot' };
     var today = LF.data && LF.data.date ? String(LF.data.date) : '';
     if (it.first_seen && today && String(it.first_seen) === today) return { text: '新', cls: '' };
@@ -317,6 +323,12 @@
     return best;
   }
   function fetchFeed() {
+    /* 4.3.2：优先走原生 HTTP + 统一镜像层；feed.json 80KB，1.8s 的抢跑在慢网必挂 */
+    if (window.LibreTVRemote && typeof window.LibreTVRemote.getJSON === 'function') {
+      return window.LibreTVRemote.getJSON('feed.json', 9000, { mirrors: MIRRORS, wait: 7000 }).then(function (j) {
+        return (j && Array.isArray(j.sections) && j.sections.length) ? j : null;
+      }).catch(function () { return null; });
+    }
     var urls = MIRRORS.map(function (m) { return m + 'feed.json?t=' + Date.now(); });
     return new Promise(function (resolve) {
       var done = false, got = [], pending = urls.length;
@@ -338,7 +350,7 @@
         }).catch(function () {}).then(settle, settle);
       });
       /* 不等最慢的镜像：1.8s 内拿到哪份就用哪份（多个镜像时取 updated 最新的） */
-      setTimeout(finish, 1800);
+      setTimeout(finish, 7000);
     });
   }
   function normalize(data) {
@@ -377,7 +389,9 @@
           is_ongoing: !!it.is_ongoing,
           rating: it.rating || it.rate || '',
           rating_count: Number(it.rating_count) || 0,
-          matchConfidence: it.matchConfidence || 'low'
+          matchConfidence: it.matchConfidence || 'low',
+          badge: it.badge || '',
+          badge_n: Number(it.badge_n) || 0
         });
       }
       if (items.length) out.sections.push({ id: s.id, kind: s.kind, title: s.title, why: s.why, items: items });

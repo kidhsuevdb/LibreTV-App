@@ -378,15 +378,20 @@
     });
   }
 
-  /* ---------------- 更新源 ---------------- */
-  function updateAll() {
-    if (running) return;
+  /* ---------------- 体检（4.3.2 合并入口） ----------------
+     以前这里是「更新源」按钮：只测采集源、只弹 toast。
+     现在由 check_all.js 统一调度（采集源 + 网页源），这里只负责：
+       测 → 应用 → 把 before/after 交给调用方做变更提示与撤销。
+     取消 = 整轮不应用（事务性）。 */
+  function updateAll(opts) {
+    opts = opts || {};
+    if (running) return Promise.resolve(null);
     running = true;
     var btn = $('lvApiUpdate');
     if (btn) { btn.disabled = true; btn.textContent = '测试中…'; }
     var total = pool().allIds().length;
     var done = 0, okCount = 0;
-    var mask = sheet('更新源 · 全池深度测',
+    var mask = sheet('体检 · 采集源全池深度测',
       '<div class="lv-src-meta" id="lvUpMeta">准备中… 共 ' + total + ' 个</div>'
       + '<div class="lv-src-prog"><i id="lvUpBar"></i></div>'
       + '<div class="lv-src-log" id="lvUpLog"></div>'
@@ -400,11 +405,11 @@
     var logEl = mask.querySelector('#lvUpLog');
     var barEl = mask.querySelector('#lvUpBar');
     var metaEl = mask.querySelector('#lvUpMeta');
-    pool().testAll(function (d, t, id, r) {
+    return pool().testAll(function (d, t, id, r) {
       done = d;
       if (r.ok) okCount++;
       if (barEl) barEl.style.width = Math.round(d / t * 100) + '%';
-      if (metaEl) metaEl.textContent = '已测 ' + d + '/' + t + ' · 通过 ' + okCount;
+      if (metaEl) metaEl.textContent = '已测 ' + d + '/' + t + ' · 可播 ' + okCount;
       if (logEl) {
         var line = document.createElement('div');
         line.className = r.ok ? 'ok' : 'bad';
@@ -415,19 +420,38 @@
       var last = readLast();
       last[id] = { ok: r.ok, ms: r.ms, reason: r.reason, at: Date.now() };
       writeLast(last);
+      try { if (window.LVSrcHealth) LVSrcHealth.probe(r); } catch (eH) {}
     }, 6).then(function (res) {
       running = false;
       if (btn) { btn.disabled = false; btn.textContent = '更新源'; }
-      if (res.cancelled) { render(); return; }
+      if (res.cancelled) { render(); closeSheet(); if (opts.onDone) opts.onDone({ cancelled: true }); return { cancelled: true }; }
+      var before = sel().slice();
+      var beforeKnown = pool().known().slice();
+      var beforeAt = pool().lastTestAt();
       var applied = pool().applyResults(res.results);
+      var after = sel().slice();
+      if (applied.ok) saveUndo(before, beforeKnown, beforeAt);
       closeSheet();
       render();
       if (!applied.ok) {
         LVSrcUI.toast(applied.reason, 'warning');
       } else {
-        LVSrcUI.toast('更新完成：' + applied.usable.length + ' 个可用，已勾选', 'success');
+        LVSrcUI.toast('采集源：' + applied.usable.length + ' 个可播，已启用', 'success');
       }
+      var out = { cancelled: false, applied: applied, before: before, after: after, results: res.results };
+      if (opts.onDone) opts.onDone(out);
+      return out;
     });
+  }
+
+  /* 撤销快照：只存最近一次，1 小时内有效 */
+  var K_UNDO = 'lvCheckUndoV1';
+  function saveUndo(selArr, knownArr, testedAt) {
+    try {
+      localStorage.setItem(K_UNDO, JSON.stringify({
+        at: Date.now(), sel: selArr, known: knownArr, testedAt: testedAt || 0
+      }));
+    } catch (e) {}
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -502,12 +526,10 @@
     card.innerHTML = ''
       + '<div class="lv-src-head"><div class="lv-src-title">采集源'
       + '<small>直连采集接口，直接出播放地址；勾选后参与搜索</small></div>'
-      + '<div class="lv-src-actions">'
-      + '<button class="lv-src-btn pri" id="lvApiUpdate" type="button">更新源</button>'
-      + '</div></div>'
+      + '</div>'
       + '<div class="lv-src-meta" id="srcApiCount"></div>'
       + '<div class="lv-src-meta" id="srcApiAt" style="margin:2px 0 4px"></div>'
-      + '<div class="lv-src-list">' + (v.on.length ? v.on.map(rowHtml).join('') : '<div class="lv-src-meta">还没有启用的源，点「更新源」自动测一遍</div>') + '</div>'
+      + '<div class="lv-src-list">' + (v.on.length ? v.on.map(rowHtml).join('') : '<div class="lv-src-meta">还没有启用的源，点上面的「体检」自动测一遍</div>') + '</div>'
       + '<div class="lv-src-fold hidden" id="srcApiOff"><span>已停用</span> <span style="float:right">▸</span></div>'
       + '<div class="lv-src-offlist hidden" id="srcApiOffList"></div>'
       + '<button class="lv-src-add" id="lvApiAdd" type="button">＋ 添加采集源</button>';
@@ -521,7 +543,6 @@
         offEl.querySelector('span:last-child').textContent = list.classList.contains('hidden') ? '▸' : '▾';
       });
     }
-    $('lvApiUpdate').addEventListener('click', updateAll);
     $('lvApiAdd').addEventListener('click', addSource);
     bindRows(card);
     updateCounts();
@@ -575,7 +596,7 @@
     render();
   }
 
-  window.LVSourceSettings = { render: render, renderListOnly: renderListOnly, updateCounts: updateCounts };
+  window.LVSourceSettings = { render: render, renderListOnly: renderListOnly, updateCounts: updateCounts, updateAll: updateAll, saveUndo: saveUndo };
 
   window.initAPICheckboxes = function () { render(); };
   window.renderCustomAPIsList = function () { render(); };

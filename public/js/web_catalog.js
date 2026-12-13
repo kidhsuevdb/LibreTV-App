@@ -37,7 +37,7 @@
 
   function loadRemote() {
     if (window.LibreTVRemote && typeof window.LibreTVRemote.getJSON === 'function') {
-      return window.LibreTVRemote.getJSON('web_catalog.json', 6000, { wait: 2000 });
+      return window.LibreTVRemote.getJSON('web_catalog.json', 8000, { wait: 7000 });
     }
     return Promise.resolve(null);
   }

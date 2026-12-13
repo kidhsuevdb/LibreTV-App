@@ -267,6 +267,11 @@ function lvRunParallel(state, phase, queries, targets) {
             b.ms += Date.now() - t0;
             var best = null;
             results.forEach(function (r) {
+                try {
+                    if (window.LVSrcHealth) {
+                        LVSrcHealth.observe(b.id, b.kind === 'web' ? 'web' : 'search', r.status, r.ms, r.http);
+                    }
+                } catch (eH2) {}
                 // 纠错阶段按「候选词」判相关：候选命中就说明用户想搜的是它
                 var probe = { raw: r.__q, variants: [] };
                 var hit = lvAnyRelevant(r.items || [], probe);

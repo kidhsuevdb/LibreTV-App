@@ -101,8 +101,39 @@
         while (list.length > 1 && JSON.stringify(list).length > MAX_BYTES) list.shift();
       }
       writeJSON(K, list);
+      rollup(ev);
     } catch (e) {}
   }
+
+  /* ---------------- 30 天日汇总 ----------------
+     原始环形只有 600 条，跑几天就被挤掉；日汇总只留每天的分位数样本
+     （搜索/起播最多各 30 个、详情 15 个）和计数，用来跨版本看趋势。
+     不参与任何决策，只给「高级诊断 / 体检卡」读。 */
+  var K_DAYS = 'lvPerfDays';
+  var DAY_KEEP = 30;
+  function bjDay(ts) {
+    try { return new Date(Number(ts) + 8 * 3600 * 1000).toISOString().slice(0, 10); } catch (e) { return ''; }
+  }
+  function rollup(ev) {
+    if (!ev) return;
+    var day = bjDay(ev.ts || now());
+    if (!day) return;
+    var days = readJSON(K_DAYS, {}) || {};
+    var d = days[day];
+    if (!d) d = days[day] = { se: [], tt: [], det: [], ok: 0, fail: 0, ab: 0, st: 0 };
+    if (ev.kind === 'search' && ev.t_first_paint) { d.se.push(ev.t_first_paint); if (d.se.length > 30) d.se.shift(); }
+    if (ev.kind === 'play' || ev.kind === 'switch') {
+      if (ev.ok === 0) d.fail++;
+      else if (ev.ttff) { d.ok++; d.tt.push(ev.ttff); if (d.tt.length > 30) d.tt.shift(); }
+    }
+    if (ev.kind === 'abort') d.ab++;
+    if (ev.kind === 'stall') d.st++;
+    if (ev.kind === 'detail' && ev.t_ready) { d.det.push(ev.t_ready); if (d.det.length > 15) d.det.shift(); }
+    var keys = Object.keys(days).sort();
+    while (keys.length > DAY_KEEP) delete days[keys.shift()];
+    writeJSON(K_DAYS, days);
+  }
+  function days() { return readJSON(K_DAYS, {}) || {}; }
 
   /* ---------------- 起播 / 换源 ---------------- */
   var cur = null;
@@ -346,6 +377,7 @@
   }
   function clear() {
     try { localStorage.removeItem(K); } catch (e) {}
+    try { localStorage.removeItem(K_DAYS); } catch (e) {}
   }
   function pct(a, p) {
     if (!a.length) return 0;
@@ -360,10 +392,12 @@
     if (!Array.isArray(list)) list = [];
     var se = [], tt = [], det = [], navT = [], ok = 0, fail = 0, ab = 0, st = 0;
     var cur = ver();
+    var nVer = 0;
     list.forEach(function (e) {
       if (!e) return;
       /* 只看本版本：升版后环形里还留着上一版的样本，混着算会把改前改后搅在一起 */
       if (cur && e.ver !== cur) return;
+      if (cur) nVer++;
       if (e.kind === 'search' && e.t_first_paint) se.push(e.t_first_paint);
       if (e.kind === 'play' || e.kind === 'switch') {
         if (e.ok === 0) fail++;
@@ -375,7 +409,8 @@
       if (e.kind === 'nav' && e.t_dom) navT.push(e.t_dom);
     });
     return {
-      n: list.length,
+      n: cur ? nVer : list.length,
+      nTotal: list.length,
       search: { n: se.length, p50: pct(se, 0.5), p95: pct(se, 0.95) },
       ttff: { n: tt.length, p50: pct(tt, 0.5), p95: pct(tt, 0.95) },
       play: {
@@ -395,7 +430,7 @@
     searchStart: searchStart, searchPhase: searchPhase, searchBackend: searchBackend,
     searchPaint: searchPaint, searchDone: searchDone, searchAbort: searchAbort,
     detailStart: detailStart, detailReady: detailReady, nav: nav,
-    dump: dump, summary: summary, clear: clear, enabled: enabled
+    dump: dump, summary: summary, clear: clear, enabled: enabled, days: days
   };
 
   /* 冷启到首帧：只在首页记一条，播放页由 boot 承担 */

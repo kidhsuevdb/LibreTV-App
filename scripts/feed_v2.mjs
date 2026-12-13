@@ -40,6 +40,30 @@ for (const id of Object.keys(charts.subjects || {})) {
 let days = hist && hist.days && typeof hist.days === 'object' ? hist.days : {};
 if (!Object.keys(days).length && daily.date) days = { [daily.date]: daily.items || [] };
 
+/* ---------- 事件化角标（4.3.2） ----------
+   以前客户端拿 remarks 正则猜「更」：于是一部三天前就开播的剧，今天没更新也挂「更」。
+   现在用 7 天池做差：昨天没有 = 新；昨天有、今天集数涨了 = 更 N 集；刚完结 = 完结。
+   只认事实，不猜文案。 */
+const today = bjDate();
+const dayKeys = Object.keys(days).sort();
+const prevKey = dayKeys.filter((d) => d < today).pop() || '';
+const prevMap = new Map();
+for (const it of (days[prevKey] || [])) {
+  const n = norm(it && it.title);
+  if (!n) continue;
+  prevMap.set(n, {
+    latest: Number(it.latest_index) || 0,
+    count: Array.isArray(it.eps) ? it.eps.length : 0
+  });
+}
+function badgeOf(it, prev) {
+  const grown = !!prev && it.latest_index > prev.latest;
+  const done = !!prev && /全集|完结|已完结/.test(String(it.remarks || '')) && !/更新至/.test(String(it.remarks || ''));
+  if (grown) return { badge: 'upd', n: Math.max(1, it.latest_index - prev.latest) };
+  if (it.first_seen === today && !prev) return { badge: 'new', n: 0 };
+  if (done) return { badge: 'done', n: 0 };
+  return { badge: '', n: 0 };
+}
 const byTitle = new Map();
 for (const day of Object.keys(days).sort()) {
   for (const it of days[day] || []) {
@@ -77,13 +101,15 @@ for (const day of Object.keys(days).sort()) {
       doubanId: (ch && ch.id) || it.doubanId || '',
       action: 'play'
     };
+    const bd = badgeOf(item, prevMap.get(n) || null);
+    item.badge = bd.badge;
+    item.badge_n = bd.n;
     const prev = byTitle.get(n);
     if (!prev || String(item.time) > String(prev.time)) byTitle.set(n, item);
   }
 }
 const pool = Array.from(byTitle.values()).sort((a, b) => String(b.time).localeCompare(String(a.time)));
 
-const today = bjDate();
 const used = new Set();
 function take(arr, n) {
   const out = [];
@@ -132,7 +158,8 @@ function strip(it) {
     rating: it.rating || '',
     rating_count: it.rating_count || 0,
     matchConfidence: it.matchConfidence || 'low',
-    badge: null
+    badge: it.badge || '',
+    badge_n: Number(it.badge_n) || 0
   };
 }
 
@@ -164,11 +191,25 @@ if (hero) {
   });
 }
 
-/* 2. 新番：先给动漫留位，避免被今日/追更吃光（不足 6 部客户端隐藏） */
-const anime = take(pool.filter((x) => x.type === 'anime'), 8);
+/* 4.3.2：三个「事件」集合，按优先级取，跨栏目不重复。
+   顺序：动漫先留位（新番是你最常看的）→ 今日首播 → 连载追更 → 本周/口碑。 */
+const animeEvent = pool.filter((x) => x.type === 'anime' && (x.badge === 'upd' || x.badge === 'new'));
+const anime = take(animeEvent.length >= 6 ? animeEvent : pool.filter((x) => x.type === 'anime'), 18);
 
-/* 3. 今日上线：当天可播，Grid */
-const todayNew = take(sourceToday, 12);
+const todayOrdered = sourceToday.slice().sort((a, b) => {
+  const rank = (x) => (x.badge === 'new' ? 0 : (x.badge === 'upd' ? 1 : 2));
+  return rank(a) - rank(b) || String(b.time).localeCompare(String(a.time));
+});
+const todayNew = take(todayOrdered, 18);
+
+const updPool = pool.filter((x) => x.badge === 'upd' && (x.type === 'tv' || x.type === 'anime'));
+const ongoingPool = updPool.length >= 6 ? updPool : pool.filter((x) => x.is_ongoing && (x.type === 'tv' || x.type === 'anime'));
+ongoingPool.sort((a, b) => {
+  const rank = (x) => (x.badge === 'upd' ? 0 : (x.badge === 'new' ? 1 : 2));
+  return rank(a) - rank(b) || String(b.time).localeCompare(String(a.time));
+});
+const ongoing = take(ongoingPool, 18);
+
 if (todayNew.length) {
   const stamp = String(daily.updated || daily.date || '').replace(/\s*\+08$/, '');
   sections.push({
@@ -180,35 +221,43 @@ if (todayNew.length) {
   });
 }
 
-/* 3. 本周新片：过去 7 天，排除今天已出现 */
-const weekFrom = addDays(today, -6);
-const week = take(pool.filter((x) => x.first_seen >= weekFrom && x.first_seen < today), 12);
-if (week.length) {
-  sections.push({
-    id: 'this_week',
-    kind: 'rail',
-    title: '本周新片',
-    why: `过去 7 天 · 除今日外 ${week.length} 部`,
-    items: week.map(strip)
-  });
-}
-
-/* 4. 新剧追更：连载中，按更新时间排 */
-const ongoing = take(pool.filter((x) => x.is_ongoing && (x.type === 'tv' || x.type === 'anime')), 10);
 if (ongoing.length) {
   const latest = ongoing.reduce((m, x) => Math.max(m, Number(x.latest_index) || 0), 0);
   sections.push({
     id: 'ongoing',
     kind: 'rail',
     title: '新剧追更',
-    why: `连载中 · 最晚更新至第 ${latest + 1} 集`,
+    why: `${ongoing.filter((x) => x.badge === 'upd').length ? '今日涨集 ' + ongoing.filter((x) => x.badge === 'upd').length + ' 部 · ' : ''}共 ${ongoing.length} 部在更 · 最晚第 ${latest + 1} 集`,
     items: ongoing.map(strip)
   });
 }
 
+if (anime.length) {
+  sections.push({
+    id: 'anime',
+    kind: 'rail',
+    title: '新番速递',
+    why: `今日更新 ${anime.filter((x) => x.badge === 'upd' || x.badge === 'new').length} 部 · 共 ${anime.length} 部在更`,
+    items: anime.map(strip)
+  });
+}
+
+/* 本周新片：过去 7 天，排除今天已出现 */
+const weekFrom = addDays(today, -6);
+const week = take(pool.filter((x) => x.first_seen >= weekFrom && x.first_seen < today), 18);
+if (week.length) {
+  sections.push({
+    id: 'this_week',
+    kind: 'rail',
+    title: '本周新片',
+    why: `过去 7 天首播 · 除今日外 ${week.length} 部`,
+    items: week.map(strip)
+  });
+}
+
 /* 5. 口碑新片：豆瓣 7.5+ */
-const quality = take(pool.filter((x) => (parseFloat(x.rating) || 0) >= 7.5), 8);
-if (quality.length) {
+const quality = take(pool.filter((x) => (parseFloat(x.rating) || 0) >= 7.5), 10);
+if (quality.length >= 3) {
   sections.push({
     id: 'quality',
     kind: 'rail',
@@ -218,17 +267,6 @@ if (quality.length) {
   });
 }
 
-
-/* 6. 新番速递：动漫单独一栏 */
-if (anime.length) {
-  sections.push({
-    id: 'anime',
-    kind: 'rail',
-    title: '新番速递',
-    why: `新番/动漫 · ${anime.length} 部`,
-    items: anime.map(strip)
-  });
-}
 
 /* 7. 新短剧：与筛选页同一份 shorts.json */
 if (shorts && (shorts.recent || (shorts.genres && shorts.genres.length))) {
@@ -250,7 +288,7 @@ if (shorts && (shorts.recent || (shorts.genres && shorts.genres.length))) {
   const perSrc = new Map();
   const pickedShort = [];
   for (const x of poolShort) {
-    if (pickedShort.length >= 10) break;
+    if (pickedShort.length >= 12) break;
     const n = perSrc.get(x.s) || 0;
     if (n >= 3) continue;
     perSrc.set(x.s, n + 1);

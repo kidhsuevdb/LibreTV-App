@@ -88,6 +88,15 @@ jobs:
           rm -rf src-tauri/gen/android
           npx tauri android init
 
+      - name: Bundle remote snapshots (4.3.2)
+        # 首页/短剧库不能只靠 GitHub raw：把当天生成的 remote/*.json 打进包里，
+        # 冷装第一眼就有内容；联网后再用远端覆盖（短剧库 / feed 都优先读 ./remote/）。
+        run: |
+          mkdir -p public/remote
+          cp remote/*.json public/remote/
+          ls -1 public/remote | head -20
+          du -sh public/remote
+
       - name: Prepare frontend (${{ matrix.variant }})
         run: node ci/prepare.mjs ${{ matrix.variant }}
 

@@ -12,13 +12,28 @@
   var REPO = 'LibreTV-App';
   var BRANCH = 'main';
   var RAW = 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/remote/';
-  var MIRRORS = ['./remote/', RAW, 'https://ghfast.top/' + RAW, 'https://gh-proxy.com/' + RAW];
+  /* 4.3.2：本地快照优先（构建时把 remote/ 打进包），再走镜像。
+     以前这里没有 jsDelivr，而 LibreTVRemote.getJSON 的默认总等待只有 2.5s，
+     shorts.json 却有 306KB —— 冷装必然拿不到，只剩「检查网络」四个字。 */
+  var MIRRORS = [
+    './remote/',
+    'https://cdn.jsdelivr.net/gh/' + OWNER + '/' + REPO + '@' + BRANCH + '/remote/',
+    'https://ghfast.top/' + RAW,
+    'https://gh-proxy.com/' + RAW,
+    RAW
+  ];
+  var REMOTE_MIRRORS = MIRRORS.slice(1); // 本地快照单独走 fetchLocal，远端只用镜像
   var K_CACHE = 'lvShortLib';
-  var MAX_AGE_DAYS = 3; // 缓存最多认三天，之后必须联网
+  /* 缓存不再「过期即丢」：超过这个天数标成旧数据但仍然用它，联网成功后自然替换 */
+  var STALE_DAYS = 45;
+  var WAIT_MS = 12000;
 
   var D = null;        // { genres:[{key,label,items}], manju:[], recent:[] }
   var loading = null;
+  var refreshing = false;
   var lastDate = '';
+  var srcKind = '';    // bundle | net | cache
+  var failAt = 0;
 
   function today() {
     var bj = new Date(Date.now() + 8 * 3600 * 1000);
@@ -28,10 +43,9 @@
   function readCache() {
     try {
       var c = JSON.parse(localStorage.getItem(K_CACHE) || 'null');
-      if (!c || !c.data || !c.data.genres) return null;
+      if (!c || !c.data || !c.data.genres || !c.data.genres.length) return null;
       var age = (Date.now() - (c.ts || 0)) / 86400000;
-      if (age > MAX_AGE_DAYS) return null;
-      return c.data;
+      return { data: c.data, stale: age > STALE_DAYS, age: age };
     } catch (e) {
       return null;
     }
@@ -43,15 +57,29 @@
     } catch (e) {}
   }
 
-  function fetchLib() {
+  /* 安装包里带的那份（构建期注入 public/remote/）。同源读取，几十毫秒，
+     拿到就能上屏；远端刷新在后台做，不挡首屏。 */
+  function fetchLocal() {
+    return new Promise(function (resolve) {
+      try {
+        fetch('./remote/shorts.json', { cache: 'no-store' })
+          .then(function (r) { return r && r.ok ? r.json() : null; })
+          .then(function (j) { resolve(j && j.genres && j.genres.length ? j : null); })
+          .catch(function () { resolve(null); });
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  function fetchRemote() {
     if (window.LibreTVRemote && typeof window.LibreTVRemote.getJSON === 'function') {
-      return window.LibreTVRemote.getJSON('shorts.json', 8000, { mirrors: MIRRORS });
+      /* wait 必须显式给：默认 2.5s 是给小配置文件的，306KB 的片库等不到 */
+      return window.LibreTVRemote.getJSON('shorts.json', 10000, { mirrors: REMOTE_MIRRORS, wait: WAIT_MS });
     }
     return new Promise(function (resolve) {
       var idx = 0;
       function next() {
-        if (idx >= MIRRORS.length) return resolve(null);
-        var url = MIRRORS[idx++] + 'shorts.json?t=' + Date.now();
+        if (idx >= REMOTE_MIRRORS.length) return resolve(null);
+        var url = REMOTE_MIRRORS[idx++] + 'shorts.json?t=' + Date.now();
         var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         var timer = ctl ? setTimeout(function () { ctl.abort(); }, 8000) : null;
         fetch(url, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' })
@@ -96,6 +124,25 @@
     return a.u > b.u ? -1 : 1;
   }
 
+  function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    fetchRemote().then(function (data) {
+      refreshing = false;
+      if (data && data.genres && data.genres.length) {
+        D = data;
+        lastDate = data.date || '';
+        srcKind = 'net';
+        writeCache(data);
+      } else {
+        failAt = Date.now();
+      }
+    }).catch(function () {
+      refreshing = false;
+      failAt = Date.now();
+    });
+  }
+
   var LVShort = (window.LVShort = {
     loading: false,
 
@@ -104,25 +151,73 @@
       if (loading) return loading;
       var cached = readCache();
       if (cached) {
-        D = cached;
+        /* 有缓存就先上屏，网络刷新放后台：首屏不再等 12s */
+        D = cached.data;
         lastDate = D.date || '';
+        srcKind = 'cache';
+        refresh();
+        return Promise.resolve(D);
       }
       LVShort.loading = true;
-      loading = fetchLib()
-        .then(function (data) {
+      loading = fetchLocal().then(function (local) {
+        if (local) {
+          D = local;
+          lastDate = local.date || '';
+          srcKind = 'bundle';
+          writeCache(local);
+          refresh();
+          LVShort.loading = false;
+          return D;
+        }
+        return fetchRemote().then(function (data) {
           if (data && data.genres && data.genres.length) {
             D = data;
             lastDate = data.date || '';
+            srcKind = 'net';
             writeCache(data);
+          } else {
+            failAt = Date.now();
           }
           LVShort.loading = false;
           return D;
-        })
-        .catch(function () {
-          LVShort.loading = false;
-          return D;
         });
+      }).catch(function () {
+        LVShort.loading = false;
+        failAt = Date.now();
+        return D;
+      });
       return loading;
+    },
+
+    /* 强制重拉（空态「重试」/下拉刷新） */
+    reload: function () {
+      D = null;
+      loading = null;
+      LVShort.loading = true;
+      return fetchLocal().then(function (loc) {
+        if (loc) { D = loc; lastDate = loc.date || ''; srcKind = 'bundle'; writeCache(loc); return loc; }
+        return fetchRemote();
+      }).then(function (data) {
+        LVShort.loading = false;
+        if (data && data.genres && data.genres.length) {
+          D = data;
+          lastDate = data.date || '';
+          srcKind = 'net';
+          writeCache(data);
+          return D;
+        }
+        failAt = Date.now();
+        return null;
+      }).catch(function () {
+        LVShort.loading = false;
+        failAt = Date.now();
+        return null;
+      });
+    },
+
+    /* 数据来源/日期：空态和片库头部用来说清「这是哪天的库」 */
+    meta: function () {
+      return { date: lastDate, src: srcKind, failedAt: failAt };
     },
 
     ready: function () {

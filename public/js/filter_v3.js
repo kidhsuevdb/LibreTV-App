@@ -724,9 +724,29 @@
 
         if (!items.length) {
           if (!isMore || st.loaded === 0) {
-            st.grid.innerHTML = r.noLib
-              ? '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">短剧库没拉下来，检查网络后再进一次。</p>'
-              : '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">这一类暂时没有片，换个条件试试。</p>';
+            if (r.noLib) {
+              var meta = (window.LVShort && LVShort.meta) ? LVShort.meta() : {};
+              st.grid.innerHTML = '<div style="grid-column:1 / -1" class="text-center py-6">'
+                + '<p class="text-gray-400" style="font-size:13px">短剧库还没到手。</p>'
+                + '<p class="text-gray-500" style="font-size:11.5px;line-height:1.7;margin-top:6px">'
+                + '内置片库和镜像都没取到，可能是这台手机当前的网络挡住了 GitHub 与镜像。'
+                + '</p>'
+                + '<button type="button" data-short-retry style="margin-top:10px;background:#db2777;color:#fff;border:0;border-radius:999px;padding:8px 20px;font-size:13px">重试</button>'
+                + '</div>';
+              var rb = st.grid.querySelector('[data-short-retry]');
+              if (rb) rb.onclick = function () {
+                rb.disabled = true;
+                rb.textContent = '重试中…';
+                if (window.LVShort && LVShort.reload) {
+                  LVShort.reload().then(function (d) {
+                    if (d) { st.loaded = 0; st.start = 0; st.noMore = false; st.busy = false; loadSeg(seg, false); }
+                    else { rb.disabled = false; rb.textContent = '还是没取到 · 再试'; }
+                  });
+                } else { rb.disabled = false; rb.textContent = '重试'; }
+              };
+            } else {
+              st.grid.innerHTML = '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">这一类暂时没有片，换个条件试试。</p>';
+            }
           }
           try { if (window.LVWebCatalog) window.LVWebCatalog.appendTo(st.grid, seg); } catch (eW) {}
           st.noMore = true;

@@ -210,7 +210,11 @@
             </div>
             <div class="lv-set-body max-w-2xl mx-auto">
                  <!-- 4.0.2 设置页：按使用频率分区；数据源两张卡由 api_management.js / web_sites.js 渲染 -->
-                <div class="lv-set-h">数据源</div>
+                <div class="lv-set-h" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+                    <span>数据源</span>
+                    <button id="lvCheckAll" class="lv-set-btn" type="button" style="padding:5px 12px;font-size:12px">体检</button>
+                </div>
+                <div id="lvCheckNotice" class="lv-set-card" style="display:none"></div>
                 <div id="srcApiCard" class="lv-src-card"></div>
                 <div id="srcWebCard" class="lv-src-card"></div>
 
@@ -284,6 +288,9 @@
 
                 <div class="lv-set-h">关于</div>
                 <div class="lv-set-card" id="lvSetAboutCard"></div>
+                <div class="lv-set-card" id="lvSetUpdCard" style="display:none"></div>
+                <div class="lv-set-card" id="lvSetDiagCard"></div>
+                <div class="lv-set-card" id="lvSetFlagsCard"></div>
 
             </div>
         </div>
@@ -495,7 +502,10 @@
     <script src="js/app_event_listeners.js"></script>
     <script src="js/web_browser.js"></script>
     <script src="js/web_sites.js"></script>
+    <script src="js/src_health.js"></script>
+    <script src="js/health_card.js"></script>
     <script src="js/settings_page.js"></script>
+    <script src="js/check_all.js"></script>
     <script src="js/pinyin_data.js"></script>
     <script src="js/query_plan.js"></script>
     <script src="js/search_rank.js"></script>

@@ -486,21 +486,34 @@
       }).catch(function () { mark(site, false); return false; });
     }).catch(function () { mark(site, false); return false; });
   }
-  function checkAll() {
+  /* 4.3.2：返回 Promise，供 check_all 统一调度；silent=true 时不弹 toast */
+  function checkAll(silent) {
     var sites = enabled().slice();
-    if (!sites.length) { if (typeof showToast === 'function') showToast('没有启用的网页源', 'info'); return; }
-    var i = 0, ok = 0;
-    function step() {
-      if (i >= sites.length) {
-        renderSettings();
-        if (typeof showToast === 'function') showToast('体检完成：' + ok + '/' + sites.length + ' 可搜', ok ? 'success' : 'warning');
-        return;
-      }
-      var s = sites[i++];
-      checkOne(s).then(function (r) { if (r) ok++; step(); });
+    if (!sites.length) {
+      if (!silent && typeof showToast === 'function') showToast('没有启用的网页源', 'info');
+      return Promise.resolve({ ok: 0, total: 0 });
     }
-    if (typeof showToast === 'function') showToast('正在体检 ' + sites.length + ' 个站…', 'info');
-    step();
+    return new Promise(function (resolve) {
+      var i = 0, ok = 0;
+      function step() {
+        if (i >= sites.length) {
+          renderSettings();
+          if (!silent && typeof showToast === 'function') {
+            showToast('网页源体检：' + ok + '/' + sites.length + ' 可搜', ok ? 'success' : 'warning');
+          }
+          resolve({ ok: ok, total: sites.length });
+          return;
+        }
+        var s = sites[i++];
+        checkOne(s).then(function (r) {
+          if (r) ok++;
+          try { if (window.LVSrcHealth) LVSrcHealth.observe(normUrl(s.url), 'web', r ? 'ok' : 'error', 0, '', r ? '' : '站内搜索没回'); } catch (eH) {}
+          step();
+        });
+      }
+      if (!silent && typeof showToast === 'function') showToast('正在体检 ' + sites.length + ' 个站…', 'info');
+      step();
+    });
   }
   function openMenu(btn, site) {
     var old = document.querySelector('.lv-src-menu');
@@ -613,7 +626,7 @@
     card.innerHTML = ''
       + '<div class="lv-src-head"><div class="lv-src-title">网页源'
       + '<small>站内搜索 + 内嵌浏览器；不占采集接口</small></div>'
-      + '<div class="lv-src-actions"><button class="lv-src-btn" id="lvWebCheck" type="button">体检</button></div></div>'
+      + '</div>'
       + '<div class="lv-src-meta">已启用 <b style="color:#ec4899">' + on.length + '</b> · 共 ' + arr.length + ' 个</div>'
       + '<div class="lv-src-list">' + (on.length ? on.map(rowHtml).join('') : '<div class="lv-src-meta">还没有启用的网页源</div>') + '</div>'
       + (off.length ? '<div class="lv-src-fold" id="srcWebOff"><span>已停用 ' + off.length + ' 个</span><span style="float:right">▸</span></div>'
@@ -648,8 +661,6 @@
         offEl.querySelector('span:last-child').textContent = listEl.classList.contains('hidden') ? '▸' : '▾';
       });
     }
-    var chk = document.getElementById('lvWebCheck');
-    if (chk) chk.addEventListener('click', checkAll);
     var addBtn = document.getElementById('lvWebAdd');
     if (addBtn) addBtn.addEventListener('click', addFlow);
     paintStatus();
@@ -688,6 +699,8 @@
     toggle: toggle,
     update: update,
     search: search,
+    checkAll: checkAll,
+    checkOne: checkOne,
     isWeb: isWeb,
     siteOfCode: siteOfCode,
     searchUrl: searchUrl,
