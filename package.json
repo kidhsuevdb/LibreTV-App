@@ -1,6 +1,6 @@
 {
   "name": "libretv",
-  "version": "4.2.2",
+  "version": "4.3.0-alpha1",
   "description": "免费在线视频搜索与观看平台",
   "private": true,
   "type": "module",

@@ -85,29 +85,42 @@ function lvRace(p, ms) {
     });
 }
 
-function lvFetchSource(b, q) {
+function lvFetchSource(b, q, page) {
     var t0 = Date.now();
+    var pageNo = page || 1;
     var inv = (typeof tauriConstants !== 'undefined' && tauriConstants) ? tauriConstants.invoke : null;
-    if (!inv) return Promise.resolve({ status: 'error', items: [], ms: 0 });
-    var url = b.base + API_CONFIG.search.path + encodeURIComponent(q);
+    if (!inv) return Promise.resolve({ status: 'error', items: [], ms: 0, page: pageNo });
+    var url;
+    if (pageNo > 1 && API_CONFIG.search.pagePath) {
+        url = b.base + API_CONFIG.search.pagePath
+            .replace('{query}', encodeURIComponent(q))
+            .replace('{page}', String(pageNo));
+    } else {
+        url = b.base + API_CONFIG.search.path + encodeURIComponent(q);
+    }
     var task = inv('make_http_request', {
-        options: { url: url, method: 'GET', headers: API_CONFIG.search.headers, timeout_secs: 5 }
+        options: { url: url, method: 'GET', headers: API_CONFIG.search.headers, timeout_secs: pageNo > 1 ? 4 : 5 }
     }).then(function (r) {
         var http = (r && r.status) || 0;
-        if (!r || !(r.status >= 200 && r.status < 300)) return { status: 'error', items: [], http: http };
+        if (!r || !(r.status >= 200 && r.status < 300)) return { status: 'error', items: [], http: http, page: pageNo };
         var data = null;
-        try { data = JSON.parse(r.body); } catch (e) { return { status: 'error', items: [], http: http }; }
-        if (!data || !Array.isArray(data.list)) return { status: 'error', items: [], http: http };
+        try { data = JSON.parse(r.body); } catch (e) { return { status: 'error', items: [], http: http, page: pageNo }; }
+        if (!data || !Array.isArray(data.list)) return { status: 'error', items: [], http: http, page: pageNo };
         var items = data.list.map(function (it) {
             it.source_name = b.name;
             it.source_code = b.id;
             if (b.api_url) it.api_url = b.api_url;
             return it;
         });
-        return { status: items.length ? 'ok' : 'empty', items: items, http: http };
-    }).catch(function () { return { status: 'error', items: [], http: 0 }; });
-    return lvRace(task, 6500).then(function (r) {
-        return { status: r.status, items: r.items || [], ms: Date.now() - t0, http: r.http || 0 };
+        var total = parseInt(String(data.total || data.total_count || 0), 10);
+        if (!(total > 0)) total = 0;
+        return { status: items.length ? 'ok' : 'empty', items: items, http: http, total: total, page: pageNo };
+    }).catch(function () { return { status: 'error', items: [], http: 0, page: pageNo }; });
+    return lvRace(task, pageNo > 1 ? 4500 : 6500).then(function (r) {
+        return {
+            status: r.status, items: r.items || [], ms: Date.now() - t0,
+            http: r.http || 0, total: r.total || 0, page: r.page || pageNo
+        };
     });
 }
 
@@ -150,6 +163,20 @@ function lvAnyRelevant(items, plan) {
     return null;
 }
 
+/* 4.3.0：这一页里有没有「就是这部片」的条目；补页的触发与停止都靠它。 */
+function lvStrictItems(items, state) {
+    if (!items || !items.length || !window.LVSearchRank || !LVSearchRank.strictHit) return false;
+    for (var i = 0; i < items.length; i++) {
+        var t = String(items[i] && items[i].vod_name || '');
+        if (!t) continue;
+        if (items[i].source_code && String(items[i].source_code).indexOf('web:') === 0 && LVSearchRank.cleanWebTitle) {
+            t = LVSearchRank.cleanWebTitle(t);
+        }
+        if (LVSearchRank.strictHit(t, state.query, state.canon)) return true;
+    }
+    return false;
+}
+
 function lvAddItems(state, items, b) {
     var added = 0;
     (items || []).forEach(function (it) {
@@ -172,10 +199,15 @@ function lvRunBackend(state, b, queries) {
         var q = queries[i++].q;
         b.lastQuery = q;
         b.phases++;
-        var p = b.kind === 'web' ? lvFetchWeb(b, q) : lvFetchSource(b, q);
+        var p = b.kind === 'web' ? lvFetchWeb(b, q) : lvFetchSource(b, q, 1);
         return p.then(function (r) {
             b.ms += r.ms || 0;
-            try { if (window.LVPerf) LVPerf.searchBackend(b.id, r.ms, r.status, r.http); } catch (e0) {}
+            if (b.kind === 'src' && q === state.plan.raw) {
+                b.total = r.total || 0;
+                b.page1Count = (r.items || []).length;
+                b.strict = lvStrictItems(r.items || [], state);
+            }
+            try { if (window.LVPerf) LVPerf.searchBackend(b.id, r.ms, r.status, r.http, r.page || 1); } catch (e0) {}
             var hit = lvAnyRelevant(r.items || [], state.plan);
             if (hit) {
                 lvAddItems(state, r.items, b);
@@ -487,7 +519,7 @@ function lvStreamPaint(state, final) {
         var s = shows[i];
         var k = s.base || s.title;
         if (!k || state.renderedKeys[k]) continue;
-        if (strict && (!s.hasNative || s.tier > 1)) continue;
+        if (strict && (!s.hasNative || s.tier > 1 || s.related)) continue;
         state.renderedKeys[k] = 1;
         state.rendered.push(s);
         fresh.push(s);
@@ -600,6 +632,13 @@ function lvWaitHint(state) {
 async function lvBackgroundPhases(state, plan, myId) {
     function alive() { return state.id === lvSearchSeq && myId === lvSearchSeq && !state.done; }
 
+    /* 补页先行：它是召回的主收益；B/C 仍然在后面跑，不抢首卡。 */
+    if (lvFlagOn('page2') && alive()) {
+        await lvPage2Phase(state, myId);
+        if (!alive()) return;
+        await lvPaint(state, false);
+    }
+
     if (plan.variants && plan.variants.length && alive()) {
         var missed = state.backends.filter(function (b) {
             return b.status !== 'ok' && b.status !== 'timeout' && b.status !== 'error';
@@ -646,6 +685,80 @@ async function lvBackgroundPhases(state, plan, myId) {
             }
         }
         await lvPaint(state, false);
+    }
+}
+
+/* ---------------- 4.3.0 条件补页 ----------------
+   只在「第 1 页成功、total 比本页多、没有严格命中」时补第 2–3 页。
+   预算 / 并发 / 冷却 / 429 熔断都在这里；首卡在 A 阶段已经上屏，补页只追加。 */
+var LV_PAGE2_COOL_KEY = 'lvPage2CoolV1';
+var LV_PAGE2_COOL_MS = 24 * 3600 * 1000;
+
+function lvPage2Read() {
+    try { return JSON.parse(localStorage.getItem(LV_PAGE2_COOL_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function lvPage2Write(obj) {
+    try { localStorage.setItem(LV_PAGE2_COOL_KEY, JSON.stringify(obj || {})); } catch (e) {}
+}
+function lvPage2Cooled(id) {
+    var m = lvPage2Read(), x = m[String(id || '')];
+    if (!x || !x.at) return false;
+    return (Date.now() - x.at) < LV_PAGE2_COOL_MS;
+}
+function lvPage2Mark(id, kind) {
+    var m = lvPage2Read();
+    m[String(id || '')] = { at: Date.now(), kind: String(kind || 'cool') };
+    /* 只保留最近 80 条，避免 localStorage 长胖 */
+    var keys = Object.keys(m);
+    if (keys.length > 80) {
+        keys.sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); });
+        keys.slice(0, keys.length - 80).forEach(function (k) { delete m[k]; });
+    }
+    lvPage2Write(m);
+}
+
+async function lvPage2Phase(state, myId) {
+    if (!state || state.id !== lvSearchSeq || state.done || !lvFlagOn('page2')) return;
+    if (state.page2Done) return;
+    state.page2Done = true;
+    state.page2 = 0;
+    var budget = Math.min(Math.floor(1.5 * state.backends.length), 20);
+    if (budget < 1) return;
+    var used = 0, q = state.plan.raw;
+    var queue = state.backends.filter(function (b) {
+        if (b.kind !== 'src') return false;
+        if (b.status === 'timeout' || b.status === 'error') return false;
+        if (b.strict) return false;
+        if (!b.total || b.total <= (b.page1Count || 0)) return false;
+        if (lvPage2Cooled(b.id)) return false;
+        return true;
+    });
+    if (!queue.length) return;
+
+    async function worker() {
+        while (queue.length && used < budget && state.id === lvSearchSeq && !state.done) {
+            var b = queue.shift();
+            for (var p = 2; p <= 3; p++) {
+                if (used >= budget || state.id !== lvSearchSeq || state.done) return;
+                used++;
+                var r = await lvFetchSource(b, q, p);
+                if (state.id !== lvSearchSeq || state.done) return;
+                if (r.http === 429 || r.http === 403) { lvPage2Mark(b.id, 'deg'); return; }
+                if (r.status === 'timeout' || r.status === 'error') { lvPage2Mark(b.id, 'cool'); return; }
+                var added = lvAddItems(state, r.items || [], b);
+                if (added && b.status === 'empty') b.status = 'ok';
+                if (lvStrictItems(r.items || [], state)) { state.page2Hits = (state.page2Hits || 0) + 1; return; }
+                if (!added) return;
+            }
+        }
+    }
+    var workers = [];
+    for (var i = 0; i < 4; i++) workers.push(worker());
+    await Promise.all(workers);
+    state.page2 = used;
+    if (used) {
+        try { lvPaintStatus(state); } catch (e0) {}
+        if (state.stream) lvStreamTick(state);
     }
 }
 
@@ -720,6 +833,12 @@ async function search() {
         await lvRunPhase(state, 'A', [{ q: plan.raw }], state.backends);
         if (myId !== lvSearchSeq) return;
         await lvPaint(state, false);
+
+        if (!state.stream) {
+            await lvPage2Phase(state, myId);
+            if (myId !== lvSearchSeq) return;
+            await lvPaint(state, false);
+        }
 
         if (state.stream) {
             if (!state.rendered.length) lvWaitHint(state);
@@ -856,6 +975,8 @@ function lvShowCard(s, index) {
     if (summary) badges += '<span class="lv-badge lv-badge-ep">' + lvSearchEsc(summary) + '</span>';
     if (typeName) badges += '<span class="lv-badge lv-badge-type">' + lvSearchEsc(typeName) + '</span>';
     if (year) badges += '<span class="lv-badge lv-badge-year">' + lvSearchEsc(year) + '</span>';
+    if (s.related) badges += '<span class="lv-badge lv-badge-related">相关</span>';
+    if (s.altCount) badges += '<span class="lv-badge lv-badge-alt" title="' + lvSearchEsc((s.altTitles || []).join(' / ')) + '">另有 ' + s.altCount + ' 版</span>';
 
     var chips = '';
     if (n > 1) {

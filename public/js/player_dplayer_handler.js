@@ -99,12 +99,21 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
        - maxMaxBufferLength 120：短剧/回看时不至于无限涨内存。
        - 重试 2 次 ×20s：卡死检测 5 秒会提示换源，别在一个坏片上磕 40 秒。
        - abrEwmaDefaultEstimate 抬到 1.5Mbps：单码率源用不上，多码率源起播不至于从最低档爬。 */
+    /* 4.3.0：按基线把长尾卡死砍掉。P50 不变，P95/19s 这种由 manifest 拖出来的异常会先报错，
+       交给 autoboot 换源。flag=timeout 关掉即回旧 20s。 */
+    var lvTightTimeout = true;
+    try {
+        var lvF = JSON.parse(localStorage.getItem('lvFlags') || '{}') || {};
+        lvTightTimeout = lvF.timeout !== false;
+    } catch (eT) {}
     const hlsConfig = {
         debug: false,
         loader: adFilteringEnabled ? CustomHlsJsLoader : LvHlsLoader,
         enableWorker: true, lowLatencyMode: false, backBufferLength: 45,
         maxBufferLength: 45, maxMaxBufferLength: 120, maxBufferSize: 64 * 1000 * 1000,
         maxBufferHole: 0.5, fragLoadingMaxRetry: 2, fragLoadingMaxRetryTimeout: 20000,
+        fragLoadingTimeOut: lvTightTimeout ? 12000 : 20000,
+        manifestLoadingTimeOut: lvTightTimeout ? 8000 : 20000,
         fragLoadingRetryDelay: 800, manifestLoadingMaxRetry: 3, manifestLoadingRetryDelay: 1000,
         levelLoadingMaxRetry: 4, levelLoadingRetryDelay: 1000, startLevel: -1,
         abrEwmaDefaultEstimate: 1500000, abrBandWidthFactor: 0.95, abrBandWidthUpFactor: 0.7,

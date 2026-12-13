@@ -273,7 +273,7 @@
     if (!s || !name) return;
     s.ph[name] = Math.round(now() - s.t0);
   }
-  function searchBackend(id, ms, status, http) {
+  function searchBackend(id, ms, status, http, page) {
     if (!s) return;
     s.n++;
     if (status === 'ok') s.ok++;
@@ -285,7 +285,7 @@
     if (st === 'ok' && !(ms > 2500)) return;
     push({
       kind: 'search_backend', ts: Math.round(now()), id: String(id || ''),
-      ms: Math.round(ms || 0), st: st, http: String(http || '')
+      ms: Math.round(ms || 0), st: st, http: String(http || ''), page: page || 1
     });
   }
   function searchPaint() {
@@ -300,6 +300,7 @@
       t_all: Math.round(now() - s.t0),
       n: s.n, ok: s.ok, fail: s.fail,
       cards: (state && state.shows && state.shows.length) || 0,
+      page2: (state && state.page2) || 0,
       ph: s.ph
     };
     s = null;
@@ -362,7 +363,7 @@
     list.forEach(function (e) {
       if (!e) return;
       /* 只看本版本：升版后环形里还留着上一版的样本，混着算会把改前改后搅在一起 */
-      if (cur && e.ver && e.ver !== cur) return;
+      if (cur && e.ver !== cur) return;
       if (e.kind === 'search' && e.t_first_paint) se.push(e.t_first_paint);
       if (e.kind === 'play' || e.kind === 'switch') {
         if (e.ok === 0) fail++;

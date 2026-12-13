@@ -51,7 +51,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
     fragLoadingTimeOut: 12000,
     fragLoadingRetryDelay: 1000,
     manifestLoadingMaxRetry: 3,
-    manifestLoadingTimeOut: 10000,
+    manifestLoadingTimeOut: 8000,
     manifestLoadingRetryDelay: 1000,
     levelLoadingMaxRetry: 4,
     levelLoadingRetryDelay: 1000,

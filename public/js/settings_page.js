@@ -533,8 +533,9 @@
       + '<button class="lv-set-btn" id="lvSetCheck" type="button">检查更新</button></div>'
       + '<div class="lv-set-row"><div><div class="lv-set-name">性能诊断</div>'
       + '<div class="lv-set-sub" id="lvSetPerfSub">首卡 / 起播 / 详情 / 成功率（只在本机）</div></div>'
-      + '<div style="display:flex;gap:8px"><button class="lv-set-btn" id="lvSetPerf" type="button">复制</button>'
-      + '<button class="lv-set-btn" id="lvSetPerfFile" type="button">导出</button></div></div>'
+      + '<div style="display:flex;gap:6px"><button class="lv-set-btn" id="lvSetPerf" type="button">复制</button>'
+      + '<button class="lv-set-btn" id="lvSetPerfFile" type="button">导出</button>'
+      + '<button class="lv-set-btn" id="lvSetPerfClear" type="button">清空</button></div></div>'
       + '<div class="lv-set-row" style="border-bottom:0"><div id="lvPerfBoard" style="width:100%;font-size:15px;line-height:1.9;color:#cbd5e1;font-variant-numeric:tabular-nums"></div></div>'
       + '<div class="lv-set-row" id="lvSetUpdRow" style="display:none;border-bottom:0">'
       + '<div class="lv-set-sub" id="lvSetUpdBox" style="width:100%"></div></div>'
@@ -571,6 +572,12 @@
       }
       toast('已复制 ' + n + ' 条性能样本', 'success');
     });
+    var cb = $('lvSetPerfClear');
+    if (cb) cb.addEventListener('click', function () {
+      try { if (window.LVPerf && LVPerf.clear) LVPerf.clear(); } catch (e0) {}
+      toast('已清空本机性能样本', 'success');
+      renderAbout();
+    });
     var fb = $('lvSetPerfFile');
     if (fb) fb.addEventListener('click', function () {
       var raw = window.LVPerf ? LVPerf.dump() : '[]';
@@ -590,6 +597,9 @@
     { k: 'stream', name: '流式搜索', sub: '先到先显示；关掉＝等全部源结算再画' },
     { k: 'emptyState', name: '空态说明', sub: '区分「源不可达」「源里没有」「被过滤」' },
     { k: 'bootV2', name: '单文档起播', sub: '关掉＝回到旧的测速页起播' },
+    { k: 'page2', name: '条件补页', sub: '第 1 页无严格命中时补 2–3 页；关掉＝只取第 1 页' },
+    { k: 'split', name: '同名拆分/折叠', sub: '按类型/年份拆卡，同片版本折叠；关掉＝旧合并' },
+    { k: 'timeout', name: '起播超时收紧', sub: 'manifest 8s / 分片 12s；关掉＝旧 20s' },
     { k: 'perf', name: '性能埋点', sub: '只存本机；关掉不再记录样本' }
   ];
 
