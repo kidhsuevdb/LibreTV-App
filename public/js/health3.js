@@ -354,8 +354,10 @@
     } catch (e) {}
 
     var legacyFails = [];
+    var legacyIds = [];
     try {
       var legacy = LVSrcState.pendingLegacy();
+      legacyIds = legacy.slice();
       var byId = {};
       for (var i = 0; i < srcResults.length; i++) byId[srcResults[i].id] = srcResults[i];
       for (var j = 0; j < legacy.length; j++) {
@@ -372,7 +374,7 @@
         if (disableIds) {
           LVSrcState.confirmLegacy(disableIds);
         }
-        applied = LVSrcState.applySources(srcResults);
+        applied = LVSrcState.applySources(srcResults, legacyIds);
         try { LVSrcState.applyWeb(webRes.rows || []); } catch (eW) {}
         try { if (window.LVSourceSettings && LVSourceSettings.reloadSel) LVSourceSettings.reloadSel(); } catch (eS) {}
         try { if (window.LVSourceSettings && LVSourceSettings.render) LVSourceSettings.render(); } catch (eR) {}

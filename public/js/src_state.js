@@ -102,10 +102,24 @@
     }
     d.legacy = 0;
     save(d);
+    /* 用户勾选“停用”的要真的从启用列表里移除，不能只改状态 */
+    if (disableIds && disableIds.length) {
+      var sel = selList().filter(function (id) { return !off[id]; });
+      writeSel(sel);
+      try {
+        if (window.LVWebSites && LVWebSites.toggle) {
+          for (var j = 0; j < disableIds.length; j++) {
+            if (String(disableIds[j]).indexOf('http') === 0) LVWebSites.toggle(disableIds[j], false);
+          }
+        }
+      } catch (e) {}
+    }
   }
 
   /* ---------------- 应用体检结果（只动 auto） ---------------- */
-  function applySources(results) {
+  function applySources(results, skipIds) {
+    var skip = {};
+    (skipIds || []).forEach(function (id) { skip[id] = 1; });
     var usable = 0;
     for (var i = 0; i < results.length; i++) if (results[i] && results[i].ok) usable++;
     if (usable < 3) {
@@ -126,6 +140,8 @@
       var st = d.map[r.id] || 'auto';
       var was = before.indexOf(r.id) >= 0;
       if (st === 'auto') {
+        /* 本轮刚从 legacy 转 auto 的，不在这一轮动：用户确认时默认“一个都没动” */
+        if (skip[r.id]) { unchanged.push(r.id); continue; }
         if (r.ok) {
           add(r.id);
           if (was) unchanged.push(r.id); else enabled.push(r.id);

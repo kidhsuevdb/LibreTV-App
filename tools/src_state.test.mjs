@@ -37,6 +37,14 @@ S.confirmLegacy(['a']);
 ok(S.stateOf('a') === 'manual_off', '勾选的 legacy → manual_off');
 ok(S.stateOf('b') === 'auto', '未勾选的 legacy → auto');
 ok(S.hasLegacy() === false, '确认后没有待确认');
+ok(JSON.parse(w.localStorage.getItem('selectedAPIs')).indexOf('a') < 0, '勾选停用的已从启用列表移除');
+
+// 本轮刚从 legacy 转 auto 的源不在这一轮被动（默认一个都不动）
+r = S.applySources([
+  { id: 'a', ok: true }, { id: 'b', ok: false }, { id: 'c', ok: true }, { id: 'd', ok: true }
+], ['b', 'd']);
+ok(r.disabled.indexOf('b') < 0, 'skip 列表里的源本轮不动');
+ok(JSON.parse(w.localStorage.getItem('selectedAPIs')).indexOf('b') >= 0, 'b 仍在启用列表');
 
 // auto 可自由开关；manual_off 只给建议
 r = S.applySources([
