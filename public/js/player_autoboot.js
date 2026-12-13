@@ -29,6 +29,7 @@
   var switched = false;
   var finished = false;
   var started = false;
+  var errTimer = null;
 
   function log() {
     try { console.log.apply(console, ['[bootv2]'].concat([].slice.call(arguments))); } catch (e) {}
@@ -42,6 +43,18 @@
   function toast(msg) {
     try { if (typeof window.__lvToast === 'function') return window.__lvToast(msg, 2200); } catch (e) {}
     try { if (typeof showToast === 'function') return showToast(msg, 'info'); } catch (e) {}
+  }
+
+  /* 迟迟没画面才报错：别在慢网刚起播时误判 */
+  function failIfStillDead() {
+    if (playing() || switched) return;
+    finished = true;
+    try { if (typeof showError === 'function') showError('这个源播不了，换一个源试试'); } catch (e) {}
+    try { if (window.LVFailover && LVFailover.open) LVFailover.open(); } catch (e) {}
+  }
+  function scheduleFail() {
+    if (errTimer) return;
+    errTimer = setTimeout(failIfStillDead, 8000);
   }
 
   function switchTo(item) {
@@ -101,11 +114,7 @@
             if (playing()) { finished = true; return; }
             switchTo(item);
           }
-          if (done >= total && !playing() && !switched && !first) {
-            finished = true;
-            try { if (typeof showError === 'function') showError('这个源播不了，换一个源试试'); } catch (e) {}
-            try { if (window.LVFailover && LVFailover.open) LVFailover.open(); } catch (e) {}
-          }
+          if (done >= total && !playing() && !switched && !first) scheduleFail();
         }
       }).then(function (items) {
         /* 命中 10 分钟缓存时 onProgress 不会被调用，这里补一次 */
@@ -116,9 +125,7 @@
           if (it && it.ok && it.eps && it.eps.length) { best = it; break; }
         }
         if (best) { switchTo(best); return; }
-        finished = true;
-        try { if (typeof showError === 'function') showError('这个源播不了，换一个源试试'); } catch (e) {}
-        try { if (window.LVFailover && LVFailover.open) LVFailover.open(); } catch (e) {}
+        scheduleFail();
       }).catch(function () {});
     }, 1200);
   }
