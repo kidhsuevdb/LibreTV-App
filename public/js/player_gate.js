@@ -97,7 +97,9 @@
 
   window.LVPlay.build(TITLE, {
     needIndex: IDX,
-    concurrency: 4,
+    concurrency: 3,
+    limit: 3,
+    preferId: SRC_CODE || qs.get('source_id') || '',
     onProgress: function (done, total) {
       progress(done, total);
       say('正在测速 ' + done + '/' + total + '（' + ((Date.now() - t0) / 1000).toFixed(1) + 's）');

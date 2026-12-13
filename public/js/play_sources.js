@@ -13,9 +13,9 @@
   var CACHE_TTL = 10 * 60 * 1000;
   var FAIL_DEMOTE = 3;              // 连续失败几次降权
   var DEMOTE_MS = 6 * 3600 * 1000;  // 降权时长
-  var SPEED_BYTES = 1024 * 1024;    // 单次取样 1MB：太短会被突发速度骗
+  var SPEED_BYTES = 96 * 1024;      // 单次取样 96KB：3 片共 288KB，仍能取谷值
   var PROBE_SEGS = 3;               // 连测 3 片，取谷值
-  var SEG_TIMEOUT = 9000;
+  var SEG_TIMEOUT = 6000;
 
   function log() {
     try {
@@ -569,6 +569,16 @@
     // 已被降权的源不参与测速（省时间）；如果全被降权就还是测一遍，别把人卡死在空列表
     var fresh = list.filter(function (s) { return !isBlocked(s.id); });
     if (fresh.length) list = fresh;
+    /* 4.1.0：预算内验证。当前源排最前，其余按原顺序；默认只测 3 个，
+       剩下的靠面板手动测。这 3 个仍然各测 3 片，保住谷值/方差。 */
+    if (opts.preferId) {
+      list = list.slice().sort(function (a, b) {
+        return (b.id === opts.preferId ? 1 : 0) - (a.id === opts.preferId ? 1 : 0);
+      });
+    }
+    if (opts.limit && opts.limit > 0 && list.length > opts.limit) {
+      list = list.slice(0, opts.limit);
+    }
     var need = opts.needIndex || 0;
     var done = 0, total = list.length;
     // 并发限流：默认 6；后台预热传 2，避免和正在播的流抢带宽
