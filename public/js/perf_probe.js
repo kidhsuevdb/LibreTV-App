@@ -1,11 +1,18 @@
 /* ============================================================
- * 性能埋点 v1（4.1.0）
+ * 性能埋点 v2（4.2.0）
  *
- * 只采三个动作：起播、换源、卡顿。不采片名、不采 URL、不采搜索词。
+ * 事件（kind）：
+ *   attempt         起播 / 换源开始（成功率的分母），of=play|switch
+ *   play / switch   完成：ok=1 有画面；ok=0 失败（err 记原因）
+ *   abort           起播被中止（用户退出，不计入分母）
+ *   stall           卡顿（每段 ≥300ms）
+ *   search          一次搜索汇总：t_first_backend / t_first_paint / t_all / ph
+ *   search_backend  单源明细：ms / 状态 / http 状态码
+ *   detail          点卡 → 详情可点：t_ready / hops
+ *   nav             进页面：冷启到首帧（t_dom）
+ *
  * 存 localStorage['lvPerfV1']，环形 300 条 / ≤256KB，默认开（lvFlags.perf=false 可关）。
- * 导出：设置 → 关于 → 性能诊断 → 复制 JSON。
- *
- * 时间基准：performance.timeOrigin + performance.now()，跨文档可比。
+ * 导出：设置 → 关于 → 性能诊断（手机复制 JSON、两端都上屏摘要）。
  * 兼容 Chromium 74：不用可选链、不用空值合并。
  * ============================================================ */
 (function () {
@@ -17,6 +24,8 @@
   var K_DID = 'lvDid';
   var MAX = 300;
   var MAX_BYTES = 256 * 1024;
+  /* 页面加载离点击超过这个时间，就不再当成一次换源（防 4.1.1 那种 25s nav） */
+  var STALE_MS = 15000;
 
   function now() {
     try {
@@ -66,18 +75,23 @@
       return t + (d !== '' ? ('|' + d) : '');
     } catch (e) { return ''; }
   }
-
-  var cur = null;
-  var playedOnce = false;
-  var lastMark = 0;
-  var sw = null;
-  var stallAt = 0;
+  function ver() {
+    try { return (window.SITE_CONFIG && SITE_CONFIG.version) || ''; } catch (e) { return ''; }
+  }
+  function base() {
+    return { ver: ver(), sid: sid(), did: did(), bucket: bucket() };
+  }
+  function aid() {
+    return 'a' + Math.random().toString(36).slice(2, 8);
+  }
 
   function push(ev) {
     if (!enabled()) return;
     try {
       var list = readJSON(K, []);
       if (!Array.isArray(list)) list = [];
+      var o = base();
+      for (var k in o) { if (ev[k] === undefined || ev[k] === '') ev[k] = o[k]; }
       list.push(ev);
       if (list.length > MAX) list = list.slice(list.length - MAX);
       var s = JSON.stringify(list);
@@ -87,6 +101,30 @@
       }
       writeJSON(K, list);
     } catch (e) {}
+  }
+
+  /* ---------------- 起播 / 换源 ---------------- */
+  var cur = null;
+  var playedOnce = false;
+  var lastMark = 0;
+  var sw = null;
+  var stallAt = 0;
+
+  function beginAttempt(of, t0, ctx) {
+    var id = aid();
+    ctx = ctx || {};
+    push({
+      kind: 'attempt', of: of, a: id, ts: Math.round(t0),
+      id: ctx.id || '', source: ctx.source || '', src: ctx.src || ''
+    });
+    cur = {
+      kind: of, ts: Math.round(t0), a: id,
+      id: ctx.id || '', source: ctx.source || '', src: ctx.src || '',
+      ph: {}, bytes: 0, dur: 0, stall: 0, err: ''
+    };
+    lastMark = t0;
+    cur.ph.nav = Math.round(now() - t0);
+    lastMark = now();
   }
 
   /* 点集数时调用：把点击时刻写进 sessionStorage，播放页读它算 nav */
@@ -110,19 +148,14 @@
     var swInfo = null;
     try { swInfo = JSON.parse(sessionStorage.getItem('lvPerfSwitch') || 'null'); } catch (e) {}
     try { sessionStorage.removeItem('lvPerfSwitch'); } catch (e) {}
-    var t0 = (swInfo && swInfo.at) || (clickInfo && clickInfo.at) || now();
-    cur = {
-      v: 1, ts: Math.round(t0), sid: sid(), did: did(),
-      id: (swInfo && swInfo.id) || (clickInfo && clickInfo.id) || '',
-      source: (swInfo && swInfo.source) || (clickInfo && clickInfo.source) || '',
-      bucket: bucket(),
-      kind: swInfo ? 'switch' : 'play',
-      ph: {},
-      bytes: 0, dur: 0, stall: 0, err: ''
-    };
-    lastMark = t0;
-    cur.ph.nav = Math.round(now() - t0);
-    lastMark = now();
+    /* 陈旧标记：隔了 15s 以上才加载，说明不是这次换源，退回按普通起播算 */
+    if (swInfo && !(now() - (swInfo.at || 0) <= STALE_MS)) swInfo = null;
+    if (clickInfo && !(now() - (clickInfo.at || 0) <= 10 * 60 * 1000)) clickInfo = null;
+    var src = swInfo || clickInfo || {};
+    var t0 = src.at || now();
+    beginAttempt(swInfo ? 'switch' : 'play', t0, {
+      id: src.id || '', source: src.source || '', src: src.page || ''
+    });
   }
 
   function mark(name) {
@@ -144,15 +177,27 @@
     } catch (e) {}
   }
 
-  function finish(err) {
+  function settle(err) {
     if (!cur) return;
+    var ev = cur;
+    cur = null;
     try {
-      cur.ttff = Math.round(now() - cur.ts);
-      if (err) cur.err = String(err);
-      push(cur);
-      cur = null;
+      ev.kind = ev.kind === 'switch' ? 'switch' : 'play';
+      ev.ttff = Math.round(now() - ev.ts);
+      ev.ok = err ? 0 : 1;
+      if (err) ev.err = String(err);
+      /* 分段之和与 ttff 对不上，说明埋点丢了事件，标出来别当慢 */
+      var sum = 0, k;
+      for (k in ev.ph) { if (ev.ph.hasOwnProperty(k)) sum += ev.ph[k]; }
+      if (Math.abs(ev.ttff - sum) > 200) ev.bad = 1;
+      push(ev);
       playedOnce = true;
     } catch (e) {}
+  }
+
+  function finish(err) {
+    if (!cur) return;
+    settle(err ? err : '');
   }
 
   function switchStart(ctx) {
@@ -161,16 +206,45 @@
     try { sessionStorage.setItem('lvPerfSwitch', JSON.stringify(sw)); } catch (e) {}
   }
 
-  function switchDone() {
-    if (!sw) return;
-    var ev = {
-      v: 1, ts: Math.round(sw.at), sid: sid(), did: did(),
-      id: sw.id, source: sw.source, bucket: bucket(),
-      kind: 'switch', ttff: Math.round(now() - sw.at), ph: {}, bytes: 0, dur: 0, stall: 0, err: ''
-    };
-    push(ev);
+  /* 原地换源成功：从这里开始真正计时，等新源 playing 再落一条完整事件。
+     4.1.1 的错误是这里立刻 push 一条 ttff=6ms 的空事件，且不清标记。 */
+  function switchBegin() {
+    if (!enabled()) return;
+    /* 原地换源说明上一路没出画面：把它收成一次失败，别留一个永远不结算的分母 */
+    if (cur) settle('switched_away');
+    var ctx = sw || { at: now(), id: '', source: '' };
     sw = null;
+    try { sessionStorage.removeItem('lvPerfSwitch'); } catch (e) {}
+    beginAttempt('switch', ctx.at, { id: ctx.id, source: ctx.source });
   }
+
+  /* 兜底：换源没成功（要整页重载前）清掉标记，把已有采样收成失败 */
+  function switchDone() {
+    sw = null;
+    try { sessionStorage.removeItem('lvPerfSwitch'); } catch (e) {}
+    if (cur && cur.kind === 'switch') settle('switch_not_started');
+  }
+
+  /* 页面走了还没出画面：有首片算失败，没首片算中止（不进分母） */
+  function onHide() {
+    if (!cur) return;
+    var ev = cur;
+    cur = null;
+    try {
+      if (ev.ph && ev.ph.frag) {
+        ev.kind = ev.kind === 'switch' ? 'switch' : 'play';
+        ev.ttff = Math.round(now() - ev.ts);
+        ev.ok = 0;
+        ev.err = 'left_before_playing';
+        push(ev);
+      } else {
+        push({ kind: 'abort', of: ev.kind, a: ev.a, ts: ev.ts, id: ev.id, source: ev.source });
+      }
+    } catch (e) {}
+  }
+  try {
+    window.addEventListener('pagehide', onHide);
+  } catch (e) {}
 
   function stallStart() {
     if (!enabled() || !playedOnce) return;
@@ -182,22 +256,147 @@
     stallAt = 0;
     if (ms < 300) return;
     push({
-      v: 1, ts: Math.round(now() - ms), sid: sid(), did: did(), id: '', source: '',
-      bucket: bucket(), kind: 'stall', ttff: 0, ph: {}, bytes: 0, dur: 0, stall: ms, err: ''
+      kind: 'stall', ts: Math.round(now() - ms), ttff: 0, ph: {},
+      bytes: 0, dur: 0, stall: ms, err: ''
     });
   }
 
+  /* ---------------- 搜索 ---------------- */
+  var s = null;
+
+  function searchStart() {
+    if (!enabled()) return;
+    s = { t0: now(), first: 0, paint: 0, ph: {}, n: 0, ok: 0, fail: 0 };
+  }
+  function searchPhase(name) {
+    if (!s || !name) return;
+    s.ph[name] = Math.round(now() - s.t0);
+  }
+  function searchBackend(id, ms, status, http) {
+    if (!s) return;
+    s.n++;
+    if (status === 'ok') s.ok++;
+    else if (status === 'timeout' || status === 'error') s.fail++;
+    if (!s.first) s.first = Math.round(now() - s.t0);
+    push({
+      kind: 'search_backend', ts: Math.round(now()), id: String(id || ''),
+      ms: Math.round(ms || 0), st: String(status || ''), http: String(http || '')
+    });
+  }
+  function searchPaint() {
+    if (!s || s.paint) return;
+    s.paint = Math.round(now() - s.t0);
+  }
+  function searchDone(state) {
+    if (!s) return;
+    var ev = {
+      kind: 'search', ts: Math.round(s.t0),
+      t_first_backend: s.first, t_first_paint: s.paint,
+      t_all: Math.round(now() - s.t0),
+      n: s.n, ok: s.ok, fail: s.fail,
+      cards: (state && state.shows && state.shows.length) || 0,
+      ph: s.ph
+    };
+    s = null;
+    push(ev);
+  }
+  function searchAbort(reason) {
+    if (!s) return;
+    var ev = { kind: 'search', ts: Math.round(s.t0), t_all: Math.round(now() - s.t0), aborted: String(reason || '') };
+    s = null;
+    push(ev);
+  }
+
+  /* ---------------- 详情 / 进页面 ---------------- */
+  var d = null;
+  function detailStart(id, source) {
+    if (!enabled()) return;
+    d = { t0: now(), id: id || '', source: source || '' };
+  }
+  function detailReady(hops) {
+    if (!d) return;
+    var ev = {
+      kind: 'detail', ts: Math.round(d.t0), t_ready: Math.round(now() - d.t0),
+      hops: Math.round(hops || 1), id: d.id, source: d.source
+    };
+    d = null;
+    push(ev);
+  }
+  function nav(page) {
+    if (!enabled()) return;
+    try {
+      var t = 0;
+      if (window.performance && performance.now) t = Math.round(performance.now());
+      push({
+        kind: 'nav', ts: Math.round(now() - t), page: String(page || ''),
+        t_dom: t, scripts: document.scripts ? document.scripts.length : 0
+      });
+    } catch (e) {}
+  }
+
+  /* ---------------- 导出 / 汇总 ---------------- */
   function dump() {
     try { return JSON.stringify(readJSON(K, [])); } catch (e) { return '[]'; }
   }
   function clear() {
     try { localStorage.removeItem(K); } catch (e) {}
   }
+  function pct(a, p) {
+    if (!a.length) return 0;
+    var b = a.slice().sort(function (x, y) { return x - y; });
+    var i = Math.round((b.length - 1) * p);
+    if (i < 0) i = 0;
+    if (i >= b.length) i = b.length - 1;
+    return b[i];
+  }
+  function summary() {
+    var list = readJSON(K, []);
+    if (!Array.isArray(list)) list = [];
+    var se = [], tt = [], det = [], navT = [], ok = 0, fail = 0, ab = 0, st = 0;
+    list.forEach(function (e) {
+      if (!e) return;
+      if (e.kind === 'search' && e.t_first_paint) se.push(e.t_first_paint);
+      if (e.kind === 'play' || e.kind === 'switch') {
+        if (e.ok === 0) fail++;
+        else if (e.ttff) { ok++; tt.push(e.ttff); }
+      }
+      if (e.kind === 'abort') ab++;
+      if (e.kind === 'stall') st++;
+      if (e.kind === 'detail' && e.t_ready) det.push(e.t_ready);
+      if (e.kind === 'nav' && e.t_dom) navT.push(e.t_dom);
+    });
+    return {
+      n: list.length,
+      search: { n: se.length, p50: pct(se, 0.5), p95: pct(se, 0.95) },
+      ttff: { n: tt.length, p50: pct(tt, 0.5), p95: pct(tt, 0.95) },
+      play: {
+        ok: ok, fail: fail, abort: ab,
+        rate: (ok + fail) ? Math.round(ok * 1000 / (ok + fail)) / 10 : 0
+      },
+      detail: { n: det.length, p50: pct(det, 0.5) },
+      nav: { n: navT.length, p50: pct(navT, 0.5) },
+      stall: st
+    };
+  }
 
   window.LVPerf = {
     click: click, boot: boot, mark: mark, frag: frag, finish: finish,
-    switchStart: switchStart, switchDone: switchDone,
+    switchStart: switchStart, switchBegin: switchBegin, switchDone: switchDone,
     stallStart: stallStart, stallEnd: stallEnd,
-    dump: dump, clear: clear, enabled: enabled
+    searchStart: searchStart, searchPhase: searchPhase, searchBackend: searchBackend,
+    searchPaint: searchPaint, searchDone: searchDone, searchAbort: searchAbort,
+    detailStart: detailStart, detailReady: detailReady, nav: nav,
+    dump: dump, summary: summary, clear: clear, enabled: enabled
   };
+
+  /* 冷启到首帧：只在首页记一条，播放页由 boot 承担 */
+  try {
+    if (typeof location !== 'undefined' && !/player\.html|about\.html/.test(location.pathname || '')) {
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { nav('home'); });
+      } else {
+        nav('home');
+      }
+    }
+  } catch (e) {}
 })();

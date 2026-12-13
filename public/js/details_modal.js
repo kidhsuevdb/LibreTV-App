@@ -1,5 +1,6 @@
 // 显示详情 - 修改为支持自定义API
 async function showDetails(id, vod_name, sourceCode) {
+    try { if (window.LVPerf) LVPerf.detailStart(String(id || ''), String(sourceCode || '')); } catch (eP) {}
     // 密码保护校验
     if (window.isPasswordProtected && window.isPasswordVerified) { // Assuming these are globally available
         if (window.isPasswordProtected() && !window.isPasswordVerified()) {

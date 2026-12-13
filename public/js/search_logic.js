@@ -93,20 +93,21 @@ function lvFetchSource(b, q) {
     var task = inv('make_http_request', {
         options: { url: url, method: 'GET', headers: API_CONFIG.search.headers, timeout_secs: 5 }
     }).then(function (r) {
-        if (!r || !(r.status >= 200 && r.status < 300)) return { status: 'error', items: [] };
+        var http = (r && r.status) || 0;
+        if (!r || !(r.status >= 200 && r.status < 300)) return { status: 'error', items: [], http: http };
         var data = null;
-        try { data = JSON.parse(r.body); } catch (e) { return { status: 'error', items: [] }; }
-        if (!data || !Array.isArray(data.list)) return { status: 'error', items: [] };
+        try { data = JSON.parse(r.body); } catch (e) { return { status: 'error', items: [], http: http }; }
+        if (!data || !Array.isArray(data.list)) return { status: 'error', items: [], http: http };
         var items = data.list.map(function (it) {
             it.source_name = b.name;
             it.source_code = b.id;
             if (b.api_url) it.api_url = b.api_url;
             return it;
         });
-        return { status: items.length ? 'ok' : 'empty', items: items };
-    }).catch(function () { return { status: 'error', items: [] }; });
+        return { status: items.length ? 'ok' : 'empty', items: items, http: http };
+    }).catch(function () { return { status: 'error', items: [], http: 0 }; });
     return lvRace(task, 6500).then(function (r) {
-        return { status: r.status, items: r.items || [], ms: Date.now() - t0 };
+        return { status: r.status, items: r.items || [], ms: Date.now() - t0, http: r.http || 0 };
     });
 }
 
@@ -173,6 +174,7 @@ function lvRunBackend(state, b, queries) {
         var p = b.kind === 'web' ? lvFetchWeb(b, q) : lvFetchSource(b, q);
         return p.then(function (r) {
             b.ms += r.ms || 0;
+            try { if (window.LVPerf) LVPerf.searchBackend(b.id, r.ms, r.status, r.http); } catch (e0) {}
             var hit = lvAnyRelevant(r.items || [], state.plan);
             if (hit) {
                 lvAddItems(state, r.items, b);
@@ -194,6 +196,7 @@ function lvRunBackend(state, b, queries) {
 function lvRunPhase(state, phase, queries, targets) {
     if (!queries || !queries.length) return Promise.resolve();
     state.phase = phase;
+    try { if (window.LVPerf) LVPerf.searchPhase(phase); } catch (e0) {}
     lvPaintStatus(state);
     var jobs = [];
     (targets || []).forEach(function (b) {
@@ -385,6 +388,7 @@ async function lvPaint(state, final) {
     if (countEl) countEl.textContent = String(shows.length);
     lvPaintStatus(state);
 
+    if (shows.length) { try { if (window.LVPerf) LVPerf.searchPaint(); } catch (eP) {} }
     if (!shows.length) {
         if (!final) {
             resultsDiv.innerHTML = '<div class="lv-empty-sub">正在搜…</div>';
@@ -425,6 +429,7 @@ async function search() {
     }
 
     var myId = ++lvSearchSeq;
+    try { if (window.LVPerf) LVPerf.searchStart(); } catch (eP) {}
     if (typeof showLoading === 'function') showLoading();
 
     try {
@@ -448,6 +453,7 @@ async function search() {
         window.__lvSearchHint = null;
 
         if (!state.backends.length) {
+            try { if (window.LVPerf) LVPerf.searchAbort('no_backends'); } catch (eP) {}
             if (typeof showToast === 'function') showToast('选中的源暂不可用，去设置里换几个试试', 'warning');
             if (typeof hideLoading === 'function') hideLoading();
             return;
@@ -523,8 +529,10 @@ async function search() {
         }
 
         await lvPaint(state, true);
+        try { if (window.LVPerf) LVPerf.searchDone(state); } catch (eP) {}
     } catch (error) {
         console.error('搜索错误:', error);
+        try { if (window.LVPerf) LVPerf.searchAbort('error'); } catch (eP) {}
         if (typeof showToast === 'function') {
             showToast(error && error.name === 'AbortError' ? '搜索请求超时，请检查网络连接' : '搜索请求失败，请稍后重试', 'error');
         }
@@ -843,6 +851,7 @@ function lvPaintDetail() {
     lvBindDetail(header, s, si, srcBody, webBody);
     lvSetDetailMode(ctx.mode);
     modal.classList.remove('hidden');
+    try { if (window.LVPerf) LVPerf.detailReady(1); } catch (eP) {}
 }
 
 

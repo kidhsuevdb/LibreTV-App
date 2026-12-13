@@ -168,6 +168,27 @@
     }
     return 0;
   }
+  /* 只负责把文本塞进剪贴板，不弹文案；不支持时返回 false */
+  function copyRaw(t) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(t);
+        return true;
+      }
+    } catch (e) {}
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = t;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return !!ok;
+    } catch (e) { return false; }
+  }
+
   function copyText(t) {
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -511,8 +532,10 @@
       + '<div class="lv-set-sub" id="lvSetVer">版本 ' + esc(ver) + ' · ' + plat + '</div></div>'
       + '<button class="lv-set-btn" id="lvSetCheck" type="button">检查更新</button></div>'
       + '<div class="lv-set-row"><div><div class="lv-set-name">性能诊断</div>'
-      + '<div class="lv-set-sub" id="lvSetPerfSub">起播 / 换源 / 卡顿样本（只在本机）</div></div>'
-      + '<button class="lv-set-btn" id="lvSetPerf" type="button">复制</button></div>'
+      + '<div class="lv-set-sub" id="lvSetPerfSub">首卡 / 起播 / 详情 / 成功率（只在本机）</div></div>'
+      + '<div style="display:flex;gap:8px"><button class="lv-set-btn" id="lvSetPerf" type="button">复制</button>'
+      + '<button class="lv-set-btn" id="lvSetPerfFile" type="button">导出</button></div></div>'
+      + '<div class="lv-set-row" style="border-bottom:0"><div id="lvPerfBoard" style="width:100%;font-size:15px;line-height:1.9;color:#cbd5e1;font-variant-numeric:tabular-nums"></div></div>'
       + '<div class="lv-set-row" id="lvSetUpdRow" style="display:none;border-bottom:0">'
       + '<div class="lv-set-sub" id="lvSetUpdBox" style="width:100%"></div></div>'
       + '<div class="lv-set-row" style="border-bottom:0"><div><div class="lv-set-name" style="color:#f87171">重置所有数据</div>'
@@ -520,13 +543,41 @@
       + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>';
     $('lvSetCheck').addEventListener('click', checkUpdate);
     $('lvSetReset').addEventListener('click', resetAll);
+    /* 汇总上屏：电视没剪贴板也能看到四个数；手机用来一眼确认 */
+    try {
+      var ps = (window.LVPerf && LVPerf.summary) ? LVPerf.summary() : null;
+      var board = $('lvPerfBoard');
+      if (ps && board) {
+        function ms(v) { return v ? (v >= 1000 ? (Math.round(v / 100) / 10) + 's' : v + 'ms') : '—'; }
+        board.innerHTML = ''
+          + '首卡 ' + ms(ps.search.p50) + ' · P95 ' + ms(ps.search.p95) + ' · n=' + ps.search.n + '<br>'
+          + '起播 ' + ms(ps.ttff.p50) + ' · P95 ' + ms(ps.ttff.p95) + ' · n=' + ps.ttff.n + '<br>'
+          + '起播成功率 ' + ps.play.rate + '%（成 ' + ps.play.ok + ' / 败 ' + ps.play.fail + ' / 中止 ' + ps.play.abort + '）<br>'
+          + '详情 ' + ms(ps.detail.p50) + ' · 卡顿 ' + ps.stall + ' 次 · 样本 ' + ps.n;
+      }
+    } catch (e0) {}
     var pb = $('lvSetPerf');
     if (pb) pb.addEventListener('click', function () {
       var raw = window.LVPerf ? LVPerf.dump() : '[]';
       var n = 0;
       try { n = (JSON.parse(raw) || []).length; } catch (e) {}
-      copyText(raw);
+      if (!copyRaw(raw)) {
+        toast('这台设备不能复制，用右边的「导出」', 'warning');
+        return;
+      }
       toast('已复制 ' + n + ' 条性能样本', 'success');
+    });
+    var fb = $('lvSetPerfFile');
+    if (fb) fb.addEventListener('click', function () {
+      var raw = window.LVPerf ? LVPerf.dump() : '[]';
+      var inv = (typeof tauriConstants !== 'undefined' && tauriConstants.invoke) ? tauriConstants.invoke : null;
+      if (!inv) { toast('当前环境不支持导出', 'warning'); return; }
+      toast('正在导出…', 'info');
+      inv('perf_dump', { text: raw }).then(function (path) {
+        toast('已导出：' + path, 'success');
+      }).catch(function (e) {
+        toast('导出失败：' + (e && e.message ? e.message : e), 'error');
+      });
     });
   }
 

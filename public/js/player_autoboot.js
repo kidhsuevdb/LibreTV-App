@@ -70,12 +70,13 @@
       var vv = window.__lvdp && window.__lvdp.video;
       if (vv && vv.currentTime > 10) pos = Math.floor(vv.currentTime);
     } catch (e) {}
+    try { if (window.LVPerf) LVPerf.switchStart({ id: item.sourceId, source: item.sourceName }); } catch (eP) {}
     var ok = false;
     try {
       ok = window.lvSwitchToSource(url, idx, pos, item.sourceName, item.sourceId, item.eps);
     } catch (e) { ok = false; }
     if (ok) {
-      try { if (window.LVPerf) LVPerf.switchDone(); } catch (e) {}
+      try { if (window.LVPerf) LVPerf.switchBegin(); } catch (e) {}
       toast('已换到 ' + (item.sourceName || '备用源'));
       return;
     }

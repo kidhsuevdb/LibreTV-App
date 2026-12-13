@@ -2,6 +2,12 @@ name: Build APK (single source, two variants)
 
 on:
   workflow_dispatch:
+    inputs:
+      rc:
+        description: "预发布：只发 prerelease，不写 update.json（自己测基线用，不外发）"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
     # 版本号只有一个事实源：package.json 的 version。
     # 手机 / 电视是同一个 run 的矩阵 job，读同一份文件，版本不可能不一致。
     # 4.0.3 起：两个包发到同一个 release（tag = v<版本>），并附带 update.json，
@@ -168,6 +174,7 @@ jobs:
           merge-multiple: true
 
       - name: Mirror APKs to dl branch (jsDelivr)
+        if: ${{ github.event.inputs.rc != 'true' }}
         continue-on-error: true
         run: |
           V=$(node -p "require('./package.json').version")
@@ -238,6 +245,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
+          prerelease: ${{ github.event.inputs.rc == 'true' }}
+          make_latest: ${{ github.event.inputs.rc != 'true' }}
           name: LibreTV ${{ env.VER }}
           files: |
             out/*.apk
@@ -245,6 +254,7 @@ jobs:
           body_path: out/release_body.md
 
       - name: Sync update.json to main
+        if: ${{ github.event.inputs.rc != 'true' }}
         continue-on-error: true
         run: |
           cp out/update.json update.json

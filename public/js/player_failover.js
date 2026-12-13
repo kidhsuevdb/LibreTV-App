@@ -136,7 +136,7 @@
       CUR_SRC = item.sourceName || '';
       CUR_SRC_ID = item.sourceId || '';
       state.switching = false;
-      try { if (window.LVPerf) LVPerf.switchDone(); } catch (e) {}
+      try { if (window.LVPerf) LVPerf.switchBegin(); } catch (e) {}
       toast(opts.auto ? ('已自动换到 ' + (item.sourceName || '备用源')) : ('已切换到 ' + (item.sourceName || '')), 1800);
       return true;
     }
