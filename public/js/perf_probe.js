@@ -68,6 +68,7 @@
   }
 
   var cur = null;
+  var playedOnce = false;
   var lastMark = 0;
   var sw = null;
   var stallAt = 0;
@@ -150,6 +151,7 @@
       if (err) cur.err = String(err);
       push(cur);
       cur = null;
+      playedOnce = true;
     } catch (e) {}
   }
 
@@ -171,7 +173,7 @@
   }
 
   function stallStart() {
-    if (!cur && !enabled()) return;
+    if (!enabled() || !playedOnce) return;
     if (!stallAt) stallAt = now();
   }
   function stallEnd() {

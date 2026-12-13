@@ -131,6 +131,62 @@ function finishPlayerInit() {
     }, 200);
 }
 
+/* ============================================================
+ * 4.1.0 单文档换源：不重建文档，只重建播放器。
+ * 顺序是契约：先落盘旧键 → 再换 currentVideoUrl → 最后 initPlayer。
+ * 漏了第一步，旧源的进度会写进新源的键（比原来的 bug 更隐蔽）。
+ * ============================================================ */
+function lvSwitchToSource(url, idx, pos, sourceName, sourceId, eps) {
+    try {
+        if (!url) return false;
+        if (typeof saveCurrentProgress === 'function' && window.dp && dp.video) saveCurrentProgress();
+        var i = parseInt(idx, 10);
+        if (!isFinite(i) || i < 0) i = 0;
+        if (eps && eps.length) {
+            currentEpisodes = eps.slice();
+            try { localStorage.setItem('currentEpisodes', JSON.stringify(currentEpisodes)); } catch (e) {}
+            if (i >= currentEpisodes.length) i = currentEpisodes.length - 1;
+        }
+        currentVideoUrl = url;
+        currentEpisodeIndex = i;
+        videoHasEnded = false;
+        if (progressSaveInterval) { clearInterval(progressSaveInterval); progressSaveInterval = null; }
+
+        var u = new URL(window.location.href);
+        u.searchParams.set('url', url);
+        u.searchParams.set('index', String(i));
+        if (sourceName) u.searchParams.set('source', sourceName);
+        if (sourceId) {
+            u.searchParams.set('source_id', sourceId);
+            u.searchParams.set('source_code', sourceId);
+        }
+        var p = Math.floor(Number(pos) || 0);
+        if (p > 0) u.searchParams.set('position', String(p)); else u.searchParams.delete('position');
+        u.searchParams.set('auto', '0');
+        u.searchParams.set('picked', '1');
+        try { window.history.replaceState({}, '', u); } catch (e) {}
+
+        try { if (currentHls && currentHls.destroy) currentHls.destroy(); } catch (e) {}
+        currentHls = null;
+        try { if (window.dp && dp.destroy) dp.destroy(); } catch (e) {}
+        dp = null;
+
+        var loading = document.getElementById('loading');
+        if (loading) { loading.style.display = 'flex'; loading.innerHTML = '<div class="loading-spinner"></div>'; }
+        var errBox = document.getElementById('error');
+        if (errBox) errBox.style.display = 'none';
+
+        if (typeof initPlayer === 'function') initPlayer(url, sourceId || '');
+        if (typeof updateEpisodeInfo === 'function') updateEpisodeInfo();
+        if (typeof renderEpisodes === 'function') renderEpisodes();
+        return true;
+    } catch (e) {
+        console.error('[switch] 原地换源失败，回退整页重载', e);
+        return false;
+    }
+}
+window.lvSwitchToSource = lvSwitchToSource;
+
 /* 本地播放：download id → 本机 HTTP 地址；集数只列已下载的，不换源、不测速 */
 function initializeLocalPage(urlParams) {
     const id = urlParams.get('id') || '';
@@ -208,6 +264,8 @@ function playEpisode(index) {
     
     const newUrl = new URL(window.location.href);
     newUrl.searchParams.set('index', index); newUrl.searchParams.set('url', urlToPlay);
+    /* 换集不是续播：把上一集的 position 清掉，否则新集会跳到旧位置 */
+    newUrl.searchParams.delete('position');
     if (sourceName) newUrl.searchParams.set('source', sourceName);
     if (currentSourceCode) newUrl.searchParams.set('source_code', currentSourceCode);
     const referrerParam = currentUrlParams.searchParams.get('referrer'); 

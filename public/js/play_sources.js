@@ -571,6 +571,10 @@
     if (fresh.length) list = fresh;
     /* 4.1.0：预算内验证。当前源排最前，其余按原顺序；默认只测 3 个，
        剩下的靠面板手动测。这 3 个仍然各测 3 片，保住谷值/方差。 */
+    if (opts.skipId) {
+      var rest = list.filter(function (s) { return s.id !== opts.skipId; });
+      if (rest.length) list = rest;
+    }
     if (opts.preferId) {
       list = list.slice().sort(function (a, b) {
         return (b.id === opts.preferId ? 1 : 0) - (a.id === opts.preferId ? 1 : 0);
@@ -605,7 +609,8 @@
     var workers = [];
     for (var w = 0; w < limit; w++) workers.push(worker());
     return Promise.all(workers).then(function () {
-      cacheSet(title, results);
+      /* 只缓存「全量」结果：预算内只测 2-3 个的局部结果不能当换源面板的全集 */
+      if (!opts.limit) cacheSet(title, results);
       return rank(results);
     });
   }

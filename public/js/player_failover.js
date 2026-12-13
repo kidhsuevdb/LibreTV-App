@@ -123,8 +123,24 @@
       (opts.auto ? '&auto=0&picked=1' : '&auto=0&manual=1') +
       (ex.length ? ('&exclude=' + encodeURIComponent(ex.join(','))) : '');
     try { sessionStorage.setItem('lvauto:' + TITLE, String(state.autoCount)); } catch (e) {}
-    toast(opts.auto ? ('已自动换到 ' + (item.sourceName || '备用源')) : ('正在切换到 ' + (item.sourceName || '')), 1800);
     try { if (window.LVPerf) LVPerf.switchStart({ id: item.sourceId, source: item.sourceName }); } catch (e) {}
+
+    /* 4.1.0：单文档换源。先原地换，失败才整页重载。 */
+    var inPlace = false;
+    try {
+      inPlace = window.lvSwitchToSource
+        ? window.lvSwitchToSource(url, idx, pos, item.sourceName, item.sourceId, item.eps)
+        : false;
+    } catch (e) { inPlace = false; }
+    if (inPlace) {
+      CUR_SRC = item.sourceName || '';
+      CUR_SRC_ID = item.sourceId || '';
+      state.switching = false;
+      try { if (window.LVPerf) LVPerf.switchDone(); } catch (e) {}
+      toast(opts.auto ? ('已自动换到 ' + (item.sourceName || '备用源')) : ('已切换到 ' + (item.sourceName || '')), 1800);
+      return true;
+    }
+    toast(opts.auto ? ('已自动换到 ' + (item.sourceName || '备用源')) : ('正在切换到 ' + (item.sourceName || '')), 1800);
     setTimeout(function () { location.href = next; }, 160);
     return true;
   }
