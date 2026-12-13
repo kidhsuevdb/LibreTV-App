@@ -79,8 +79,11 @@
     /* SITE_CONFIG 是顶层 const，不在 window 上，写成 window.SITE_CONFIG 永远是空 */
     try { return (typeof SITE_CONFIG !== 'undefined' && SITE_CONFIG && SITE_CONFIG.version) || ''; } catch (e) { return ''; }
   }
+  function flagSnap() {
+    try { return window.LVFlags && LVFlags.all ? LVFlags.all() : {}; } catch (e) { return {}; }
+  }
   function base() {
-    return { ver: ver(), sid: sid(), did: did(), bucket: bucket() };
+    return { ver: ver(), sid: sid(), did: did(), bucket: bucket(), flags: flagSnap() };
   }
   function aid() {
     return 'a' + Math.random().toString(36).slice(2, 8);
@@ -344,6 +347,12 @@
     push(ev);
   }
 
+  /* 空态：只记为什么空，不记搜了什么（隐私） */
+  function empty(reason) {
+    if (!enabled()) return;
+    push({ kind: 'empty', ts: Math.round(now()), reason: String(reason || '').slice(0, 20), page: 'search' });
+  }
+
   /* ---------------- 详情 / 进页面 ---------------- */
   var d = null;
   function detailStart(id, source) {
@@ -387,17 +396,19 @@
     if (i >= b.length) i = b.length - 1;
     return b[i];
   }
+  /* 7 天滚动窗口：发版不再清零，跨版本也能比 */
+  var WINDOW = 7 * 86400000;
   function summary() {
     var list = readJSON(K, []);
     if (!Array.isArray(list)) list = [];
     var se = [], tt = [], det = [], navT = [], ok = 0, fail = 0, ab = 0, st = 0;
-    var cur = ver();
-    var nVer = 0;
+    var empty = { unreach: 0, noresult: 0, filtered: 0, nosource: 0, other: 0 };
+    var cut = Date.now() - WINDOW;
+    var nWin = 0;
     list.forEach(function (e) {
       if (!e) return;
-      /* 只看本版本：升版后环形里还留着上一版的样本，混着算会把改前改后搅在一起 */
-      if (cur && e.ver !== cur) return;
-      if (cur) nVer++;
+      if ((e.ts || 0) < cut) return;
+      nWin++;
       if (e.kind === 'search' && e.t_first_paint) se.push(e.t_first_paint);
       if (e.kind === 'play' || e.kind === 'switch') {
         if (e.ok === 0) fail++;
@@ -407,9 +418,16 @@
       if (e.kind === 'stall') st++;
       if (e.kind === 'detail' && e.t_ready) det.push(e.t_ready);
       if (e.kind === 'nav' && e.t_dom) navT.push(e.t_dom);
+      if (e.kind === 'empty') {
+        if (e.reason === 'all_failed') empty.unreach++;
+        else if (e.reason === 'filtered') empty.filtered++;
+        else if (e.reason === 'no_backends') empty.nosource++;
+        else if (e.reason === 'no_content') empty.noresult++;
+        else empty.other++;
+      }
     });
     return {
-      n: cur ? nVer : list.length,
+      n: nWin,
       nTotal: list.length,
       search: { n: se.length, p50: pct(se, 0.5), p95: pct(se, 0.95) },
       ttff: { n: tt.length, p50: pct(tt, 0.5), p95: pct(tt, 0.95) },
@@ -419,11 +437,55 @@
       },
       detail: { n: det.length, p50: pct(det, 0.5) },
       nav: { n: navT.length, p50: pct(navT, 0.5) },
-      stall: st
+      stall: st,
+      empty: empty
     };
   }
 
+  /* 环境指纹：取最近一条带 bucket 的样本，拼成「4G · 晚高峰 · 下行 9.9Mbps」 */
+  function env() {
+    var list = readJSON(K, []);
+    if (!Array.isArray(list)) return '';
+    for (var i = list.length - 1; i >= 0; i--) {
+      var e = list[i];
+      if (!e || !e.bucket) continue;
+      var p = String(e.bucket).split('|');
+      var net = p[0] || '';
+      var down = p[1] || '';
+      var h = 0;
+      try { h = new Date(Number(e.ts || Date.now()) + 8 * 3600 * 1000).getUTCHours(); } catch (e2) {}
+      var slot = (h >= 19 && h <= 23) ? '晚高峰' : (h >= 0 && h <= 6 ? '凌晨' : (h >= 7 && h <= 9 ? '早高峰' : '平峰'));
+      var out = [];
+      if (net) out.push(net === '4g' ? '4G' : (net === '3g' ? '3G' : (net === '2g' ? '2G' : net)));
+      out.push(slot);
+      if (down) out.push('下行 ' + down + 'Mbps');
+      return out.join(' · ');
+    }
+    return '';
+  }
+
+  function exportText() {
+    var ps = summary();
+    var lines = [];
+    lines.push('LibreTV 诊断摘要 · v' + (ver() || '?') + ' · 本机 ' + new Date().toISOString().slice(0, 16).replace('T', ' '));
+    lines.push('样本：近 7 天 ' + ps.n + ' 条（环形共 ' + ps.nTotal + ' 条）');
+    if (ps.ttff.n) lines.push('起播：P50 ' + Math.round(ps.ttff.p50) + 'ms · P95 ' + Math.round(ps.ttff.p95) + 'ms · n=' + ps.ttff.n);
+    else lines.push('起播：暂无样本（需要至少 3 次起播）');
+    if (ps.play.ok + ps.play.fail) lines.push('起播成功率：' + ps.play.rate + '%（成 ' + ps.play.ok + ' / 败 ' + ps.play.fail + ' / 中止 ' + ps.play.abort + '）');
+    else lines.push('起播成功率：暂无样本');
+    lines.push('卡顿：' + ps.stall + ' 次（每段 ≥300ms）');
+    lines.push('空态原因：源不可达 ' + ps.empty.unreach + ' · 源里没有 ' + ps.empty.noresult + ' · 被过滤 ' + ps.empty.filtered + ' · 无可用源 ' + ps.empty.nosource);
+    try { if (window.LVFunnel) lines.push('操作链：' + (LVFunnel.line() || '暂无完整链')); } catch (e) {}
+    try { if (window.LVDeadClick) { var dl = LVDeadClick.line(); if (dl) lines.push('死点击：' + dl); } } catch (e2) {}
+    try { if (window.LVFlags) lines.push('配置：' + LVFlags.line()); } catch (e3) {}
+    try { var ev = env(); if (ev) lines.push('样本环境：' + ev); } catch (e4) {}
+    return lines.join('\n');
+  }
+
   window.LVPerf = {
+    empty: empty,
+    env: env,
+    exportText: exportText,
     click: click, boot: boot, mark: mark, frag: frag, finish: finish,
     switchStart: switchStart, switchBegin: switchBegin, switchDone: switchDone,
     stallStart: stallStart, stallEnd: stallEnd,

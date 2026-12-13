@@ -145,8 +145,13 @@
     var u = normUrl(url);
     save(list().filter(function (s) { return normUrl(s.url) !== u; }));
   }
-  function toggle(url, on) {
+  function toggle(url, on, byUser) {
     var u = normUrl(url);
+    if (byUser) {
+      try {
+        if (window.LVFlags && LVFlags.get('srcState') && window.LVSrcState) LVSrcState.setUser(u, !!on);
+      } catch (eS) {}
+    }
     save(list().map(function (s) {
       if (normUrl(s.url) === u) s.on = !!on;
       return s;
@@ -486,6 +491,40 @@
       }).catch(function () { mark(site, false); return false; });
     }).catch(function () { mark(site, false); return false; });
   }
+  /* 4.4.0：三段式体检用。返回 {ok, status:'ok'|'unreachable'|'login'}，
+     比 checkOne 多一个“需登录”的判定，UI 才能把三类分开。 */
+  function probe(site) {
+    var u = normUrl(site && site.url);
+    if (!u) return Promise.resolve({ ok: false, status: 'unreachable' });
+    return suggest(site, '测试').then(function (arr) {
+      if (arr && arr.length) {
+        mark(site, true);
+        return { ok: true, status: 'ok' };
+      }
+      return request(u + '/', { timeout: 9 }).then(function (html) {
+        if (!html || html.length < 400) {
+          mark(site, false);
+          return { ok: false, status: 'unreachable' };
+        }
+        var head = String(html).slice(0, 6000);
+        if (/请先登录|登录后|登入|sign in|log in|会员专享|VIP/i.test(head)) {
+          mark(site, false);
+          return { ok: false, status: 'login' };
+        }
+        mark(site, false);
+        return { ok: false, status: 'unreachable' };
+      }).catch(function (e) {
+        var m = String(e && e.message || '');
+        mark(site, false);
+        if (/401|403/.test(m)) return { ok: false, status: 'login' };
+        return { ok: false, status: 'unreachable' };
+      });
+    }).catch(function () {
+      mark(site, false);
+      return { ok: false, status: 'unreachable' };
+    });
+  }
+
   /* 4.3.2：返回 Promise，供 check_all 统一调度；silent=true 时不弹 toast */
   function checkAll(silent) {
     var sites = enabled().slice();
@@ -639,7 +678,7 @@
         var s = null;
         list().forEach(function (x) { if (normUrl(x.url) === u) s = x; });
         if (!s) return;
-        toggle(s.url, !s.on);
+        toggle(s.url, !s.on, true);
         renderSettings();
       });
     });
@@ -701,6 +740,7 @@
     search: search,
     checkAll: checkAll,
     checkOne: checkOne,
+    probe: probe,
     isWeb: isWeb,
     siteOfCode: siteOfCode,
     searchUrl: searchUrl,

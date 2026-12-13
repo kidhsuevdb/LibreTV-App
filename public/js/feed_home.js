@@ -19,7 +19,8 @@
     enabled: true,
     data: null,
     items: [],
-    fetching: false
+    fetching: false,
+    pending: false
   });
 
   function lsGet(k) {
@@ -246,7 +247,7 @@
       '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>' +
       '<span>LibreTV</span></a>' +
       '<span class="lvf-bar-meta" id="lvHomeMeta">' + esc(shortDate(data.date) + ' · 更新于 ' + String(data.updated || '').slice(11, 16)) + '</span>' +
-      '<button type="button" tabindex="-1" class="lvf-bar-refresh" id="lvHomeRefresh">刷新</button></div>';
+      '<button type="button" tabindex="0" aria-label="刷新" class="lvf-bar-refresh" id="lvHomeRefresh">刷新</button></div>';
   }
   function mount(data) {
     if (!data || !Array.isArray(data.sections)) return;
@@ -400,6 +401,13 @@
   }
 
   /* ---------------- boot ---------------- */
+  function refreshBtn() { return document.getElementById('lvHomeRefresh'); }
+  function setRefresh(txt, dis) {
+    var b = refreshBtn();
+    if (!b) return;
+    b.textContent = txt;
+    b.disabled = !!dis;
+  }
   function boot(force) {
     injectStyle();
     hideOldHome();
@@ -415,20 +423,40 @@
       if (area) area.insertBefore(host, area.firstChild);
       host.innerHTML = skeletonHTML();
     }
-    if (LF.fetching) return;
+    /* 4.4.0：正在拉的时候点刷新不再“无声无息”，排队等这一轮结束再拉一次 */
+    if (LF.fetching) {
+      if (force) {
+        LF.pending = true;
+        setRefresh('刷新中…', true);
+      }
+      return;
+    }
     LF.fetching = true;
+    if (force) setRefresh('刷新中…', true);
     fetchFeed().then(function (data) {
       LF.fetching = false;
       var norm = normalize(data);
       if (!norm) throw new Error('bad feed');
       mount(norm);
       try { lsSet(CACHE_KEY, JSON.stringify({ at: Date.now(), data: norm })); } catch (e) {}
+      if (force) {
+        setRefresh('已更新', false);
+        setTimeout(function () { setRefresh('刷新', false); }, 1800);
+      }
+      if (LF.pending) { LF.pending = false; boot(true); }
     }).catch(function () {
       LF.fetching = false;
+      if (force) {
+        setRefresh('重试', false);
+        if (typeof showToast === 'function') showToast('刷新失败：网络不通，先显示上次的片单', 'warning');
+        var meta = document.getElementById('lvHomeMeta');
+        if (meta && cacheData) meta.textContent = '更新失败 · 显示上次片单';
+      }
       if (!cacheData) {
         var h = document.getElementById('lvFeedHome');
         if (h) h.innerHTML = errHTML();
       }
+      if (LF.pending) { LF.pending = false; boot(true); }
     });
   }
 
@@ -460,6 +488,9 @@
   window.__lvfOpen = function (i) {
     var it = LF.items[i];
     if (!it) return;
+    try {
+      if (window.LVFunnel) LVFunnel.cardClick({ title: it.title, id: it.sid || it.vid || '', source: it.source || '' });
+    } catch (eFN) {}
     if (it.resume && it.recKey && window.LVHist) {
       window.LVHist.openGroup(it.recKey);
       return;

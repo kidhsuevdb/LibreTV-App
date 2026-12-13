@@ -158,7 +158,7 @@
   /* ---------------- 关于 / 更新 ---------------- */
   function version() {
     try { if (typeof SITE_CONFIG !== 'undefined' && SITE_CONFIG.version) return SITE_CONFIG.version; } catch (e) {}
-    return '4.0.2';
+    return '4.4.0';
   }
   function httpText(url, ms) {
     var inv = null;
@@ -584,7 +584,7 @@
   }
   function bms(v) {
     v = Number(v) || 0;
-    if (!v) return '—';
+    if (!v) return '暂无';
     return v >= 1000 ? (Math.round(v / 100) / 10) + 's' : Math.round(v) + 'ms';
   }
   function cell(label, value, sub) {
@@ -592,21 +592,33 @@
       + '<div class="lv-diag-v">' + esc(value) + '</div>'
       + '<div class="lv-diag-s">' + esc(sub) + '</div></div>';
   }
-  function perfBoardHtml() {
+  function metricHtml() {
     var ps = null;
     try { ps = (window.LVPerf && LVPerf.summary) ? LVPerf.summary() : null; } catch (e0) {}
     if (!ps || !ps.n) {
-      return '<div class="lv-diag-note">这一版还没有样本。播放几次后再回来，这里会给出结论。</div>';
+      return '<div class="lv-diag-note">这一版还没有样本。播放几次后再回来，这里会给出结论；'
+        + '起播至少 3 次、成功率至少 1 次才开始出数。</div>';
     }
-    var rate = (ps.play.ok + ps.play.fail) ? ps.play.rate + '%' : '暂无';
-    return '<div class="lv-diag-grid">'
-      + cell('首卡', bms(ps.search.p50), 'P95 ' + bms(ps.search.p95) + ' · n=' + ps.search.n)
-      + cell('起播', bms(ps.ttff.p50), 'P95 ' + bms(ps.ttff.p95) + ' · n=' + ps.ttff.n)
-      + cell('成功率', rate, '成 ' + ps.play.ok + ' / 败 ' + ps.play.fail + ' / 中止 ' + ps.play.abort)
-      + cell('详情', bms(ps.detail.p50), '卡顿 ' + ps.stall + ' 次')
-      + '</div>'
-      + '<div class="lv-diag-note">本版样本 ' + ps.n + ' 条 · 环形共 ' + ps.nTotal + ' 条 · 日汇总留 30 天</div>';
+    var se = ps.search.n;
+    var tt = ps.ttff.n;
+    var rateN = ps.play.ok + ps.play.fail;
+    var cells = '';
+    cells += (se >= 1)
+      ? cell('首卡', bms(ps.search.p50), 'P95 ' + bms(ps.search.p95) + ' · n=' + se)
+      : cell('首卡', '暂无样本', '搜一次就有了');
+    cells += (tt >= 3)
+      ? cell('起播', bms(ps.ttff.p50), 'P95 ' + bms(ps.ttff.p95) + ' · n=' + tt)
+      : cell('起播', '暂无样本', '需要至少 3 次起播（n=' + tt + '）');
+    cells += (rateN >= 1)
+      ? cell('成功率', ps.play.rate + '%', '成 ' + ps.play.ok + ' / 败 ' + ps.play.fail + ' / 中止 ' + ps.play.abort)
+      : cell('成功率', '暂无样本', '需要至少 1 次起播');
+    cells += (tt >= 1)
+      ? cell('卡顿', ps.stall + ' 次', '每段 ≥300ms 记一次')
+      : cell('卡顿', '暂无样本', '先播一次');
+    return '<div class="lv-diag-grid">' + cells + '</div>'
+      + '<div class="lv-diag-note">近 7 天样本 ' + ps.n + ' 条 · 环形共 ' + ps.nTotal + ' 条 · 日汇总留 30 天</div>';
   }
+
   function srcBoardHtml() {
     if (!window.LVSrcHealth) return '';
     var sh;
@@ -614,24 +626,101 @@
     if (!sh || !sh.total) return '<div class="lv-diag-note">源台账还没有记录。搜一次片或点上面的「体检」就有了。</div>';
     var h = '<div class="lv-src-board"><div class="lv-src-board-h">源健康台账 <span>' + sh.total + ' 个有记录' +
       (sh.down ? ' · ' + sh.down + ' 个最近不通' : '') + '</span></div>';
-    if (sh.fastest.length) {
-      h += '<div class="lv-src-board-line">最快 ' + sh.fastest.map(function (x) {
-        return nm(x.id) + ' ' + bms(x.p50);
-      }).join(' · ') + '</div>';
-    }
-    if (sh.slowest.length && sh.slowest[0].p50 > 1200) {
-      h += '<div class="lv-src-board-line">最慢 ' + nm(sh.slowest[0].id) + ' ' + bms(sh.slowest[0].p50) + '</div>';
+    if (sh.rows && sh.rows.length) {
+      var rows = sh.rows.slice().sort(function (a, b) {
+        var ra = a.rate7 < 0 ? 999 : a.rate7;
+        var rb = b.rate7 < 0 ? 999 : b.rate7;
+        return ra - rb;
+      });
+      for (var i = 0; i < rows.length && i < 8; i++) {
+        var r = rows[i];
+        var rate = r.rate7 >= 0 ? (r.rate7 + '%（' + r.ok7 + '/' + r.total7 + '）') : '暂无';
+        h += '<div class="lv-src-board-line">' + esc(nm(r.id)) + ' · ' + esc(r.status) +
+          ' · ' + rate + (r.p50 ? ' · ' + bms(r.p50) : '') + '</div>';
+      }
     }
     if (sh.downs.length) {
       h += '<div class="lv-src-board-line">不通 ' + sh.downs.map(function (x) {
         return nm(x.id) + '（' + String(x.why || '不可用').slice(0, 14) + '）';
       }).join('、') + '</div>';
     }
-    if (sh.ups.length) {
-      h += '<div class="lv-src-board-line">最近恢复 ' + sh.ups.slice(-2).map(function (x) { return nm(x.id); }).join('、') + '</div>';
-    }
-    h += '<div class="lv-diag-note">只记录，不会自动改你的启用状态；点「数据源 → 体检」才会应用。</div></div>';
+    h += '<div class="lv-diag-note">只记录，不会自动改你的启用状态；点「体检」才会按三态应用。</div></div>';
     return h;
+  }
+
+  function additionsHtml() {
+    var out = '';
+    /* 死点击 Top 5 */
+    try {
+      var dc = window.LVDeadClick ? LVDeadClick.summary() : null;
+      if (dc && (dc.dead || dc.suspect)) {
+        var parts = [];
+        var top = LVDeadClick.top(5);
+        for (var i = 0; i < top.length; i++) {
+          var t = top[i];
+          var c = (t.dead || 0) > 0 ? t.dead : t.suspect;
+          parts.push(esc(t.el) + ' ×' + c);
+        }
+        out += '<div class="lv-src-board-line">死点击 Top 5：' + parts.join(' · ') +
+          (dc.suspect ? '（另有 ' + dc.suspect + ' 次疑似未确认）' : '') + '</div>';
+      } else {
+        out += '<div class="lv-src-board-line" style="color:#6b7280">死点击 Top 5：还没有记录</div>';
+      }
+    } catch (eD) {}
+    /* 操作链 */
+    try {
+      var fl = window.LVFunnel ? LVFunnel.line() : '';
+      out += '<div class="lv-src-board-line">本次操作链：' + (fl ? esc(fl) : '暂无完整链（n=0）') + '</div>';
+    } catch (eF) {}
+    /* 空态归因 */
+    try {
+      var ps = (window.LVPerf && LVPerf.summary) ? LVPerf.summary() : null;
+      if (ps && ps.empty) {
+        out += '<div class="lv-src-board-line">搜不到的原因：源不可达 ' + ps.empty.unreach +
+          ' · 源里没有 ' + ps.empty.noresult + ' · 被过滤 ' + ps.empty.filtered +
+          ' · 无可用源 ' + ps.empty.nosource + '</div>';
+      }
+    } catch (eE) {}
+    /* flag 快照 */
+    try {
+      var f = (window.LVFlags && LVFlags.read) ? LVFlags.read() : {};
+      function on(k, dft) { return f[k] === undefined ? dft : f[k] !== false; }
+      out += '<div class="lv-src-board-line">当前配置：流式 ' + (on('stream', 1) ? '开' : '关') +
+        ' · 空态 ' + (on('emptyState', 1) ? '开' : '关') +
+        ' · 单文档 ' + (on('bootV2', 1) ? '开' : '关') +
+        ' · 补页 ' + (on('page2', 1) ? '开' : '关') +
+        ' · 设置合并 ' + (on('settingsIA', 0) ? '开' : '关') + '</div>';
+    } catch (eG) {}
+    try {
+      var env = (window.LVPerf && LVPerf.env) ? LVPerf.env() : '';
+      if (env) out += '<div class="lv-src-board-line" style="color:#6b7280">样本环境：' + esc(env) + '</div>';
+    } catch (eH) {}
+    return out;
+  }
+
+  function lastRunHtml() {
+    var r = null;
+    try { r = window.LVHealth3 && LVHealth3.lastRun ? LVHealth3.lastRun() : null; } catch (e) { r = null; }
+    if (!r) return '<div class="lv-diag-note">还没有跑过三段式体检。点「数据源 → 体检」开始。</div>';
+    var d = new Date((r.at || 0) + 8 * 3600 * 1000);
+    var stamp = d.toISOString().slice(5, 16).replace('T', ' ');
+    return '<div class="lv-diag-note">上次体检 ' + esc(stamp) + ' · ' + esc(r.text || '') + '</div>';
+  }
+
+  function diagBodyHtml(card) {
+    return '<div class="lv-diag-note">首卡＝搜索第一个结果出现；起播＝点播放到出画面；'
+      + '成功率＝成功 /（成功＋失败），中止不计；卡顿＝播放中每次 ≥300ms 的等待。</div>'
+      + metricHtml()
+      + '<div class="lv-diag-btns"><button class="lv-set-btn" id="lvSetPerf" type="button">复制</button>'
+      + '<button class="lv-set-btn" id="lvSetPerfFile" type="button">导出</button>'
+      + '<button class="lv-set-btn" id="lvSetPerfClear" type="button">清空</button></div>'
+      + '<div class="lv-diag-sub">体检卡</div>'
+      + lastRunHtml()
+      + (window.LVHealth ? LVHealth.html(card) : '')
+      + '<div class="lv-diag-sub">源台账</div>'
+      + srcBoardHtml()
+      + '<div class="lv-diag-sub">新增项</div>'
+      + additionsHtml();
   }
 
   function renderDiag() {
@@ -639,22 +728,20 @@
     if (!box) return;
     var open = diagOpen();
     var card = hcard();
-    var line = (card && card.line) ? card.line : '还没有样本，播放几次后再看';
+    var line = (card && card.line) ? card.line : '数据不足 · 暂无样本';
     var tone = card ? ({ good: '#34d399', warn: '#fbbf24', bad: '#f87171', info: '#7b869c' }[card.level] || '#7b869c') : '#7b869c';
+    var merged = true;
+    try { merged = window.LVFlags ? LVFlags.get('settingsIA') : false; } catch (e) {}
+    var title = merged ? '运行状态' : '高级诊断';
+    var rh = $('lvRunHead');
+    if (rh) rh.style.display = merged ? 'block' : 'none';
     box.innerHTML = ''
       + '<div class="lv-diag-hd"><div style="flex:1;min-width:0">'
-      + '<div class="lv-set-name">高级诊断</div>'
+      + '<div class="lv-set-name">' + title + '</div>'
       + '<div class="lv-src-board-line" style="margin-top:3px"><span style="color:' + tone + '">●</span> ' + esc(line) + '</div>'
       + '</div><button class="lv-set-btn" id="lvDiagToggle" type="button">' + (open ? '收起' : '展开') + '</button></div>'
       + '<div id="lvDiagBody" style="display:' + (open ? 'block' : 'none') + '">'
-      + perfBoardHtml()
-      + '<div class="lv-diag-btns"><button class="lv-set-btn" id="lvSetPerf" type="button">复制</button>'
-      + '<button class="lv-set-btn" id="lvSetPerfFile" type="button">导出</button>'
-      + '<button class="lv-set-btn" id="lvSetPerfClear" type="button">清空</button></div>'
-      + '<div class="lv-diag-sub">体检卡</div>'
-      + (window.LVHealth ? LVHealth.html(card) : '')
-      + '<div class="lv-diag-sub">源台账</div>'
-      + srcBoardHtml()
+      + diagBodyHtml(card)
       + '</div>';
     var tg = $('lvDiagToggle');
     if (tg) tg.addEventListener('click', function () {
@@ -666,33 +753,45 @@
       var raw = window.LVPerf ? LVPerf.dump() : '[]';
       var n = 0;
       try { n = (JSON.parse(raw) || []).length; } catch (e) {}
-      if (!copyRaw(raw)) {
+      var text = (window.LVPerf && LVPerf.exportText ? LVPerf.exportText() : '') + '\n\n' + raw;
+      if (!copyRaw(text)) {
         toast('这台设备不能复制，用「导出」', 'warning');
         return;
       }
-      toast('已复制 ' + n + ' 条性能样本', 'success');
+      toast('已复制 ' + n + ' 条样本与摘要', 'success');
     });
     var cb = $('lvSetPerfClear');
     if (cb) cb.addEventListener('click', function () {
       try { if (window.LVPerf && LVPerf.clear) LVPerf.clear(); } catch (e0) {}
       try { if (window.LVHealth && LVHealth.clear) LVHealth.clear(); } catch (e1) {}
-      toast('已清空本机性能样本与体检卡', 'success');
+      try { if (window.LVDeadClick && LVDeadClick.clear) LVDeadClick.clear(); } catch (e2) {}
+      try { if (window.LVFunnel && LVFunnel.clear) LVFunnel.clear(); } catch (e3) {}
+      toast('已清空本机性能样本、死点击、漏斗与体检卡', 'success');
       renderDiag();
       renderAbout();
     });
     var fb = $('lvSetPerfFile');
     if (fb) fb.addEventListener('click', function () {
       var raw = window.LVPerf ? LVPerf.dump() : '[]';
+      var text = (window.LVPerf && LVPerf.exportText ? LVPerf.exportText() : '') + '\n\n' + raw;
       var inv = (typeof tauriConstants !== 'undefined' && tauriConstants.invoke) ? tauriConstants.invoke : null;
       if (!inv) { toast('当前环境不支持导出', 'warning'); return; }
       toast('正在导出…', 'info');
-      inv('perf_dump', { text: raw }).then(function (path) {
+      inv('perf_dump', { text: text }).then(function (path) {
         toast('已导出：' + path, 'success');
       }).catch(function (e) {
         toast('导出失败：' + (e && e.message ? e.message : e), 'error');
       });
     });
   }
+  function paintHealthCost() {
+    var el = $('lvCheckCost');
+    if (!el) return;
+    var txt = '';
+    try { txt = (window.LVHealth3 && LVHealth3.costText) ? LVHealth3.costText() : ''; } catch (e) {}
+    el.textContent = txt || '';
+  }
+  function refreshDiag() { renderDiag(); paintHealthCost(); }
 
   function renderAbout() {
     var box = $('lvSetAboutCard');
@@ -703,14 +802,18 @@
     var card = hcard();
     var line = (card && card.line) ? card.line : '还没有样本，播放几次后再看';
     var tone = card ? ({ good: '#34d399', warn: '#fbbf24', bad: '#f87171', info: '#7b869c' }[card.level] || '#7b869c') : '#7b869c';
+    var merged = true;
+    try { merged = window.LVFlags ? LVFlags.get('settingsIA') : false; } catch (eM) {}
+    var statusRow = merged ? '' :
+      ('<div class="lv-set-row" style="border-bottom:0"><div style="min-width:0">'
+        + '<div class="lv-set-name">运行状态</div>'
+        + '<div class="lv-set-sub" style="color:' + tone + '">' + esc(line) + '</div></div>'
+        + '<span class="lv-set-sub" style="flex:0 0 auto">展开见「高级诊断」</span></div>');
     box.innerHTML = ''
       + '<div class="lv-set-row"><div><div class="lv-set-name">LibreTV</div>'
       + '<div class="lv-set-sub" id="lvSetVer">版本 ' + esc(ver) + ' · ' + plat + '</div></div>'
       + '<button class="lv-set-btn" id="lvSetCheck" type="button">检查更新</button></div>'
-      + '<div class="lv-set-row" style="border-bottom:0"><div style="min-width:0">'
-      + '<div class="lv-set-name">运行状态</div>'
-      + '<div class="lv-set-sub" style="color:' + tone + '">' + esc(line) + '</div></div>'
-      + '<span class="lv-set-sub" style="flex:0 0 auto">展开见「高级诊断」</span></div>'
+      + statusRow
       + '<div class="lv-set-row" style="border-bottom:0"><div><div class="lv-set-name" style="color:#f87171">重置所有数据</div>'
       + '<div class="lv-set-sub">清空源、记录和设置，回到首次安装</div></div>'
       + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>'
@@ -729,17 +832,10 @@
     renderFlags();
   }
 
-  /* 逃生开关：默认全开；关掉 = 回到旧行为。flag 在动作开始时读，不用重启 */
-  var FLAG_DEFS = [
-    { k: 'stream', name: '流式搜索', sub: '先到先显示；关掉＝等全部源结算再画' },
-    { k: 'emptyState', name: '空态说明', sub: '区分「源不可达」「源里没有」「被过滤」' },
-    { k: 'bootV2', name: '单文档起播', sub: '关掉＝回到旧的测速页起播' },
-    { k: 'page2', name: '条件补页', sub: '第 1 页无严格命中时补 2–3 页；关掉＝只取第 1 页' },
-    { k: 'split', name: '同名拆分/折叠', sub: '按类型/年份拆卡，同片版本折叠；关掉＝旧合并' },
-    { k: 'timeout', name: '起播超时收紧', sub: 'manifest 8s / 分片 12s；关掉＝旧 20s' },
-    { k: 'perf', name: '性能埋点', sub: '只存本机；关掉不再记录样本' },
-    { k: 'tvCinema', name: '播放时自动全屏', sub: '电视：起播即进影院，返回退出；关掉＝保持带顶栏的播放页', tvOnly: true }
-  ];
+  /* 逃生开关：统一从 flags.js 的注册表来；关掉 = 回到旧行为，不用重启 */
+  function flagDefs() {
+    try { return (window.LVFlags && LVFlags.DEFS) ? LVFlags.DEFS : []; } catch (e) { return []; }
+  }
 
   function readFlags() {
     try { return JSON.parse(localStorage.getItem('lvFlags') || '{}') || {}; } catch (e) { return {}; }
@@ -750,11 +846,12 @@
   function renderFlags() {
     var box = $('lvFlagList');
     if (!box) return;
-    var f = readFlags();
+    var defs = flagDefs();
     var html = '';
-    FLAG_DEFS.forEach(function (d) {
+    defs.forEach(function (d) {
       if (d.tvOnly && !isTv()) return;
-      var on = f[d.k] !== false;
+      var on = true;
+      try { on = window.LVFlags ? LVFlags.get(d.k) : true; } catch (e) {}
       html += '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #1f2733">'
         + '<div style="flex:1;min-width:0"><div style="font-size:14px;color:#e5e7eb">' + d.name + '</div>'
         + '<div style="font-size:12px;color:#8b96a7;line-height:1.5">' + d.sub + '</div></div>'
@@ -766,8 +863,9 @@
     for (var i = 0; i < btns.length; i++) {
       btns[i].onclick = function () {
         var k = this.getAttribute('data-flag');
+        var on = true;
+        try { on = window.LVFlags ? LVFlags.get(k) : true; } catch (e0) {}
         var cur = readFlags();
-        var on = cur[k] !== false;
         cur[k] = !on;
         writeFlags(cur);
         renderFlags();
@@ -779,7 +877,29 @@
             if (again && window.__tvFocus) window.__tvFocus(again);
           }
         } catch (eF) {}
-        toast(FLAG_DEFS.filter(function (d) { return d.k === k; })[0].name + '：' + (on ? '已关' : '已开'), 'info');
+        var hit = defs.filter(function (d) { return d.k === k; })[0];
+        toast((hit ? hit.name : k) + '：' + (on ? '已关' : '已开'), 'info');
+      };
+    }
+  }
+
+  /* 4.4.0：设置页的「全屏方向」以前只有 HTML 没有监听（双端都是死控件） */
+  function bindFsDir() {
+    var btns = document.querySelectorAll('.fsdir-btn[data-fsdir]');
+    if (!btns.length) return;
+    var cur = 'auto';
+    try { cur = localStorage.getItem('lv-fs-dir') || 'auto'; } catch (e) {}
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      var v = b.getAttribute('data-fsdir');
+      var on = (v === cur);
+      b.style.borderColor = on ? '#ec4899' : '#2d3748';
+      b.style.color = on ? '#f9a8d4' : '#c7d0de';
+      b.onclick = function () {
+        var dir = this.getAttribute('data-fsdir');
+        try { localStorage.setItem('lv-fs-dir', dir); } catch (e) {}
+        bindFsDir();
+        toast('全屏方向：' + (dir === 'auto' ? '自动' : (dir === 'portrait' ? '始终竖屏' : '始终横屏')), 'success');
       };
     }
   }
@@ -789,9 +909,11 @@
     renderData();
     renderAbout();
     renderFlagsCard();
+    bindFsDir();
+    paintHealthCost();
   }
 
-  window.LVSettingsPage = { render: render };
+  window.LVSettingsPage = { render: render, refreshDiag: refreshDiag, refresh: render };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
   else render();
 })();

@@ -6,6 +6,7 @@
 (function () {
   'use strict';
   try { if (window.LVPerf) LVPerf.boot(); } catch (e) {}
+  try { if (window.LVFunnel) LVFunnel.playAttempt(); } catch (eF) {}
   var qs = new URLSearchParams(location.search);
   /* 封面随片走：带 pic 进来就记住，换集/换源时 history 还能留住海报 */
   window.__lvPlayPic = qs.get('pic') || window.__lvPlayPic || '';

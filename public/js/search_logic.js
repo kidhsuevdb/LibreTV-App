@@ -385,6 +385,7 @@ function lvEmptyHtml(state) {
     }
 
     var reason = lvFlagOn('emptyState') ? lvEmptyReason(state) : 'legacy';
+    try { if (window.LVPerf && LVPerf.empty && reason !== 'legacy') LVPerf.empty(reason); } catch (eE) {}
     var total = (state.backends || []).length;
     var bad = (state.backends || []).filter(function (x) {
         return x.status === 'timeout' || x.status === 'error';
@@ -1410,6 +1411,7 @@ function lvPaintDetail() {
     lvSetDetailMode(ctx.mode);
     modal.classList.remove('hidden');
     try { if (window.LVPerf) LVPerf.detailReady(1); } catch (eP) {}
+    try { if (window.LVFunnel) LVFunnel.detailReady(); } catch (eF) {}
 }
 
 

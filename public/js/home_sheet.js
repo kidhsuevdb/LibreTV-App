@@ -113,6 +113,8 @@
       return;
     }
     lastFocus = document.activeElement;
+    /* 操作层就是“详情”这一段：它一出现就说明点卡已经落到可操作界面 */
+    try { if (window.LVFunnel) LVFunnel.detailReady(); } catch (eFN) {}
     var eps = epsOf(item);
     var res = findResume(item.title);
     var latest = Math.max(0, Math.min(Number(item.latest_index) || 0, Math.max(0, eps.length - 1)));

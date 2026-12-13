@@ -214,6 +214,7 @@
                     <span>数据源</span>
                     <button id="lvCheckAll" class="lv-set-btn" type="button" style="padding:5px 12px;font-size:12px">体检</button>
                 </div>
+                <div class="lv-set-sub" id="lvCheckCost" style="padding:0 2px 6px;color:#7b869c;font-size:11px"></div>
                 <div id="lvCheckNotice" class="lv-set-card" style="display:none"></div>
                 <div id="srcApiCard" class="lv-src-card"></div>
                 <div id="srcWebCard" class="lv-src-card"></div>
@@ -289,6 +290,7 @@
                 <div class="lv-set-h">关于</div>
                 <div class="lv-set-card" id="lvSetAboutCard"></div>
                 <div class="lv-set-card" id="lvSetUpdCard" style="display:none"></div>
+                <div class="lv-set-h" id="lvRunHead" style="display:none">运行状态</div>
                 <div class="lv-set-card" id="lvSetDiagCard"></div>
                 <div class="lv-set-card" id="lvSetFlagsCard"></div>
 
@@ -482,12 +484,16 @@
         window._jsSha256 = window.sha256;
     </script>
     <script src="js/config.js"></script>
+    <script src="js/flags.js"></script>
     <script src="js/perf_probe.js"></script>
+    <script src="js/funnel.js"></script>
     <script src="js/source_pool.js"></script>
+    <script src="js/src_state.js"></script>
     <!-- 3.4.2：观看记录/续看唯一数据层；首次启动把 3.4.1 之前的坏记录整份清掉 -->
     <script src="js/resume_core.js"></script>
     <script>try { window.LVHist && window.LVHist.migrate(); } catch (e) {}</script>
     <script src="js/ui.js"></script>
+    <script src="js/deadclick.js"></script>
     <script src="js/apiUtils.js"></script>
     <script src="js/apiRequestCore.js"></script>
     <script src="js/lv_reach.js"></script>
@@ -506,6 +512,7 @@
     <script src="js/health_card.js"></script>
     <script src="js/settings_page.js"></script>
     <script src="js/check_all.js"></script>
+    <script src="js/health3.js"></script>
     <script src="js/pinyin_data.js"></script>
     <script src="js/query_plan.js"></script>
     <script src="js/search_rank.js"></script>

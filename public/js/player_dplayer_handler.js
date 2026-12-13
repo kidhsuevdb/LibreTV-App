@@ -153,6 +153,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
                         if (dplayerErrorTimeout) { clearTimeout(dplayerErrorTimeout); dplayerErrorTimeout = null; }
                         /* 4.1.0 埋点：首帧到达 = TTFF 结束 */
                         try { if (window.LVPerf) { LVPerf.stallEnd(); LVPerf.mark('dec'); LVPerf.finish(''); } } catch (e) {}
+                        try { if (window.LVFunnel) LVFunnel.playing(); } catch (eF) {}
                     });
                     videoElement.addEventListener('waiting', function() {
                         try { if (window.LVPerf) LVPerf.stallStart(); } catch (e) {}

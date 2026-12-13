@@ -19,6 +19,7 @@
 
   var STALL_MS = 5000;      // 卡死判定
   var LOAD_MS = 12000;      // 首画面看门狗
+  try { if (window.LVFlags && !LVFlags.get('timeout')) LOAD_MS = 20000; } catch (eT) {}
   var TICK = 500;
 
   var state = {

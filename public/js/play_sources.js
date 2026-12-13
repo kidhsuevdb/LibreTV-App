@@ -266,8 +266,11 @@
    *  - 码率 = 首片字节数 ÷ #EXTINF 时长，比 m3u8 里的 BANDWIDTH 可信（很多源不写）；
    *  - sig = 分片路径尾两段，用来识别"同一套切片的镜像源"。
    */
+  function probeMs() {
+    try { return (window.LVFlags && !LVFlags.get('timeout')) ? 20000 : 8000; } catch (e) { return 8000; }
+  }
   function probe(url, ms) {
-    ms = ms || 8000;
+    ms = ms || probeMs();
     var t0 = Date.now();
     var mediaUrl = url;
     function fail(code) {
@@ -516,7 +519,7 @@
         };
       }
       var target = cand.eps[need] || cand.eps[0];
-      return probe(target, 8000).then(function (p) {
+      return probe(target, probeMs()).then(function (p) {
         markHealth(src.id, p.ok, p.ms, p.mbps);
         return {
           sourceId: src.id, sourceName: src.name, vodName: cand.vodName,

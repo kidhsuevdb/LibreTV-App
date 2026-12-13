@@ -91,6 +91,14 @@
 
   function run() {
     if (running) return;
+    /* 4.4.0：三段式开关打开时，整轮交给 health3（采集源 → 网页源 → 诊断） */
+    try {
+      if (window.LVHealth3 && window.LVFlags && LVFlags.get('health3')) {
+        if (LVHealth3.isRunning()) return;
+        var started = LVHealth3.run({});
+        if (started) return;
+      }
+    } catch (e0) {}
     if (!window.LVSourceSettings || !LVSourceSettings.updateAll) { toast('源模块还没加载好', 'warning'); return; }
     running = true;
     var btn = $('lvCheckAll');

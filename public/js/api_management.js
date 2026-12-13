@@ -182,6 +182,23 @@
     return c ? (c.url || c.api || '') : '';
   }
 
+  function stateTag(id, last) {
+    try {
+      if (!window.LVFlags || !LVFlags.get('srcState') || !window.LVSrcState) return '';
+      if (isCustom(id)) return '';
+      var st = LVSrcState.stateOf(id);
+      if (st === 'manual_on' && last && last.ok === false) {
+        return '<div class="lv-src-host" style="color:#fbbf24">体检失败·可疑，保留你的选择</div>';
+      }
+      if (st === 'manual_off' && last && last.ok === true) {
+        return '<div class="lv-src-host" style="color:#34d399">体检通过，可手动开启</div>';
+      }
+      if (st === 'manual_on') return '<span class="lv-src-tag" style="color:#93c5fd;border-color:#1e40af">手动开</span>';
+      if (st === 'manual_off') return '<span class="lv-src-tag" style="color:#9aa4b2;border-color:#374151">手动关</span>';
+      if (st === 'legacy') return '<span class="lv-src-tag" style="color:#fbbf24;border-color:#92400e">待确认</span>';
+    } catch (e) {}
+    return '';
+  }
   function rowHtml(id) {
     var custom = isCustom(id);
     var i = custom ? customIndexOf(id) : -1;
@@ -192,7 +209,7 @@
     var extra = custom ? '' : (pool() && pool().overrideOf(id) ? '<span class="lv-src-tag" style="color:#fbbf24;border-color:#92400e">改址</span>' : '');
     return '<div class="lv-src-row" data-id="' + esc(id) + '">'
       + '<span class="lv-src-dot ' + dotClass(id) + '"></span>'
-      + '<div class="lv-src-main"><div class="lv-src-name">' + esc(name) + tag + extra + '</div>'
+      + '<div class="lv-src-main"><div class="lv-src-name">' + esc(name) + tag + extra + stateTag(id, lastOf(id)) + '</div>'
       + '<div class="lv-src-host">' + esc(hostOf(url)) + '</div></div>'
       + '<span class="lv-src-ms ' + (lastOf(id) && !lastOf(id).ok ? 'bad' : '') + '">' + esc(msText(id)) + '</span>'
       + '<button class="lv-src-switch ' + (on ? 'on' : '') + '" role="switch" aria-checked="' + on + '" data-toggle="' + esc(id) + '" type="button"></button>'
@@ -240,6 +257,10 @@
 
   /* ---------------- 动作 ---------------- */
   function toggle(id, on) {
+    /* 用户手动开关 = 表态；体检从此不许覆盖 */
+    try {
+      if (window.LVFlags && LVFlags.get('srcState') && window.LVSrcState) LVSrcState.setUser(id, on);
+    } catch (eS) {}
     var a = sel().slice();
     var at = a.indexOf(id);
     if (on && at < 0) a.push(id);

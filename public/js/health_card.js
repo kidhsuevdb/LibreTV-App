@@ -39,7 +39,7 @@
   }
   function ms(v) {
     v = Number(v) || 0;
-    if (!v) return '—';
+    if (!v) return '暂无样本';
     return v >= 1000 ? (Math.round(v / 100) / 10) + 's' : Math.round(v) + 'ms';
   }
   function rate(ps) {
@@ -94,7 +94,10 @@
 
     if (!ps || ps.n === 0) {
       items.push({ tone: 'info', text: '这一版还没有样本。播放几次后再回来，这里会给出结论。' });
-      return { ver: ver(), at: Date.now(), level: 'info', line: '数据不足 · 先正常用几天', items: items };
+      return {
+        ver: ver(), at: Date.now(), level: 'info', line: '数据不足 · 暂无样本', items: items,
+        suggest: ['暂无可执行建议'], env: (window.LVPerf && LVPerf.env) ? LVPerf.env() : ''
+      };
     }
     if (n < 5) {
       items.push({ tone: 'info', text: '样本只有 ' + n + ' 次，结论先不下；起播 ' + ms(ps.ttff.p50) + '。' });
@@ -166,14 +169,49 @@
       }
     }
 
+    /* 折叠行只承担一句结论：有样本就给数，没样本只给状态，不逐项占位 */
+    var word = level === 'bad' ? '体验偏差' : (level === 'warn' ? '可用' : '运行良好');
     var line;
-    if (level === 'bad') line = '体验偏差 · 起播 ' + ms(ps.ttff.p50) + ' · 成功率 ' + (rt < 0 ? '—' : rt + '%');
-    else if (level === 'warn') line = '可用 · 起播 ' + ms(ps.ttff.p50) + ' · 成功率 ' + (rt < 0 ? '—' : rt + '%');
-    else line = '运行良好 · 起播 ' + ms(ps.ttff.p50) + ' · 成功率 ' + (rt < 0 ? '—' : rt + '%');
+    if (!ps.n) {
+      level = 'info';
+      line = '数据不足 · 暂无样本';
+    } else if (!ps.ttff.n) {
+      line = word + ' · 暂无样本';
+    } else {
+      line = word + ' · 起播 ' + ms(ps.ttff.p50) + (rt >= 0 ? ' · 成功率 ' + rt + '%' : '');
+    }
+
+    /* 建议动作：只给建议，绝不执行 */
+    var suggest = [];
+    try {
+      var sh2 = (window.LVSrcHealth && LVSrcHealth.summary) ? LVSrcHealth.summary() : null;
+      if (sh2 && sh2.rows) {
+        for (var si = 0; si < sh2.rows.length; si++) {
+          var row = sh2.rows[si];
+          if (row.p50 > 2000 && row.rate7 >= 0 && row.rate7 < 60 && row.total7 >= 2) {
+            suggest.push('建议停用 ' + nameOf(row.id) + '（延迟 ' + ms(row.p50) + '，成功率 ' + row.rate7 + '%）');
+          }
+        }
+      }
+    } catch (eS) {}
+    if (!suggest.length && ps.ttff.n >= 3 && ps.ttff.p50 > 4000 && rt >= 90) {
+      suggest.push('起播偏慢但成功率正常，多为带宽，建议先不换源');
+    }
+    try {
+      if (window.LVDeadClick) {
+        var top1 = LVDeadClick.top(1)[0];
+        if (top1 && (top1.dead || 0) > 0) {
+          suggest.push('「' + top1.el + '」按钮无响应，已记录，将在下版修复');
+        }
+      }
+    } catch (eD) {}
+    if (!suggest.length) suggest.push('暂无可执行建议');
 
     return {
       ver: ver(), at: Date.now(), level: level, line: line,
       items: items.slice(0, 5),
+      suggest: suggest.slice(0, 3),
+      env: (window.LVPerf && LVPerf.env) ? LVPerf.env() : '',
       ttff: ps.ttff.p50, rate: rt
     };
   }
@@ -217,7 +255,14 @@
         var it = card.items[i];
         h += '<div class="lv-hc-item" style="color:' + (tone[it.tone] || tone.info) + '">· ' + esc(it.text) + '</div>';
       }
-      h += '</div><div class="lv-hc-at">' + (card.ver ? 'v' + esc(card.ver) + ' · ' : '') + '本机 ' + fmt(card.at) + '</div></div>';
+      h += '</div>';
+      if (card.suggest && card.suggest.length) {
+        for (var s2 = 0; s2 < card.suggest.length; s2++) {
+          h += '<div class="lv-hc-item" style="color:#fbbf24">建议：' + esc(card.suggest[s2]) + '</div>';
+        }
+      }
+      if (card.env) h += '<div class="lv-hc-at">样本环境：' + esc(card.env) + '</div>';
+      h += '<div class="lv-hc-at">' + (card.ver ? 'v' + esc(card.ver) + ' · ' : '') + '本机 ' + fmt(card.at) + '</div></div>';
       return h;
     }
   });

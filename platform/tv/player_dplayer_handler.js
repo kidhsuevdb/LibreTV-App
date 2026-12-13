@@ -48,10 +48,10 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
     maxBufferHole: 0.5,
     fragLoadingMaxRetry: 3,
     fragLoadingMaxRetryTimeout: 12000,
-    fragLoadingTimeOut: 12000,
+    fragLoadingTimeOut: (window.LVFlags && !LVFlags.get('timeout')) ? 20000 : 12000,
     fragLoadingRetryDelay: 1000,
     manifestLoadingMaxRetry: 3,
-    manifestLoadingTimeOut: 8000,
+    manifestLoadingTimeOut: (window.LVFlags && !LVFlags.get('timeout')) ? 20000 : 8000,
     manifestLoadingRetryDelay: 1000,
     levelLoadingMaxRetry: 4,
     levelLoadingRetryDelay: 1000,
@@ -113,6 +113,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
             document.getElementById('loading').style.display = 'none';
             document.getElementById('error').style.display = 'none';
             try { if (window.LVPerf) { LVPerf.stallEnd(); LVPerf.mark('dec'); LVPerf.finish(''); } } catch (e0) {}
+            try { if (window.LVFunnel) LVFunnel.playing(); } catch (eF) {}
             if (dplayerErrorTimeout) {
               clearTimeout(dplayerErrorTimeout);
               dplayerErrorTimeout = null;

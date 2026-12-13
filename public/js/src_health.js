@@ -36,7 +36,42 @@
     try { localStorage.setItem(K, JSON.stringify(D)); } catch (e) {}
   }
   function blank() {
-    return { ok_at: 0, fail_at: 0, streak: 0, ok_streak: 0, n: 0, nfail: 0, ms: [], reason: '', kind: '' };
+    return { ok_at: 0, fail_at: 0, streak: 0, ok_streak: 0, n: 0, nfail: 0, ms: [], reason: '', kind: '', days: {} };
+  }
+  function dayKey(t) {
+    try { return new Date(Number(t) + 8 * 3600 * 1000).toISOString().slice(0, 10); } catch (e) { return ''; }
+  }
+  function bumpDay(r, ok, t) {
+    var k = dayKey(t);
+    if (!k) return;
+    if (!r.days) r.days = {};
+    var d = r.days[k] || (r.days[k] = { ok: 0, fail: 0 });
+    if (ok) d.ok++; else d.fail++;
+    var keys = Object.keys(r.days).sort();
+    while (keys.length > 8) delete r.days[keys.shift()];
+  }
+  function win7(r) {
+    var out = { ok: 0, fail: 0 };
+    if (!r || !r.days) return out;
+    var cut = dayKey(now() - 7 * 86400000);
+    for (var k in r.days) {
+      if (!r.days.hasOwnProperty(k) || k < cut) continue;
+      out.ok += r.days[k].ok || 0;
+      out.fail += r.days[k].fail || 0;
+    }
+    return out;
+  }
+  function statusOf(r) {
+    if (!r) return '样本不足';
+    var w = win7(r);
+    var n = w.ok + w.fail;
+    var rate = n ? Math.round(w.ok * 1000 / n) / 10 : -1;
+    if ((r.streak || 0) >= 2) return '持续失败';
+    if (r.nfail && (r.ok_streak || 0) >= 1 && rate >= 80) return '已恢复';
+    if (n < 3) return '样本不足';
+    if (rate >= 90) return '稳定';
+    if (rate >= 50) return '偶发失败';
+    return '持续失败';
   }
   function rec(id) {
     var d = read();
@@ -66,6 +101,7 @@
       var d = read();
       var r = rec(id);
       var t = now();
+      bumpDay(r, !isFail(status), t);
       if (isFail(status)) {
         r.fail_at = t;
         r.streak = (r.streak || 0) + 1;
@@ -105,6 +141,11 @@
       out.p50 = pct(r.ms, 0.5);
       out.p95 = pct(r.ms, 0.95);
       out.down = (r.streak || 0) >= 2;
+      var w = win7(r);
+      out.ok7 = w.ok;
+      out.fail7 = w.fail;
+      out.rate7 = (w.ok + w.fail) ? Math.round(w.ok * 1000 / (w.ok + w.fail)) / 10 : -1;
+      out.status = statusOf(r);
       return out;
     },
 
@@ -117,7 +158,7 @@
     summary: function () {
       var d = read();
       var ids = Object.keys(d.src || {});
-      var ok = 0, down = 0, fast = [], slow = [], downs = [], ups = [];
+      var ok = 0, down = 0, fast = [], slow = [], downs = [], ups = [], rows = [];
       for (var i = 0; i < ids.length; i++) {
         var id = ids[i];
         var r = d.src[id];
@@ -129,6 +170,13 @@
           fast.push(v);
           slow.push(v);
         }
+        var w = win7(r);
+        rows.push({
+          id: id, p50: pct(r.ms, 0.5), n: (r.ms || []).length,
+          ok7: w.ok, fail7: w.fail, total7: w.ok + w.fail,
+          rate7: (w.ok + w.fail) ? Math.round(w.ok * 1000 / (w.ok + w.fail)) / 10 : -1,
+          status: statusOf(r), down: (r.streak || 0) >= 2, why: r.reason || ''
+        });
       }
       fast.sort(function (a, b) { return a.p50 - b.p50; });
       slow.sort(function (a, b) { return b.p50 - a.p50; });
@@ -147,7 +195,8 @@
         slowest: slow.slice(0, 3),
         downs: downs.slice(0, 6),
         ups: ups.slice(-6),
-        events: ev
+        events: ev,
+        rows: rows
       };
     },
 
@@ -168,6 +217,9 @@
       D = { v: 1, at: 0, src: {}, ev: [] };
       try { localStorage.removeItem(K); } catch (e) {}
     },
+
+    /* 外部改完 selectedAPIs 后让缓存失效，下次读重新解析 */
+    clearCache: function () { D = null; },
 
     _debug: function () { return read(); }
   });
