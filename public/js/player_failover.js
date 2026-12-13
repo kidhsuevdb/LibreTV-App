@@ -542,6 +542,14 @@
     }, 12000);
   }
 
+  /* 单文档换源后同步「当前源」，否则面板会把旧源标成当前 */
+  document.addEventListener('lv:source-changed', function (e) {
+    var d = (e && e.detail) || {};
+    if (d.id) CUR_SRC_ID = d.id;
+    if (d.name) CUR_SRC = d.name;
+    try { if (document.getElementById('lv-src-mask')) renderList(); } catch (e2) {}
+  });
+
   window.LVFailover = {
     open: openSheet,
     close: closeSheet,

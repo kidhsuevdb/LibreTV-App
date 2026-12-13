@@ -179,6 +179,11 @@ function lvSwitchToSource(url, idx, pos, sourceName, sourceId, eps) {
         if (typeof initPlayer === 'function') initPlayer(url, sourceId || '');
         if (typeof updateEpisodeInfo === 'function') updateEpisodeInfo();
         if (typeof renderEpisodes === 'function') renderEpisodes();
+        try {
+            document.dispatchEvent(new CustomEvent('lv:source-changed', {
+                detail: { id: sourceId || '', name: sourceName || '' }
+            }));
+        } catch (e) {}
         return true;
     } catch (e) {
         console.error('[switch] 原地换源失败，回退整页重载', e);
