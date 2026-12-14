@@ -122,7 +122,8 @@
   var STYLE = [
     /* 抽屉（换源 / 选集共用） */
     '.lv-src-mask{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.62);display:flex;align-items:flex-end}',
-    '.lv-src-panel{width:100%;max-height:74vh;overflow:auto;background:#141414;border-radius:16px 16px 0 0;padding:8px 12px 16px;color:#eee;font-size:14px;box-shadow:0 -8px 30px rgba(0,0,0,.5)}',
+    /* 4.4.1 手机版：面板占 72vh，底部留安全区；按钮热区按 48px 起，手指好点 */
+    '.lv-src-panel{width:100%;max-height:72vh;overflow:auto;background:#141414;border-radius:16px 16px 0 0;padding:8px 12px calc(16px + env(safe-area-inset-bottom));color:#eee;font-size:14px;box-shadow:0 -8px 30px rgba(0,0,0,.5)}',
     '.lv-src-head{display:flex;justify-content:space-between;align-items:center;padding:6px 2px 10px;color:#ddd;font-size:14px;position:sticky;top:0;background:#141414;z-index:1}',
     '.lv-sheet-x{background:transparent;border:1px solid #3a3a3a;color:#aaa;border-radius:999px;padding:4px 12px;font-size:12px}',
     '.lv-src-title{padding:8px 2px 10px;color:#999;font-size:13px;line-height:1.6}',
@@ -136,8 +137,8 @@
     '.lv-src-item.lv-current{border-color:rgba(0,204,255,.55);background:rgba(0,204,255,.08)}',
     '.lv-src-foot{padding:6px 2px 0;color:#777;font-size:12px}',
     /* 选集网格 */
-    '.lv-ep-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;padding:4px 0 8px}',
-    '.lv-ep-item{padding:10px 0;border-radius:8px;background:#1d1d1d;color:#ddd;font-size:13px;border:1px solid transparent}',
+    '.lv-ep-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px;padding:4px 0 8px}',
+    '.lv-ep-item{padding:14px 0;min-height:48px;border-radius:10px;background:#1d1d1d;color:#ddd;font-size:15px;border:1px solid transparent}',
     '.lv-ep-item:active{background:#262626}',
     '.lv-ep-item.lv-current{border-color:#00ccff;color:#00ccff;background:rgba(0,204,255,.12)}',
     /* 全屏顶栏 */

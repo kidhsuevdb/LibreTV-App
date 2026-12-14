@@ -288,12 +288,14 @@
   function injectStyle() {
     if (document.getElementById(STYLE_ID)) return;
     var css = [
-      '.lv-src-mask{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:9998;display:flex;align-items:flex-end;justify-content:center}',
+      /* 4.4.1：弹层层级只由 player_extras.js 一处定义（2147483647）。
+         这里重复定义会盖掉它，全屏播放器 z-index:100000 会把整个面板压到下面，
+         表现就是点“换源”没反应。删掉这条，别再抄回来。 */
       '.lv-src-panel{width:100%;max-width:720px;max-height:82vh;overflow:auto;background:#141414;border:1px solid #2c2c2c;border-radius:16px 16px 0 0;padding:14px 14px 18px;color:#eee;box-sizing:border-box}',
       '.lv-src-head{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:15px;margin-bottom:6px}',
       '.lv-sheet-x{background:#222;border:1px solid #333;color:#ccc;border-radius:8px;padding:4px 10px;font-size:13px}',
       '.lv-src-title{color:#8b8b8b;font-size:12px;line-height:1.5;margin:2px 0 10px}',
-      '.lv-src-item{padding:12px;border-radius:10px;background:#1d1d1d;margin-bottom:8px;border:1px solid transparent;color:#eee;font:inherit;text-align:left;width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px}',
+      '.lv-src-item{padding:14px 12px;min-height:52px;border-radius:10px;background:#1d1d1d;margin-bottom:8px;border:1px solid transparent;color:#eee;font:inherit;text-align:left;width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px}',
       '.lv-src-item:focus{outline:none}',
       '.lv-src-item.tv-focus{outline:3px solid #f5c518 !important;outline-offset:-3px;background:#262626}',
       '.lv-src-item.lv-ok .lv-src-state{color:#63d471}',
@@ -317,7 +319,7 @@
       '.lv-src-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#777;font-size:11px;padding-top:8px;border-top:1px solid #262626}',
       '.lv-retest{background:#222;border:1px solid #3a3a3a;color:#cfcfcf;border-radius:8px;padding:5px 10px;font:inherit;font-size:12px;flex-shrink:0}',
       '.lv-retest[disabled]{opacity:.5}',
-      '.lv-stall-hint{position:fixed;left:10px;right:10px;bottom:16px;z-index:9997;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:rgba(32,32,32,.96);border:1px solid #3a3a3a;color:#e8e8e8;font:13px/1.4 system-ui,-apple-system,"PingFang SC",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.5)}',
+      '.lv-stall-hint{position:fixed;left:10px;right:10px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:2147483645;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:rgba(32,32,32,.96);border:1px solid #3a3a3a;color:#e8e8e8;font:13px/1.4 system-ui,-apple-system,"PingFang SC",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.5)}',
       '.lv-stall-hint .lv-sh-txt{flex:1;min-width:0}',
       '.lv-stall-hint .lv-sh-go{background:#00ccff;border:0;color:#04222b;border-radius:8px;padding:6px 12px;font:inherit;font-weight:600;flex-shrink:0}',
       '.lv-stall-hint .lv-sh-x{background:transparent;border:0;color:#8b8b8b;font-size:18px;line-height:1;padding:0 4px}',

@@ -1,5 +1,7 @@
 // 显示详情 - 修改为支持自定义API
 async function showDetails(id, vod_name, sourceCode) {
+    window.__lvTvDetailId = String(id || '');
+    var __isTV = !!window.__TV_MODE;
     try { if (window.LVPerf) LVPerf.detailStart(String(id || ''), String(sourceCode || '')); } catch (eP) {}
     try { if (window.LVFunnel) LVFunnel.cardClick({ title: vod_name || '', id: String(id || ''), source: String(sourceCode || '') }); } catch (eF) {}
     // 密码保护校验
@@ -141,8 +143,40 @@ async function showDetails(id, vod_name, sourceCode) {
         if (parsedEpisodes.length > 0) {
             currentEpisodes = parsedEpisodes.map(ep => ep.url); // currentEpisodes from app_globals.js
             episodesReversed = false; // episodesReversed from app_globals.js
-            modalContent.innerHTML = lvVerdictHtml + `
-                <div class="flex justify-end mb-2">
+
+            /* 4.4.1-TV：算“看到哪”，选集浮层默认停在继续看 */
+            var resumeIdx = -1, resumePos = 0;
+            try {
+                if (window.LVHist) {
+                    var __rec = LVHist.find(LVHist.keyOf(currentVideoTitle, sourceNameDisplay));
+                    if (__rec) {
+                        var __t = LVHist.targetOf(__rec);
+                        if (!__t.finished) { resumeIdx = __t.index; resumePos = __t.position || 0; }
+                    }
+                }
+            } catch (eR) {}
+            window.__lvResumeIdx = resumeIdx;
+
+            /* 电影/单集：电视端不进浮层，点海报直接全屏播 */
+            if (__isTV && parsedEpisodes.length === 1) {
+                if (modal) modal.classList.add('hidden');
+                if (typeof hideLoading === 'function') hideLoading();
+                try {
+                    playVideo(parsedEpisodes[0].url, currentVideoTitle, sourceCode, 0, window.__lvPlayPic || '',
+                        { position: 0, episodes: currentEpisodes.slice() });
+                } catch (eP1) {
+                    console.error('单集直播失败:', eP1);
+                }
+                return;
+            }
+
+            var resumeHtml = '';
+            if (__isTV && resumeIdx >= 0) {
+                resumeHtml = '<button id="lvResumeBtn" type="button" class="lv-resume-btn">继续看 第' + (resumeIdx + 1) + '集'
+                    + (resumePos > 0 ? (' · ' + lvFmtSec(resumePos)) : '') + '</button>';
+            }
+            modalContent.innerHTML = lvVerdictHtml + resumeHtml + `
+                <div class="lv-ep-tools flex justify-end mb-2">
                     <button onclick="toggleEpisodeOrder('${sourceCode}')" class="px-4 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clip-rule="evenodd" />
@@ -164,6 +198,16 @@ async function showDetails(id, vod_name, sourceCode) {
         }
         
         if (modal) modal.classList.remove('hidden');
+
+        var __rb = document.getElementById('lvResumeBtn');
+        if (__rb && resumeIdx >= 0) {
+            __rb.onclick = function () {
+                try {
+                    playVideo(currentEpisodes[resumeIdx], currentVideoTitle, sourceCode, resumeIdx,
+                        window.__lvPlayPic || '', { position: resumePos, episodes: currentEpisodes.slice() });
+                } catch (eRB) {}
+            };
+        }
     } catch (error) {
         console.error('获取详情错误:', error);
         let errorMsg = '获取详情失败，请稍后重试';
@@ -176,6 +220,13 @@ async function showDetails(id, vod_name, sourceCode) {
     } finally {
         if (typeof hideLoading === 'function') hideLoading(); else console.log("Details loading complete."); // Assuming hideLoading is global
     }
+}
+
+function lvFmtSec(sec) {
+    var s = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return h > 0 ? h + ':' + p2(m) + ':' + p2(r) : p2(m) + ':' + p2(r);
 }
 
 // 辅助函数用于渲染剧集按钮
@@ -201,7 +252,7 @@ function renderEpisodes(vodName, sourceCode, parsedEpisodesArray) {
         // playVideo is expected to be in player_navigation.js
         return `
             <button id="episode-${realIndex}" onclick="if(typeof lvPlayEpisode === 'function') lvPlayEpisode('${safeEpisodeUrl}','${safeVodName}', '${sourceCode}', ${realIndex}); else if(typeof playVideo === 'function') playVideo('${safeEpisodeUrl}','${safeVodName}', '${sourceCode}', ${realIndex}); else console.error('playVideo not defined')" 
-                    class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors text-center episode-btn truncate" title="${tooltipText}">
+                    class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors text-center episode-btn truncate${window.__lvResumeIdx === realIndex ? ' lv-current' : ''}" title="${tooltipText}">
                 ${displayEpisodeText}
             </button>
         `;
@@ -285,3 +336,28 @@ function probeSourceAvailability(vodName) {
         el.textContent = hits + ' 个源可搜到（' + done + '/' + total + '）';
     }, 6000);
 }
+
+/* ============================================================
+ * 4.4.1-TV：全屏里 BACK 回列表时，把海报的选集浮层恢复出来
+ * 进入播放页前 player_navigation.js 会把 id/片名/源写进 lvTvReturn
+ * ============================================================ */
+(function () {
+    function lvTvRestoreSheet() {
+        if (!window.__TV_MODE) return;
+        var raw = null;
+        try { raw = sessionStorage.getItem('lvTvReturn'); } catch (e) { return; }
+        if (!raw) return;
+        try { sessionStorage.removeItem('lvTvReturn'); } catch (e) {}
+        var d = null;
+        try { d = JSON.parse(raw); } catch (e) { return; }
+        if (!d || !d.title) return;
+        setTimeout(function () {
+            try {
+                if (d.id && typeof showDetails === 'function') showDetails(d.id, d.title, d.code);
+            } catch (e2) {}
+        }, 260);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', lvTvRestoreSheet);
+    else lvTvRestoreSheet();
+    window.addEventListener('pageshow', function (e) { if (e.persisted) lvTvRestoreSheet(); });
+})();

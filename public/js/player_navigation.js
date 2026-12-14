@@ -72,6 +72,17 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic, opts) {
     /* 4.3.0-TV：记住这次点开的片名，回到列表时把焦点还给它 */
     try { sessionStorage.setItem('lvReturnTitle', String(videoTitleForHistory || '')); } catch (eR) {}
     try { if (window.LVPerf) LVPerf.click({ id: sourceCode, title: videoTitleForHistory, source: sourceName }); } catch (e) {}
+    /* 4.4.1-TV：记住这一层，全屏里 BACK 回到列表时把选集浮层原样恢复 */
+    if (window.__TV_MODE) {
+        try {
+            sessionStorage.setItem('lvTvReturn', JSON.stringify({
+                id: window.__lvTvDetailId || '',
+                title: videoTitleForHistory,
+                code: sourceCode || '',
+                index: episodeIndex || 0
+            }));
+        } catch (eR) {}
+    }
     showVideoPlayer(playerUrl);
 }
 
@@ -85,6 +96,12 @@ function showVideoPlayer(url) {
             url += (url.indexOf('?') > 0 ? '&' : '?') + 'auto=1';
         }
     } catch (e) {}
+    /* 4.4.1-TV：进播放页先黑屏、直接全屏；页面层不再出现 */
+    try {
+        if (window.__TV_MODE && typeof url === 'string' && url.indexOf('player.html') === 0 && url.indexOf('tvfs=') < 0) {
+            url += (url.indexOf('?') > 0 ? '&' : '?') + 'tvfs=1';
+        }
+    } catch (e2) {}
     window.location.href = url;
 }
 

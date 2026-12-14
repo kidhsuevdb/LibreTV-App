@@ -5,6 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LibreTV 播放器</title>
 
+    <!-- 4.4.1-TV：从海报选集进来（tvfs=1）先黑屏隐藏页面层，避免看见播放页再进全屏 -->
+    <script>
+        (function () {
+            try {
+                if (new URLSearchParams(location.search).get('tvfs') !== '1') return;
+                document.documentElement.className += ' lv-tv-immersive';
+                var s = document.createElement('style');
+                s.id = 'lv-tv-immersive-early';
+                s.textContent =
+                    'html.lv-tv-immersive,html.lv-tv-immersive body{background:#000;overflow:hidden}' +
+                    'html.lv-tv-immersive body>header,html.lv-tv-immersive body>footer,html.lv-tv-immersive #mobileBottomNav{display:none!important}' +
+                    'html.lv-tv-immersive main{padding:0!important;margin:0!important;max-width:none!important}' +
+                    'html.lv-tv-immersive main>.player-container:not(#playerContainer){display:none!important}' +
+                    'html.lv-tv-immersive #playerContainer{position:fixed!important;top:0;left:0;right:0;bottom:0;z-index:99999;margin:0!important;padding:0!important;max-width:none!important;background:#000}' +
+                    'html.lv-tv-immersive .dplayer,html.lv-tv-immersive .dplayer-video-wrap,html.lv-tv-immersive .dplayer-video{width:100%!important;height:100%!important}' +
+                    'html.lv-tv-immersive .dplayer-controller,html.lv-tv-immersive .dplayer-mobile-play{display:none!important}';
+                document.head.appendChild(s);
+            } catch (e) {}
+        })();
+    </script>
+
     <!-- Favicon -->
     <link rel="icon" href="./image/retrotv_5520.png">
     <link rel="apple-touch-icon" href="./image/retrotv_5520.png">

@@ -432,6 +432,7 @@
       startTime: currentOf(), dur: durationOf(), rectW: rect.width, rectH: rect.height,
       vol0: (sysVol === null ? 1 : sysVol), vol: undefined, native: !!nativeInvoke(),
       bright0: brightLevel, target: undefined, delta: 0, mode: '',
+      ui: isUiTarget(e.target),
       lpTimer: null, lpActive: false, lpMode: '', lpTick: null,
       wasPlaying: false, lpStart: 0, lpTarget: 0
     };
@@ -513,6 +514,13 @@
 
   function onEnd(e) {
     if (!g) return;
+    /* 4.4.1：点在顶栏/控制器/面板上的，不要再排“240ms 后收控制条”。
+       以前点“选集/换源”面板刚出来，控制条就被收掉，用户以为没点上。 */
+    if (g.ui) {
+      clearLongPress();
+      endGesture(false);
+      return;
+    }
     /* 长按优先：松手只收长按，不再判单击/双击 */
     if (g.lpActive) {
       endLongPress();

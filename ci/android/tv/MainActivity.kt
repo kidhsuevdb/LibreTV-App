@@ -10,8 +10,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -19,6 +21,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import java.io.File
 
@@ -34,6 +37,7 @@ class MainActivity : TauriActivity() {
     private var tvMode = false
     private var webView: WebView? = null
     private var started = false
+    private var tvBridgeAdded = false
 
     // 手机端状态
     private var lastMode: String = ""
@@ -43,6 +47,86 @@ class MainActivity : TauriActivity() {
     private var backStrikes = 0
     private var lastBackAt = 0L
     private var backHold: Runnable? = null
+
+    /* ---------------- 电视虚拟光标：JS -> 原生触摸注入 ---------------- */
+    private inner class TvBridge {
+        @JavascriptInterface
+        fun tap(cssX: Float, cssY: Float) {
+            val wv = webView ?: return
+            wv.post { dispatchTap(wv, cssX, cssY) }
+        }
+
+        @JavascriptInterface
+        fun swipe(cssX1: Float, cssY1: Float, cssX2: Float, cssY2: Float, ms: Int) {
+            val wv = webView ?: return
+            wv.post { dispatchSwipe(wv, cssX1, cssY1, cssX2, cssY2, ms) }
+        }
+    }
+
+    private fun ensureBridge(wv: WebView) {
+        if (tvBridgeAdded) return
+        try {
+            wv.addJavascriptInterface(TvBridge(), "LVNative")
+            tvBridgeAdded = true
+            Log.i("LibreTV", "LVNative bridge ready")
+        } catch (t: Throwable) {
+            Log.w("LibreTV", "LVNative bridge failed: $t")
+        }
+    }
+
+    private fun densityOf(wv: WebView): Float = try {
+        wv.resources.displayMetrics.density
+    } catch (t: Throwable) {
+        1f
+    }
+
+    private fun dispatchTap(wv: WebView, cssX: Float, cssY: Float) {
+        try {
+            val d = densityOf(wv)
+            val x = cssX * d
+            val y = cssY * d
+            try { wv.requestFocus() } catch (_: Throwable) {}
+            val t = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
+            wv.dispatchTouchEvent(down)
+            down.recycle()
+            val up = MotionEvent.obtain(t, t + 42, MotionEvent.ACTION_UP, x, y, 0)
+            wv.dispatchTouchEvent(up)
+            up.recycle()
+        } catch (t: Throwable) {
+            Log.w("LibreTV", "tap failed: $t")
+        }
+    }
+
+    private fun dispatchSwipe(wv: WebView, cssX1: Float, cssY1: Float, cssX2: Float, cssY2: Float, ms: Int) {
+        try {
+            val d = densityOf(wv)
+            val x1 = cssX1 * d
+            val y1 = cssY1 * d
+            val x2 = cssX2 * d
+            val y2 = cssY2 * d
+            val dur = if (ms < 120) 120 else if (ms > 900) 900 else ms
+            try { wv.requestFocus() } catch (_: Throwable) {}
+            val t0 = SystemClock.uptimeMillis()
+            var e = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, x1, y1, 0)
+            wv.dispatchTouchEvent(e)
+            e.recycle()
+            val steps = 8
+            for (i in 1..steps) {
+                val tt = t0 + dur.toLong() * i / steps
+                val x = x1 + (x2 - x1) * i / steps
+                val y = y1 + (y2 - y1) * i / steps
+                e = MotionEvent.obtain(t0, tt, MotionEvent.ACTION_MOVE, x, y, 0)
+                wv.dispatchTouchEvent(e)
+                e.recycle()
+            }
+            e = MotionEvent.obtain(t0, t0 + dur.toLong(), MotionEvent.ACTION_UP, x2, y2, 0)
+            wv.dispatchTouchEvent(e)
+            e.recycle()
+        } catch (t: Throwable) {
+            Log.w("LibreTV", "swipe failed: $t")
+        }
+    }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -114,6 +198,7 @@ class MainActivity : TauriActivity() {
         if (!tvMode) return
         try {
             if (webView == null) webView = findWebView(window.decorView)
+            webView?.let { ensureBridge(it) }
             webView?.evaluateJavascript(
                 "(function(){try{window.__TV_MODE=true;if(window.__tvBoot)window.__tvBoot();return 1;}catch(e){return 0;}})()",
                 null
@@ -202,6 +287,7 @@ class MainActivity : TauriActivity() {
 
     private fun sendKey(name: String) {
         if (webView == null) webView = findWebView(window.decorView)
+            webView?.let { ensureBridge(it) }
         val wv = webView ?: return
         val js = "(function(){try{window.__TV_MODE=true;if(window.__tvBoot)window.__tvBoot();" +
             "return (window.__tvKey&&window.__tvKey('" + name + "'))||'';}catch(e){return '';}})()"
@@ -258,6 +344,7 @@ class MainActivity : TauriActivity() {
             return super.dispatchKeyEvent(event)
         }
         if (webView == null) webView = findWebView(window.decorView)
+            webView?.let { ensureBridge(it) }
         val wv = webView
         // 已经离开 LibreTV（跳进了网页）：方向键还给 WebView，BACK 只做网页回退
         if (wv != null && !isLocalPage(wv.url)) {

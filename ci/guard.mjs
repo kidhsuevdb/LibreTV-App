@@ -17,6 +17,24 @@ const fail = (msg) => {
 const index = read('public/index.html');
 const player = read('public/player.html');
 
+/* 4.4.1：全屏弹层层级。
+   DPlayer web 全屏是 z-index:100000，抽屉必须比它高；而且只允许一处定义，
+   第二份同名样式后注入会静默把整个面板压到视频下面（点击像没反应）。 */
+{
+  const failover = read('public/js/player_failover.js');
+  if (/\.lv-src-mask\s*\{/.test(failover)) {
+    fail('player_failover.js 不应再定义 .lv-src-mask（会盖掉 player_extras 的全屏层级）');
+  }
+  const sm = failover.match(/\.lv-stall-hint\{[^}]*z-index:(\d+)/);
+  if (!sm || Number(sm[1]) <= 100000) fail('.lv-stall-hint 的 z-index 必须高于 100000（全屏里才看得见）');
+  for (const f of ['public/js/player_extras.js', 'platform/tv/player_extras.js']) {
+    if (!fs.existsSync(f)) continue;
+    const m = read(f).match(/\.lv-src-mask\{[^}]*z-index:(\d+)/);
+    if (!m) fail(f + ' 缺少 .lv-src-mask 的 z-index');
+    if (Number(m[1]) <= 100000) fail(f + ' 的 .lv-src-mask z-index 必须高于 100000');
+  }
+}
+
 // 两端共用：播放页必须有测速引擎、起播分流与换源面板
 for (const f of ['public/js/play_sources.js', 'public/js/player_boot.js', 'public/js/player_gate.js', 'public/js/player_failover.js']) {
   if (!fs.existsSync(f)) fail(`缺少共用脚本 ${f}`);

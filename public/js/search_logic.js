@@ -948,6 +948,8 @@ async function search() {
     try { if (lvSearchState && lvSearchState.hardTimer) clearTimeout(lvSearchState.hardTimer); } catch (e0) {}
     try { if (window.LVPerf) LVPerf.searchStart(); } catch (eP) {}
     if (typeof showLoading === 'function') showLoading();
+    /* 4.4.1-TV：结果一出来焦点落到第一张卡，不用再按方向键找 */
+    try { if (window.__TV_MODE && window.__tvFocusResults) window.__tvFocusResults(); } catch (eFR) {}
 
     try {
         if (typeof saveSearchHistory === 'function') saveSearchHistory(query);

@@ -189,12 +189,71 @@
     return step();
   }
 
-  /* ---------------- 样式 ---------------- */
-  var STYLE = [/* 抽屉（换源 / 选集共用） */
-  '.lv-src-mask{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.62);display:flex;align-items:flex-end}', '.lv-src-panel{width:100%;max-height:74vh;overflow:auto;background:#141414;border-radius:16px 16px 0 0;padding:8px 12px 16px;color:#eee;font-size:14px;box-shadow:0 -8px 30px rgba(0,0,0,.5)}', '.lv-src-head{display:flex;justify-content:space-between;align-items:center;padding:6px 2px 10px;color:#ddd;font-size:14px;position:sticky;top:0;background:#141414;z-index:1}', '.lv-sheet-x{background:transparent;border:1px solid #3a3a3a;color:#aaa;border-radius:999px;padding:4px 12px;font-size:12px}', '.lv-src-title{padding:8px 2px 10px;color:#999;font-size:13px;line-height:1.6}', '.lv-src-list{display:flex;flex-direction:column}', '.lv-src-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border-radius:10px;background:#1d1d1d;margin-bottom:8px;border:1px solid transparent}', '.lv-src-item:active{background:#262626}', '.lv-src-item b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '.lv-src-state{color:#8b8b8b;font-size:12px;flex-shrink:0}', '.lv-src-item.lv-ok .lv-src-state{color:#63d471}', '.lv-src-item.lv-bad{opacity:.55}', '.lv-src-item.lv-current{border-color:rgba(0,204,255,.55);background:rgba(0,204,255,.08)}', '.lv-src-foot{padding:6px 2px 0;color:#777;font-size:12px}', /* 选集网格 */
-  '.lv-ep-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;padding:4px 0 8px}', '.lv-ep-item{padding:10px 0;border-radius:8px;background:#1d1d1d;color:#ddd;font-size:13px;border:1px solid transparent}', '.lv-ep-item:active{background:#262626}', '.lv-ep-item.lv-current{border-color:#00ccff;color:#00ccff;background:rgba(0,204,255,.12)}', /* 全屏顶栏 */
-  '.lv-topbar{position:absolute;left:0;right:0;top:0;z-index:30;display:none;align-items:center;gap:10px;padding:8px calc(12px + env(safe-area-inset-right)) 24px calc(12px + env(safe-area-inset-left));background:linear-gradient(180deg,rgba(0,0,0,.78),rgba(0,0,0,0));transition:opacity .25s ease,transform .25s ease}', '.dplayer.dplayer-fulled .lv-topbar{display:flex}', '.dplayer.dplayer-hide-controller .lv-topbar{opacity:0;pointer-events:none;transform:translateY(-8px)}', '.lv-tb-back{flex-shrink:0;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.4);color:#fff;font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center}', '.lv-tb-title{flex:1;min-width:0}', '.lv-tb-name{color:#fff;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}', '.lv-tb-sub{color:rgba(255,255,255,.66);font-size:11px;margin-top:2px}', '.lv-tb-actions{display:flex;gap:8px;flex-shrink:0}', '.lv-tb-btn{border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.38);color:#fff;border-radius:999px;padding:7px 14px;font-size:13px;line-height:1}', /* 上一集 / 下一集 */
-  '.dplayer .lv-prev.lv-disabled,.dplayer .lv-next.lv-disabled{opacity:.28;pointer-events:none}'].join('\n');
+  /* 4.4.1 电视版：全屏 HUD + 右侧抽屉；本文件只在电视包里使用 */
+  var TVFS = true;
+
+  /* ---------------- 样式（Chrome 74：不用 inset 简写） ---------------- */
+  var STYLE = [
+    /* 电视播放页：页面本体全部让位给视频 */
+    'html.lv-tv-immersive,html.lv-tv-immersive body{background:#000;overflow:hidden}',
+    'html.lv-tv-immersive body>header,html.lv-tv-immersive body>footer,html.lv-tv-immersive #mobileBottomNav{display:none!important}',
+    'html.lv-tv-immersive main{padding:0!important;margin:0!important;max-width:none!important}',
+    'html.lv-tv-immersive main>.player-container:not(#playerContainer){display:none!important}',
+    'html.lv-tv-immersive #playerContainer{position:fixed!important;top:0;left:0;right:0;bottom:0;z-index:99999;margin:0!important;padding:0!important;max-width:none!important;background:#000}',
+    'html.lv-tv-immersive #playerContainer>.relative,html.lv-tv-immersive #player{height:100%!important}',
+    'html.lv-tv-immersive .dplayer,html.lv-tv-immersive .dplayer-video-wrap,html.lv-tv-immersive .dplayer-video{width:100%!important;height:100%!important}',
+    'html.lv-tv-immersive body.tv-player:not(.tv-cinema) #player video{max-height:none!important}',
+    'html.lv-tv-immersive .dplayer-controller,html.lv-tv-immersive .dplayer-mobile-play{display:none!important}',
+    'body.tv-cinema .dplayer-controller,body.tv-cinema .dplayer-mobile-play{display:none!important}',
+
+    /* 右侧抽屉：宽 42%，画面上还能看到正在播的剧 */
+    '.lv-src-mask{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;background:rgba(0,0,0,.66);display:flex;align-items:stretch;justify-content:flex-end}',
+    '.lv-src-panel{width:42%;max-width:600px;height:100%;max-height:none;overflow:auto;background:#141414;border-left:1px solid #2a2a2a;border-radius:0;padding:22px 22px 30px;color:#eee;font-size:16px;box-shadow:-8px 0 30px rgba(0,0,0,.5);box-sizing:border-box}',
+    '.lv-src-head{display:flex;justify-content:space-between;align-items:center;padding:2px 0 14px;color:#fff;font-size:20px;font-weight:600;position:sticky;top:0;background:#141414;z-index:1}',
+    '.lv-sheet-x{background:#222;border:1px solid #3a3a3a;color:#ccc;border-radius:8px;padding:8px 16px;font-size:15px}',
+    '.lv-src-title{padding:6px 0 12px;color:#9a9a9a;font-size:14px;line-height:1.6}',
+    '.lv-src-list{display:flex;flex-direction:column;gap:8px}',
+    '.lv-src-item{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:62px;padding:12px 16px;border-radius:10px;background:#1d1d1d;border:1px solid transparent;color:#eee;font-size:18px}',
+    '.lv-src-item b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.lv-src-state{color:#8b8b8b;font-size:14px;flex-shrink:0}',
+    '.lv-src-item.lv-ok .lv-src-state{color:#63d471}',
+    '.lv-src-item.lv-bad{opacity:.55}',
+    '.lv-src-item.lv-current{border-color:rgba(0,204,255,.55);background:rgba(0,204,255,.08)}',
+    '.lv-src-foot{padding:10px 0 0;color:#777;font-size:13px}',
+    '.lv-src-item.tv-focus,.lv-ep-item.tv-focus,.lv-sheet-x.tv-focus,.lv-retest.tv-focus{outline:3px solid #f5c518!important;outline-offset:-3px;background:#262626}',
+    '.lv-ep-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:4px 0 12px}',
+    '.lv-ep-item{min-height:54px;padding:8px 0;border-radius:10px;background:#1d1d1d;color:#ddd;font-size:18px;border:1px solid transparent}',
+    '.lv-ep-item.lv-current{border-color:#00ccff;color:#00ccff;background:rgba(0,204,255,.12)}',
+    /* player_failover 会再注入一份 .lv-src-panel（底部 720px 宽）；
+       电视端用更高优先级把它按回右侧抽屉 */
+    'body.tv-cinema .lv-src-panel,html.lv-tv-immersive .lv-src-panel{width:42%!important;max-width:600px!important;height:100%!important;max-height:none!important;border:0!important;border-left:1px solid #2a2a2a!important;border-radius:0!important;padding:22px 22px 30px!important;box-sizing:border-box!important}',
+    'body.tv-cinema .lv-src-head,html.lv-tv-immersive .lv-src-head{font-size:20px!important;padding:2px 0 14px!important}',
+    'body.tv-cinema .lv-src-item,html.lv-tv-immersive .lv-src-item{min-height:62px!important;font-size:18px!important}',
+
+    /* 全屏 HUD：顶部信息 + 底部六个按钮 */
+    '.lv-tvhud{position:absolute;top:0;right:0;bottom:0;left:0;z-index:60;display:none;pointer-events:none;font-family:system-ui,-apple-system,"PingFang SC","Noto Sans CJK SC",sans-serif}',
+    '.lv-tvhud.show{display:block}',
+    '.lv-tvhud-top{position:absolute;left:0;right:0;top:0;padding:26px 46px 70px;background:linear-gradient(180deg,rgba(0,0,0,.84),rgba(0,0,0,0));display:flex;align-items:flex-end;gap:18px}',
+    '.lv-tvhud-name{font-size:30px;font-weight:700;color:#fff;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.lv-tvhud-sub{font-size:18px;color:rgba(255,255,255,.76);padding-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.lv-tvhud-time{margin-left:auto;font-size:18px;color:rgba(255,255,255,.85);padding-bottom:4px;flex-shrink:0}',
+    '.lv-tvhud-bottom{position:absolute;left:0;right:0;bottom:0;padding:70px 46px 40px;background:linear-gradient(0deg,rgba(0,0,0,.88),rgba(0,0,0,0));pointer-events:auto}',
+    '.lv-tvhud-bar-wrap{height:4px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden;margin-bottom:24px}',
+    '.lv-tvhud-bar{display:block;height:100%;width:0;background:#00ccff}',
+    '.lv-tvhud-btns{display:flex;gap:14px;justify-content:center}',
+    '.lv-tvhud-btn{min-width:140px;height:60px;padding:0 20px;border-radius:12px;border:1px solid rgba(255,255,255,.24);background:rgba(20,20,20,.76);color:#fff;font-size:20px;line-height:1;box-sizing:border-box}',
+    '.lv-tvhud-btn.tv-focus{outline:3px solid #f5c518!important;outline-offset:-3px;background:rgba(245,197,24,.2)}',
+    'body.tv-cinema .lv-tvhud .tv-focus{outline:3px solid #f5c518!important;box-shadow:none}',
+
+    /* 片尾连播倒计时 */
+    '.lv-tv-next{position:absolute;right:46px;bottom:150px;z-index:70;width:420px;padding:22px 24px;border-radius:14px;background:rgba(16,16,16,.95);border:1px solid #333;color:#eee;display:none;box-sizing:border-box}',
+    '.lv-tv-next.show{display:block}',
+    '.lv-tv-next-txt{font-size:20px;line-height:1.4}',
+    '.lv-tv-next-tip{margin-top:8px;font-size:15px;color:#9a9a9a}',
+    '.lv-tv-next-bar{height:4px;border-radius:2px;background:#2a2a2a;overflow:hidden;margin-top:14px}',
+    '.lv-tv-next-bar i{display:block;height:100%;width:0;background:#00ccff}'
+  ].join('\n');
+
   function injectStyle() {
     if (document.getElementById('lv-extras-style')) return;
     var s = document.createElement('style');
@@ -208,7 +267,7 @@
     } catch (e) {}
   }
 
-  /* ---------------- 选集抽屉 ---------------- */
+  /* ---------------- 选集抽屉（右侧） ---------------- */
   function openEpisodeSheet() {
     if (document.getElementById('lv-ep-mask')) return;
     var eps = curEpisodes();
@@ -235,374 +294,428 @@
     mask.querySelector('.lv-sheet-x').onclick = function () {
       closeSheet(mask);
     };
-    mask.querySelectorAll('.lv-ep-item').forEach(function (b) {
-      b.onclick = function () {
-        var i = parseInt(b.dataset.i, 10);
+    var items = mask.querySelectorAll('.lv-ep-item');
+    for (var k = 0; k < items.length; k++) {
+      items[k].onclick = function () {
+        var n = parseInt(this.getAttribute('data-i'), 10);
         closeSheet(mask);
         try {
-          if (typeof playEpisode === 'function') playEpisode(i);
+          if (typeof playEpisode === 'function') playEpisode(n);
         } catch (e) {}
+        setTimeout(function () { showHud(true); }, 700);
       };
-    });
+    }
     setTimeout(function () {
-      var cur = mask.querySelector('.lv-ep-item.lv-current');
-      if (cur && cur.scrollIntoView) cur.scrollIntoView({
-        block: 'center'
-      });
-    }, 30);
+      var cur = mask.querySelector('.lv-ep-item.lv-current') || items[0];
+      if (cur && window.__tvFocus) window.__tvFocus(cur);
+    }, 60);
   }
 
-  /* ---------------- 换源抽屉 ---------------- */
+  /* ---------------- 换源抽屉（复用 player_failover 的测速排序） ---------------- */
   function openSourceSheet() {
-    // 2.1.0：换源面板交给 player_failover.js（按钮行、测速排序、自动换源）
     if (window.LVFailover && typeof window.LVFailover.open === 'function') {
-      return window.LVFailover.open();
-    }
-    if (document.getElementById('lv-src-mask')) return;
-    var sources = cfgSources();
-    var mask = document.createElement('div');
-    mask.id = 'lv-src-mask';
-    mask.className = 'lv-src-mask';
-    mask.innerHTML = '<div class="lv-src-panel">' + '<div class="lv-src-head"><span>换源 · ' + esc(TITLE || curTitle() || '当前视频') + '</span><button class="lv-sheet-x" type="button">关闭</button></div>' + '<div class="lv-src-title">换源会停在当前集、当前进度；标“正在用”的是当前源。</div>' + '<div class="lv-src-list"></div>' + '<div class="lv-src-foot">当前：' + esc(CUR_SRC || '未知') + '</div>' + '</div>';
-    mask.addEventListener('click', function (e) {
-      if (e.target === mask) closeSheet(mask);
-    });
-    document.body.appendChild(mask);
-    mask.querySelector('.lv-sheet-x').onclick = function () {
-      closeSheet(mask);
-    };
-    var listEl = mask.querySelector('.lv-src-list');
-    if (!sources.length) {
-      listEl.innerHTML = '<div class="lv-src-title">还没有勾选视频源。回首页 → 设置里勾几个再试。</div>';
+      window.LVFailover.open();
+      setTimeout(function () {
+        var m = document.getElementById('lv-src-mask');
+        if (!m || !window.__tvFocus) return;
+        var row = m.querySelector('.lv-src-item.lv-current') || m.querySelector('.lv-src-item') || m.querySelector('.lv-sheet-x');
+        if (row) window.__tvFocus(row);
+      }, 420);
       return;
     }
-    var rows = {};
-    sources.forEach(function (src) {
-      var row = document.createElement('div');
-      row.className = 'lv-src-item';
-      row.innerHTML = '<b>' + esc(src.name) + '</b><span class="lv-src-state">检测中…</span>';
-      row.onclick = function () {
-        if (row.__item) switchSource(row.__item);
-      };
-      listEl.appendChild(row);
-      rows[src.name] = row;
-    });
-    function applyItem(item, unavailable) {
-      var row = rows[item.name];
-      if (!row) return;
-      var st = row.querySelector('.lv-src-state');
-      if (unavailable || !item.episodes || !item.episodes.length) {
-        row.classList.add('lv-bad');
-        st.textContent = '不可用';
-        row.__item = null;
-        return;
-      }
-      row.__item = item;
-      row.classList.add('lv-ok');
-      row.classList.toggle('lv-current', item.name === CUR_SRC);
-      st.textContent = '可用 · ' + item.episodes.length + ' 集' + (item.name === CUR_SRC ? ' · 正在用' : '');
-    }
-    var cacheKey = 'lvswitch:v2:' + TITLE;
-    var cached = null;
-    try {
-      cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
-    } catch (e) {}
-    var fresh = cached && cached.at && Date.now() - cached.at < 10 * 60 * 1000;
-    if (fresh && cached.items && cached.items.length) {
-      var byName = {};
-      cached.items.forEach(function (it) {
-        byName[it.name] = it;
-      });
-      sources.forEach(function (src) {
-        applyItem(byName[src.name] || {
-          name: src.name,
-          episodes: []
-        }, !byName[src.name]);
-      });
-      return;
-    }
-    var done = 0,
-      all = [];
-    sources.forEach(function (src) {
-      searchSource(src).then(function (item) {
-        applyItem(item || {
-          name: src.name,
-          episodes: []
-        }, !item);
-        all.push(item || {
-          name: src.name,
-          episodes: []
-        });
-      }).catch(function () {
-        applyItem({
-          name: src.name,
-          episodes: []
-        }, true);
-        all.push({
-          name: src.name,
-          episodes: []
-        });
-      }).then(function () {
-        done++;
-        if (done === sources.length) {
-          try {
-            sessionStorage.setItem(cacheKey, JSON.stringify({
-              at: Date.now(),
-              items: all
-            }));
-          } catch (e) {}
-        }
-      });
-    });
-  }
-  function switchSource(item) {
-    var eps = item.episodes || [];
-    if (!eps.length) return;
-    var idx = curIndex();
-    if (idx < 0) idx = 0;
-    if (idx > eps.length - 1) idx = eps.length - 1;
-    var pos = 0;
-    try {
-      var d = window.__lvdp;
-      if (d && d.video && isFinite(d.video.currentTime)) pos = Math.floor(d.video.currentTime);
-    } catch (e) {}
-    try {
-      localStorage.setItem('currentEpisodes', JSON.stringify(eps));
-    } catch (e) {}
-    var title = TITLE || curTitle();
-    closeSheet(document.getElementById('lv-src-mask'));
-    location.href = 'player.html?url=' + encodeURIComponent(eps[idx]) + '&title=' + encodeURIComponent(title) + '&index=' + idx + '&position=' + pos + '&source=' + encodeURIComponent(item.name) +
-      (SRC_CODE ? '&source_code=' + encodeURIComponent(SRC_CODE) : '') +
-      (PIC ? '&pic=' + encodeURIComponent(PIC) : '') +
-      '&auto=0&manual=1';
+    if (typeof showToast === 'function') showToast('换源面板还没准备好，稍等再试', 'info');
   }
 
-  /* ---------------- 全屏：唯一入口 = DPlayer 的 web 全屏 ---------------- */
+  /* ---------------- 全屏：DPlayer web 全屏 ---------------- */
   var fsOn = false;
   function setNativeMode(mode) {
     var inv = invokeFn();
     if (!inv) return;
     try {
-      inv('set_ui_mode', {
-        mode: mode
-      }).catch(function () {});
+      inv('set_ui_mode', { mode: mode }).catch(function () {});
     } catch (e) {}
+  }
+  function inFull() {
+    try {
+      var d = window.__lvdp;
+      return !!(d && d.fullScreen && d.fullScreen.isFullScreen && d.fullScreen.isFullScreen('web'));
+    } catch (e) {
+      return false;
+    }
+  }
+  function requestFs(dp) {
+    if (!dp || !dp.fullScreen) return;
+    try {
+      if (!inFull()) dp.fullScreen.request('web');
+    } catch (e) {}
+  }
+  function isPlaying() {
+    try {
+      var d = window.__lvdp;
+      return !!(d && d.video && !d.video.paused);
+    } catch (e) {
+      return false;
+    }
+  }
+  function fmtTime(sec) {
+    var s = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(s / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var r = s % 60;
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return h > 0 ? h + ':' + p2(m) + ':' + p2(r) : p2(m) + ':' + p2(r);
+  }
+  function curSrcName() {
+    try {
+      var s = new URLSearchParams(location.search).get('source');
+      return s || CUR_SRC || '';
+    } catch (e) {
+      return CUR_SRC || '';
+    }
   }
 
-  /* ---------------- 自动隐藏控制栏（4.3.3 单一事实源） ---------------- */
-  function scheduleHide(dp) {
-    if (window.LVControls) LVControls.schedule(dp);
+  /* ---------------- 全屏 HUD ---------------- */
+  var hud = null;
+  var hudBtns = [];
+  var hudShown = false;
+  var hudFocusIdx = -1;
+  var hudTimer = null;
+  var hudLastPaint = 0;
+
+  function buildHud() {
+    var dp = window.__lvdp;
+    if (!dp || !dp.container) return null;
+    if (hud && hud.parentNode === dp.container) return hud;
+    hud = null;
+    hudBtns = [];
+    hudShown = false;
+    hudFocusIdx = -1;
+    hud = document.createElement('div');
+    hud.className = 'lv-tvhud';
+    hud.innerHTML =
+      '<div class="lv-tvhud-top">' +
+        '<div class="lv-tvhud-name"></div>' +
+        '<div class="lv-tvhud-sub"></div>' +
+        '<div class="lv-tvhud-time"></div>' +
+      '</div>' +
+      '<div class="lv-tvhud-bottom">' +
+        '<div class="lv-tvhud-bar-wrap"><i class="lv-tvhud-bar"></i></div>' +
+        '<div class="lv-tvhud-btns">' +
+          '<button class="lv-tvhud-btn" type="button" data-act="toggle">暂停</button>' +
+          '<button class="lv-tvhud-btn" type="button" data-act="prev">上一集</button>' +
+          '<button class="lv-tvhud-btn" type="button" data-act="next">下一集</button>' +
+          '<button class="lv-tvhud-btn" type="button" data-act="episodes">选集</button>' +
+          '<button class="lv-tvhud-btn" type="button" data-act="sources">换源</button>' +
+          '<button class="lv-tvhud-btn" type="button" data-act="exit">退出</button>' +
+        '</div>' +
+      '</div>';
+    dp.container.appendChild(hud);
+    var list = hud.querySelectorAll('.lv-tvhud-btn');
+    for (var i = 0; i < list.length; i++) {
+      hudBtns.push(list[i]);
+      list[i].onclick = function () {
+        onHudAct(this.getAttribute('data-act'));
+      };
+    }
+    return hud;
   }
-  function showControls(dp) {
-    if (window.LVControls) LVControls.show(dp);
+
+  function updateHud() {
+    if (!hud) return;
+    var d = window.__lvdp;
+    var v = d && d.video;
+    var len = curEpisodes().length;
+    var i = curIndex();
+    var name = hud.querySelector('.lv-tvhud-name');
+    var sub = hud.querySelector('.lv-tvhud-sub');
+    var time = hud.querySelector('.lv-tvhud-time');
+    var bar = hud.querySelector('.lv-tvhud-bar');
+    var cur = v ? (v.currentTime || 0) : 0;
+    var dur = v ? (v.duration || 0) : 0;
+    if (name) name.textContent = curTitle() || TITLE || '正在播放';
+    if (sub) sub.textContent = '第 ' + (i + 1) + ' 集' + (len > 1 ? (' / 共 ' + len + ' 集') : '') + (curSrcName() ? (' · ' + curSrcName()) : '');
+    if (time) time.textContent = fmtTime(cur) + ' / ' + fmtTime(dur);
+    if (bar) bar.style.width = (dur > 0 ? Math.min(100, (cur / dur) * 100) : 0) + '%';
+    var tb = hud.querySelector('[data-act="toggle"]');
+    if (tb) tb.textContent = (v && !v.paused) ? '暂停' : '播放';
   }
-  function updateTopBar(dp) {
-    try {
-      var name = dp.container.querySelector('.lv-tb-name');
-      var sub = dp.container.querySelector('.lv-tb-sub');
-      if (name) name.textContent = curTitle() || TITLE || '正在播放';
-      if (sub) {
-        var i = curIndex(),
-          len = curEpisodes().length;
-        sub.textContent = len > 0 ? '第 ' + (i + 1) + ' 集 / 共 ' + len + ' 集' : '';
+
+  function clearHudTimer() {
+    if (hudTimer) {
+      clearTimeout(hudTimer);
+      hudTimer = null;
+    }
+  }
+  function focusHudBtn(i) {
+    var b = hudBtns[i];
+    if (!b) return;
+    hudFocusIdx = i;
+    if (window.__tvFocus) window.__tvFocus(b);
+    else {
+      try { b.focus(); } catch (e) {}
+    }
+  }
+  function showHud(focus, ms) {
+    if (!inFull() && !TVFS) return;
+    buildHud();
+    if (!hud) return;
+    updateHud();
+    hud.classList.add('show');
+    hudShown = true;
+    clearHudTimer();
+    if (focus) {
+      focusHudBtn(hudFocusIdx >= 0 ? hudFocusIdx : 0);
+      return;
+    }
+    hudFocusIdx = -1;
+    if (isPlaying()) {
+      hudTimer = setTimeout(function () { hideHud(); }, ms || 4000);
+    }
+  }
+  function hideHud() {
+    clearHudTimer();
+    if (hud) hud.classList.remove('show');
+    hudShown = false;
+    hudFocusIdx = -1;
+    var d = window.__lvdp;
+    if (d && d.container && window.__tvFocus) window.__tvFocus(d.container);
+  }
+  function moveHud(dir) {
+    if (!hudShown) return false;
+    if (dir === 'up') {
+      hideHud();
+      return true;
+    }
+    if (dir === 'down') return true;
+    if (hudFocusIdx < 0) {
+      focusHudBtn(0);
+      return true;
+    }
+    var n = hudFocusIdx;
+    if (dir === 'left') n = Math.max(0, n - 1);
+    if (dir === 'right') n = Math.min(hudBtns.length - 1, n + 1);
+    focusHudBtn(n);
+    return true;
+  }
+  function onHudAct(act) {
+    var d = window.__lvdp;
+    if (act === 'toggle') {
+      try {
+        if (d && d.video) {
+          if (d.video.paused) d.play();
+          else d.pause();
+        }
+      } catch (e) {}
+      if (isPlaying()) {
+        hudFocusIdx = -1;
+        clearHudTimer();
+        hudTimer = setTimeout(function () { hideHud(); }, 2000);
+      } else {
+        showHud(true);
       }
-    } catch (e) {}
-  }
-  function addTopBar(dp) {
-    if (dp.container.querySelector('.lv-topbar')) return;
-    var bar = document.createElement('div');
-    bar.className = 'lv-topbar';
-    bar.innerHTML = '<button class="lv-tb-back" type="button" aria-label="退出全屏">‹</button>' + '<div class="lv-tb-title"><div class="lv-tb-name"></div><div class="lv-tb-sub"></div></div>' + '<div class="lv-tb-actions">' + '<button class="lv-tb-btn" type="button" data-act="episodes">选集</button>' + '<button class="lv-tb-btn" type="button" data-act="sources">换源</button>' + '</div>';
-    bar.querySelector('.lv-tb-back').addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
+      return;
+    }
+    if (act === 'prev' || act === 'next') {
       try {
-        dp.fullScreen.toggle('web');
-      } catch (_) {}
-    });
-    bar.querySelector('[data-act="episodes"]').addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      openEpisodeSheet();
-    });
-    bar.querySelector('[data-act="sources"]').addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      openSourceSheet();
-    });
-    dp.container.appendChild(bar);
-    updateTopBar(dp);
-  }
-  function makeNavBtn(kind, label) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'dplayer-icon lv-' + kind;
-    b.setAttribute('data-balloon', label);
-    b.setAttribute('data-balloon-pos', 'up');
-    b.innerHTML = '<span class="dplayer-icon-content"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="' + (kind === 'prev' ? 'M6 4h2v16H6V4zm13 0v16L9 12l10-8z' : 'M5 4l10 8-10 8V4zm12 0h2v16h-2V4z') + '"/></svg></span>';
-    b.addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (b.classList.contains('lv-disabled')) return;
-      try {
-        if (kind === 'prev') {
+        if (act === 'prev') {
           if (typeof playPreviousEpisode === 'function') playPreviousEpisode();
         } else {
           if (typeof playNextEpisode === 'function') playNextEpisode();
         }
-      } catch (_) {}
-    });
-    return b;
+      } catch (e) {}
+      setTimeout(function () { showHud(true); }, 700);
+      return;
+    }
+    if (act === 'episodes') {
+      openEpisodeSheet();
+      return;
+    }
+    if (act === 'sources') {
+      openSourceSheet();
+      return;
+    }
+    if (act === 'exit') leavePlayer();
   }
-  function refreshNav(dp) {
+  function leavePlayer() {
     try {
-      var len = curEpisodes().length,
-        i = curIndex();
-      var p = dp.container.querySelector('.lv-prev');
-      var n = dp.container.querySelector('.lv-next');
-      if (p) p.classList.toggle('lv-disabled', len > 0 && i <= 0);
-      if (n) n.classList.toggle('lv-disabled', len > 0 && i >= len - 1);
+      sessionStorage.setItem('lvTvReturnFocus', String(curIndex()));
     } catch (e) {}
-  }
-  function addNavButtons(dp) {
     try {
-      var left = dp.container.querySelector('.dplayer-icons-left');
-      var play = left && left.querySelector('.dplayer-play-icon');
-      if (!left || !play) return;
-      if (!left.querySelector('.lv-prev')) left.insertBefore(makeNavBtn('prev', '上一集'), play);
-      if (!left.querySelector('.lv-next')) left.insertBefore(makeNavBtn('next', '下一集'), play.nextSibling);
-      refreshNav(dp);
-    } catch (e) {}
+      if (history.length > 1) history.back();
+      else location.href = 'index.html';
+    } catch (e) {
+      location.href = 'index.html';
+    }
   }
+
+  /* ---------------- 片尾 10 秒连播 ---------------- */
+  var nextEl = null;
+  var nextTimer = null;
+  var nextLeft = 10;
+  function nextEnabled() {
+    try {
+      return typeof autoplayEnabled !== 'undefined' && autoplayEnabled;
+    } catch (e) {
+      return false;
+    }
+  }
+  function canNext() {
+    return curIndex() < curEpisodes().length - 1;
+  }
+  function buildNextUi() {
+    var d = window.__lvdp;
+    if (!d || !d.container) return;
+    if (nextEl && nextEl.parentNode === d.container) return;
+    nextEl = document.createElement('div');
+    nextEl.className = 'lv-tv-next';
+    nextEl.innerHTML = '<div class="lv-tv-next-txt"></div>' +
+      '<div class="lv-tv-next-tip">按 OK 取消，按 BACK 回列表</div>' +
+      '<div class="lv-tv-next-bar"><i></i></div>';
+    d.container.appendChild(nextEl);
+  }
+  function endNextCountdown() {
+    if (nextTimer) {
+      clearTimeout(nextTimer);
+      nextTimer = null;
+    }
+    if (nextEl) nextEl.classList.remove('show');
+  }
+  function nextTick() {
+    if (!nextEl) return;
+    var txt = nextEl.querySelector('.lv-tv-next-txt');
+    var bar = nextEl.querySelector('.lv-tv-next-bar i');
+    if (txt) txt.textContent = '第 ' + (curIndex() + 2) + ' 集将在 ' + nextLeft + ' 秒后播放';
+    if (bar) bar.style.width = ((10 - nextLeft) / 10 * 100) + '%';
+    if (nextLeft <= 0) {
+      endNextCountdown();
+      if (typeof playNextEpisode === 'function') playNextEpisode();
+      return;
+    }
+    nextLeft--;
+    nextTimer = setTimeout(nextTick, 1000);
+  }
+  function startNextCountdown() {
+    if (!nextEnabled() || !canNext()) return;
+    buildNextUi();
+    if (!nextEl) return;
+    nextLeft = 10;
+    nextEl.classList.add('show');
+    clearTimeout(nextTimer);
+    nextTimer = setTimeout(nextTick, 1000);
+    nextTick();
+  }
+
+  /* ---------------- 绑定播放器 ---------------- */
   function bindPlayer(dp) {
-    if (!dp || !dp.container || dp.__lvBound) return;
+    if (!dp || !dp.container || !dp.video || dp.__lvBound) return;
     dp.__lvBound = true;
+    hud = null;
+    hudBtns = [];
+    hudShown = false;
+    hudFocusIdx = -1;
+    nextEl = null;
+    endNextCountdown();
+    try {
+      dp.container.setAttribute('tabindex', '0');
+    } catch (e) {}
+
     dp.on('webfullscreen', function () {
       fsOn = true;
       setNativeMode('fullscreen');
-      // 锁定状态进全屏会没有解锁入口，直接解除
       try {
         if (typeof controlsLocked !== 'undefined' && controlsLocked && typeof toggleControlsLock === 'function') toggleControlsLock();
       } catch (e) {}
-      setTimeout(function () {
-        showControls(dp);
-      }, 200);
+      setTimeout(function () { showHud(false, 4000); }, 150);
     });
     dp.on('webfullscreen_cancel', function () {
       fsOn = false;
-      setNativeMode('normal');
-      setTimeout(function () {
-        showControls(dp);
-      }, 150);
+      if (TVFS) {
+        setTimeout(function () { requestFs(dp); }, 120);
+      } else {
+        setNativeMode('normal');
+      }
     });
     dp.on('play', function () {
-      scheduleHide(dp);
+      updateHud();
+      if (hudShown && hudFocusIdx < 0) showHud(false, 4000);
+      requestFs(dp);
     });
     dp.on('pause', function () {
-      if (window.LVControls) LVControls.show(dp, 0);
+      if (!dp.container || !dp.container.parentNode) return;
+      updateHud();
+      showHud(false);
     });
     dp.on('loadedmetadata', function () {
-      refreshNav(dp);
-      updateTopBar(dp);
+      updateHud();
+      requestFs(dp);
+      setTimeout(function () { requestFs(dp); }, 200);
+    });
+    dp.on('timeupdate', function () {
+      if (!hudShown) return;
+      var now = Date.now();
+      if (now - hudLastPaint < 500) return;
+      hudLastPaint = now;
+      updateHud();
+    });
+    dp.on('ended', function () {
+      startNextCountdown();
     });
 
-    // 两个全屏图标统一走 web 全屏；#player 容器换集时复用，监听只挂一次
-    if (!dp.container.__lvFsClick) {
-      dp.container.__lvFsClick = true;
-      dp.container.addEventListener('click', function (e) {
-        var t = e.target;
-        if (!t || !t.closest) return;
-        if (!t.closest('.dplayer-full-in-icon, .dplayer-full-icon')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        try {
-          var d = window.__lvdp;
-          if (d && d.fullScreen) d.fullScreen.toggle('web');
-        } catch (_) {}
-      }, true);
-    }
-
-    // 单击：控制栏出现后 3.2 秒自动收；拖进度条时暂停计时
-    if (!dp.container.__lvCtrlClick) {
-      dp.container.__lvCtrlClick = true;
-      dp.container.addEventListener('click', function () {
-        setTimeout(function () {
-          var d = window.__lvdp;
-          if (!d || !d.controller) return;
-          try {
-            if (d.controller.isShow()) scheduleHide(d);else if (window.LVControls) LVControls.clear();
-          } catch (e) {}
-        }, 0);
-      });
-    }
-    var bar = dp.container.querySelector('.dplayer-controller');
-    if (bar && !bar.__lvAutoHide) {
-      bar.__lvAutoHide = true;
-      ['touchstart', 'mousedown'].forEach(function (ev) {
-        bar.addEventListener(ev, function () {
-          if (window.LVControls) LVControls.clear();
-        }, {
-          passive: true
-        });
-      });
-      ['touchend', 'mouseup', 'touchcancel'].forEach(function (ev) {
-        bar.addEventListener(ev, function () {
-          scheduleHide(dp);
-        }, {
-          passive: true
-        });
-      });
-    }
-    addTopBar(dp);
-    addNavButtons(dp);
+    /* 事件挂完再请求全屏，否则 webfullscreen 可能在监听注册前就触发 */
+    requestFs(dp);
+    setTimeout(function () { requestFs(dp); }, 300);
+    setTimeout(function () { requestFs(dp); }, 1200);
   }
 
-  // 换集会销毁并重建播放器：带着全屏 class 重建会布局错乱，先退出全屏
-  function exitFsIfNeeded() {
-    if (!fsOn) return;
-    try {
-      var d = window.__lvdp;
-      if (d && d.fullScreen) d.fullScreen.cancel('web');
-    } catch (e) {}
-  }
+  /* 换集不退出全屏；DPlayer 重建后 bindPlayer 会重新请求全屏 */
   function wrapEpisodeSwitch() {
     var orig = window.playEpisode;
     if (typeof orig !== 'function' || orig.__lvWrapped) return;
     var wrapped = function () {
-      exitFsIfNeeded();
+      endNextCountdown();
       return orig.apply(this, arguments);
     };
     wrapped.__lvWrapped = true;
     window.playEpisode = wrapped;
   }
 
-  // 返回键/侧滑：全屏时先退出全屏，不离开播放页
-  window.addEventListener('popstate', function () {
-    if (fsOn) {
-      var dp = window.__lvdp;
-      try {
-        if (dp && dp.fullScreen) dp.fullScreen.toggle('web');
-      } catch (e) {}
-      try {
-        history.pushState({
-          lvfs: 1
-        }, '');
-      } catch (e) {}
-    }
+  document.addEventListener('lv:source-changed', function () {
+    updateHud();
+    setTimeout(function () { showHud(true); }, 500);
   });
+
   window.lvOpenSources = openSourceSheet;
   window.lvOpenEpisodes = openEpisodeSheet;
-  window.lvSwitchSource = switchSource;
+  window.LVTVHUD = {
+    show: showHud,
+    hide: hideHud,
+    isShown: function () { return hudShown; },
+    isFocus: function () { return hudShown && hudFocusIdx >= 0; },
+    move: moveHud,
+    activate: function () {
+      var b = hudBtns[hudFocusIdx];
+      if (b) b.click();
+    },
+    update: updateHud,
+    leave: leavePlayer,
+    isNextCounting: function () { return !!(nextEl && nextEl.className.indexOf('show') >= 0); },
+    cancelNext: function () {
+      endNextCountdown();
+      showHud(true);
+    }
+  };
+
   function boot() {
     injectStyle();
-    setNativeMode('normal');
+    document.documentElement.classList.add('lv-tv-immersive');
+    setNativeMode('fullscreen');
     wrapEpisodeSwitch();
     setInterval(function () {
       var dp = window.__lvdp;
       if (dp && dp.container) bindPlayer(dp);
-    }, 500);
-    log('已加载，标题=', TITLE);
+    }, 300);
+    log('已加载（TV HUD），标题=', TITLE, 'tvfs=', TVFS);
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);else boot();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
