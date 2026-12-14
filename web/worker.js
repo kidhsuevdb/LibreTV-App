@@ -149,15 +149,17 @@ async function handleProxy(request, env, ctx) {
  * ============================================================ */
 const SHIM_TAG = '<script src="/js/web_shim.js?v=7"></script>';
 const PASSWORD_HASH = 'd00555bde6590e0e8429225576d8a4f28a0474687d7ce5f1a84bd025e29acf0c'; /* lv2026 */
-const INJECT_PATHS = new Set(['/', '/index.html', '/player.html']);
 
 async function serveAsset(request, url, env) {
   const resp = await env.ASSETS.fetch(request);
   const ct = resp.headers.get('content-type') || '';
-  if (!ct.includes('text/html') || !INJECT_PATHS.has(url.pathname)) return resp;
+  if (!ct.includes('text/html')) return resp;
   let html = await resp.text();
+  /* 按内容特征判断主页面，不按 pathname——Pages 的 auto-trailing-slash 会把
+     /player.html 308 到 /player，路径白名单会漏。about/privacy 无 config.js 不注入。 */
+  if (html.indexOf('js/config.js') < 0) return new Response(html, { status: resp.status, headers: resp.headers });
   html = html.replace('{{PASSWORD}}', PASSWORD_HASH);
-  html = html.replace('</head>', SHIM_TAG + '</head>');
+  if (html.indexOf('web_shim.js') < 0) html = html.replace('</head>', SHIM_TAG + '</head>');
   return new Response(html, { status: resp.status, headers: resp.headers });
 }
 
