@@ -2,6 +2,7 @@ mod audio;
 mod download;
 mod hls;
 mod localserver;
+mod phoneinput;
 mod update;
 
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT, CONTENT_TYPE};
@@ -438,6 +439,17 @@ fn set_ui_mode(app: tauri::AppHandle, mode: String) -> Result<String, String> {
     Ok(info)
 }
 
+// ---------- 电视端手机扫码输入 ----------
+#[tauri::command]
+fn phone_input_info() -> Result<phoneinput::PhoneInputInfo, String> {
+    phoneinput::info()
+}
+
+#[tauri::command]
+fn phone_input_take() -> Option<String> {
+    phoneinput::take()
+}
+
 // ---------- 性能诊断导出：写一份纯文本到应用专属外部目录，adb 可直接 pull ----------
 #[tauri::command]
 fn perf_dump(app: tauri::AppHandle, text: String) -> Result<String, String> {
@@ -676,6 +688,8 @@ pub fn run() {
         download::list_dirs,
         download::local_server_info,
         download::download_marker,
+        phone_input_info,
+        phone_input_take,
         update::update_state,
         update::update_download,
         update::update_install,

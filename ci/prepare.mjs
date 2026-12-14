@@ -34,7 +34,7 @@ const SHARED_SCRIPTS = [
 
 if (variant === 'phone') {
   // 手机不加载 TV 焦点层与静态样式；换源/测速引擎两端共用，保留
-  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css']) {
+  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css', 'public/js/tv_phone.js', 'public/js/qrcode.js']) {
     if (fs.existsSync(f)) fs.unlinkSync(f);
   }
   for (const f of ['public/js/download_ui.js', 'public/js/local_lib.js']) {
@@ -75,7 +75,9 @@ const TV_SCRIPTS = {
   'public/index.html': [
     '    <!-- TV：选源/换源引擎 + 遥控器焦点层（手机端不加载） -->',
     '    <script src="js/play_sources.js"></script>',
-    '    <script src="js/tv_nav.js"></script>'
+    '    <script src="js/tv_nav.js"></script>',
+    '    <script src="js/qrcode.js"></script>',
+    '    <script src="js/tv_phone.js"></script>'
   ].join('\n'),
   'public/player.html': [
     '    <!-- TV：遥控器焦点层（换源/测速脚本已在共用段落引入） -->',

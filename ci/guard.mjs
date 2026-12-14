@@ -58,12 +58,14 @@ if (variant === 'phone') {
   for (const name of ['index', 'player']) {
     if (!read(`public/${name}.html`).includes('js/download_ui.js')) fail(`手机 ${name}.html 没引入 download_ui.js`);
   }
-  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css']) {
+  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css', 'public/js/tv_phone.js', 'public/js/qrcode.js']) {
     if (fs.existsSync(f)) fail(`手机包不应包含 ${f}`);
   }
   for (const f of ['index', 'player']) {
     if (read(`public/${f}.html`).includes('tv_nav.js')) fail(`手机 ${f}.html 不应加载 tv_nav.js`);
     if (read(`public/${f}.html`).includes('tv-compat.css')) fail(`手机 ${f}.html 不应加载 tv-compat.css`);
+    if (read(`public/${f}.html`).includes('tv_phone.js')) fail(`手机 ${f}.html 不应加载 tv_phone.js`);
+    if (read(`public/${f}.html`).includes('qrcode.js')) fail(`手机 ${f}.html 不应加载 qrcode.js`);
   }
 } else {
   for (const f of ['public/js/download_ui.js', 'public/js/local_lib.js']) {
@@ -81,6 +83,12 @@ if (variant === 'phone') {
     if (html.includes('libs/tailwindcss.min.js')) fail(`电视 ${name}.html 仍在用 tailwind 运行时`);
   }
   if (!player.includes('js/player_failover.js')) fail('电视播放页缺少换源面板');
+  for (const f of ['public/js/tv_phone.js', 'public/js/qrcode.js']) {
+    if (!fs.existsSync(f)) fail(`电视包缺少手机输入资源 ${f}`);
+  }
+  if (!index.includes('js/qrcode.js') || !index.includes('js/tv_phone.js')) {
+    fail('电视 index.html 缺少手机扫码输入脚本（qrcode.js / tv_phone.js）');
+  }
   const overlay = fs.readdirSync('platform/tv').filter((f) => f.endsWith('.js')).sort();
   const expected = ['player_dplayer_handler.js', 'player_extras.js'];
   if (JSON.stringify(overlay) !== JSON.stringify(expected)) {
