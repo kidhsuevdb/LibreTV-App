@@ -346,7 +346,9 @@
   function requestFs(dp) {
     if (!dp || !dp.fullScreen) return;
     try {
-      if (!inFull()) dp.fullScreen.request('web');
+      var already = false;
+      if (dp.fullScreen.isFullScreen) already = !!dp.fullScreen.isFullScreen('web');
+      if (!already) dp.fullScreen.request('web');
     } catch (e) {}
   }
   function isPlaying() {
