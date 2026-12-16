@@ -283,4 +283,6 @@ jobs:
           git add update.json
           git commit -m "chore(${{ env.VER }}): sync update.json（检查更新只读这一个文件）"
           git push origin HEAD:main
+          # @main 在 jsDelivr 有 12h 缓存；客户端检查更新会读它，发版后主动 purge 一次。
+          node -e 'fetch("https://purge.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@main/update.json").then(r=>console.log("jsDelivr purge",r.status)).catch(e=>console.error("jsDelivr purge failed:",e.message))' || true
           echo "✓ 已把 ${{ env.VER }} 的清单推回 main"
