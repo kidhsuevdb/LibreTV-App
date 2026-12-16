@@ -94,7 +94,7 @@ function dom() {
   /* 点某一季：上下文和传给 showDetails 的目标都必须是那一季 */
   let got = null;
   w.showDetails = async (id, name, src, opts) => {
-    got = { id, name, src, show: opts.show, si: opts.si };
+    got = { id, name, src, show: opts.show, si: opts.si, index: opts.index };
   };
   const playable = {
     title: '权力的游戏', seasonCount: 2, defaultSeason: 0,
@@ -106,7 +106,7 @@ function dom() {
   w.LVSEARCH_SHOWS = [playable];
   w.lvOpenShowAt(0, 1);
   await new Promise((r) => setTimeout(r, 0));
-  ok(got && got.si === 1 && got.show === playable, '点第2季会把第2季上下文传给详情请求');
+  ok(got && got.si === 1 && got.index === 0 && got.show === playable, '点第2季会把作品下标和第2季上下文传给详情请求');
   ok(w.__lvDetailCtx && w.__lvDetailCtx.si === 1, '切换后的当前季保持在详情上下文里');
 }
 
@@ -167,6 +167,68 @@ function dom() {
   ok(clicked && clicked.idx === w.__lvDetailCtx.index && clicked.si === 0, '裸详情的季按钮点击会切到对应季');
 }
 
+/* ---------------- 搜索入口：从搜索卡进入后真正点第 2 季（曾漏 index 导致点不动） ---------------- */
+{
+  const dom3 = new JSDOM(`<!doctype html><body>
+    <div id="modal" class="hidden"><h2 id="modalTitle"></h2><div id="modalContent"></div></div>
+  </body>`, { url: 'http://localhost/', runScripts: 'outside-only' });
+  const w = dom3.window;
+  w.console.log = function () {};
+  const calls = [];
+  w.API_CONFIG = {
+    detail: { path: '/detail?id=', headers: {} },
+    search: { path: '/search?wd=', pagePath: '/search?wd={query}&pg={page}', headers: {} }
+  };
+  w.API_SITES = { s1: { name: '源1', api: 'https://api1/' }, s2: { name: '源2', api: 'https://api2/' } };
+  w.tauriConstants = {
+    invoke: async (cmd, arg) => {
+      const u = arg && arg.options ? arg.options.url : '';
+      calls.push(u);
+      const id = (u.match(/id=(\d+)/) || [])[1] || '1';
+      return { status: 200, body: JSON.stringify({ list: [{
+        vod_name: '庆余年 第' + id + '季', vod_id: id,
+        vod_play_url: '第1集$https://e.test/' + id + '/1.m3u8#第2集$https://e.test/' + id + '/2.m3u8',
+        vod_pic: 'p', vod_content: '简介'
+      }] }) };
+    }
+  };
+  w.showLoading = function () {};
+  w.hideLoading = function () {};
+  w.currentEpisodes = [];
+  w.currentVideoTitle = '';
+  w.episodesReversed = false;
+  w.currentEpisodeIndex = 0;
+  w.eval(read('public/js/search_logic.js'));
+  w.eval(read('public/js/details_modal.js'));
+  w.eval(read('public/js/series_context.js'));
+  const show = {
+    title: '庆余年', seasonCount: 2, defaultSeason: 0, sources: ['源1', '源2'], webSites: ['A站'],
+    seasons: [
+      { season: 1, label: '第1季', episodes: 46, hasNative: true, cover: '', web: [{ name: 'A站', code: 'web:x', vod_id: 'w1' }],
+        cands: [{ source_code: 's1', vod_id: '1', vod_name: '庆余年 第1季' }], best: { source_code: 's1', vod_id: '1', vod_name: '庆余年 第1季' },
+        bestNative: { source_code: 's1', vod_id: '1', vod_name: '庆余年 第1季' } },
+      { season: 2, label: '第2季', episodes: 46, hasNative: true, cover: '', web: [{ name: 'A站', code: 'web:x', vod_id: 'w2' }],
+        cands: [{ source_code: 's2', vod_id: '2', vod_name: '庆余年 第2季' }], best: { source_code: 's2', vod_id: '2', vod_name: '庆余年 第2季' },
+        bestNative: { source_code: 's2', vod_id: '2', vod_name: '庆余年 第2季' } }
+    ]
+  };
+  w.LVSEARCH_SHOWS = [show];
+  w.lvOpenShowAt(0, 0);
+  await new Promise((r) => setTimeout(r, 100));
+  const btns = w.document.querySelectorAll('.lv-dt-season');
+  ok(btns.length === 2 && w.__lvDetailCtx.index === 0, '搜索详情带上了作品下标');
+  const webBtn = w.document.querySelector('.lv-mode-tabs button[data-mode="web"]');
+  webBtn.click();
+  ok(w.__lvDetailCtx.mode === 'web', '切到内嵌网页');
+  calls.length = 0;
+  btns[1].click();
+  await new Promise((r) => setTimeout(r, 250));
+  ok(w.__lvDetailCtx.si === 1, '点击第2季真的换到了第2季');
+  ok(calls.some((u) => /id=2/.test(u)), '第2季请求的是第2季的源');
+  ok(w.__lvDetailCtx.mode === 'web', '切季保留内嵌网页模式（API/网页数据一起换）');
+  ok(w.document.querySelectorAll('.lv-dt-season.active')[0].textContent.indexOf('第2季') === 0, '季条高亮第2季');
+}
+
 /* ---------------- 详情工具 / 手机播放页 ---------------- */
 {
   const details = read('public/js/details_modal.js');
@@ -184,6 +246,13 @@ function dom() {
   ok(/\.lv-player-actions\s*\{[^}]*flex-wrap:\s*nowrap/.test(css), '手机功能排禁止换行');
   ok(/\.lv-dt-seasons\s*\{[^}]*flex-wrap:\s*nowrap/.test(css), '季条禁止换行');
   ok(guard.includes('lvPlayerActionRow'), '构建守卫会检查单排与按钮顺序');
+
+  const index = read('public/index.html');
+  const iFlags = index.indexOf('id="lvSetFlagsCard"');
+  const iReset = index.indexOf('id="lvSetResetCard"');
+  const settings = read('public/js/settings_page.js');
+  ok(iFlags > 0 && iReset > iFlags, '重置卡片在设置页最底部（实验特性之后）');
+  ok(/function renderResetCard/.test(settings) && /renderResetCard\(\);/.test(settings), '重置卡有独立渲染');
 }
 
 /* ---------------- 复制链接：复制当前这一集，而不是首次打开的 URL ---------------- */
