@@ -306,7 +306,7 @@
         try {
           if (typeof playEpisode === 'function') playEpisode(n);
         } catch (e) {}
-        setTimeout(function () { showHud(true); }, 700);
+        setTimeout(function () { showHud(false, 3000); }, 700);
       };
     }
     setTimeout(function () {
@@ -489,9 +489,10 @@
       return;
     }
     hudFocusIdx = -1;
-    if (isPlaying()) {
-      hudTimer = setTimeout(function () { hideHud(); }, ms || 4000);
-    }
+    /* 自动亮起的 HUD 一律限时收起：不聚焦、不依赖当前是否已出画面。
+       以前只有 isPlaying() 才计时，源还在缓冲时控制栏会一直挂在屏幕上。 */
+    clearHudTimer();
+    hudTimer = setTimeout(function () { hideHud(); }, ms || 4000);
   }
   function hideHud() {
     clearHudTimer();
@@ -734,7 +735,8 @@
   document.addEventListener('lv:source-changed', function () {
     clearStall();
     updateHud();
-    setTimeout(function () { showHud(true); }, 500);
+    // 自动换源后只短暂提示，不把焦点抢到「暂停」键
+    setTimeout(function () { showHud(false, 3000); }, 500);
   });
 
   window.lvOpenSources = openSourceSheet;

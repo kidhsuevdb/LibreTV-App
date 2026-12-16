@@ -58,7 +58,7 @@ if (variant === 'phone') {
   for (const name of ['index', 'player']) {
     if (!read(`public/${name}.html`).includes('js/download_ui.js')) fail(`手机 ${name}.html 没引入 download_ui.js`);
   }
-  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css', 'public/js/tv_phone.js', 'public/js/qrcode.js']) {
+  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css', 'public/css/tv.css', 'public/js/tv_phone.js', 'public/js/qrcode.js']) {
     if (fs.existsSync(f)) fail(`手机包不应包含 ${f}`);
   }
   for (const f of ['index', 'player']) {
@@ -79,9 +79,12 @@ if (variant === 'phone') {
   }
   for (const [name, html] of [['index', index], ['player', player]]) {
     if (!html.includes('css/tw.css')) fail(`电视 ${name}.html 缺少静态样式`);
+    if (!html.includes('css/tv.css') || !html.includes('id="lv-tv-css"')) fail(`电视 ${name}.html 缺少首屏静态 TV 样式（tv.css）`);
     if (!html.includes('js/tv_nav.js')) fail(`电视 ${name}.html 缺少焦点层`);
     if (html.includes('libs/tailwindcss.min.js')) fail(`电视 ${name}.html 仍在用 tailwind 运行时`);
     if (!html.includes('window.__TV_MODE = true')) fail(`电视 ${name}.html 缺少早期平台标识`);
+    if (name === 'index' && !/<body[^>]*class="[^"]*\btv-rail\b/.test(html)) fail('电视 index.html 首帧缺少 tv-rail 类');
+    if (name === 'player' && !/<body[^>]*class="[^"]*\btv-player\b/.test(html)) fail('电视 player.html 首帧缺少 tv-player 类');
   }
   if (!player.includes('js/player_failover.js')) fail('电视播放页缺少换源面板');
   for (const f of ['public/js/tv_phone.js', 'public/js/qrcode.js']) {

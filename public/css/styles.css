@@ -1153,6 +1153,8 @@ html, body { /* Applied to html as well for full coverage */
 
 /* ============ 4.4.2 TV 专属详情页 ============ */
 /* 电视弹层使用固定宽度 + 纵向滚动：绝不让焦点把整页横向滚走，标题被裁掉。 */
+/* 电视左侧导航是 z-50，详情弹层必须压过它，否则 92vw 弹层的左边 112px 会被导航遮住。 */
+body.tv-rail #modal { z-index: 60 !important; }
 body.tv-rail #modal > div { width: 92vw !important; max-width: 1180px !important; max-height: 92vh !important; padding: 22px 26px !important; overflow: hidden; }
 body.tv-rail #modalContent { overflow-y: auto !important; overflow-x: hidden !important; padding-right: 6px; }
 body.tv-rail #modalContent .lv-tvd { width: 100%; min-width: 0; }

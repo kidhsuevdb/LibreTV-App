@@ -34,7 +34,7 @@ const SHARED_SCRIPTS = [
 
 if (variant === 'phone') {
   // 手机不加载 TV 焦点层与静态样式；换源/测速引擎两端共用，保留
-  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css', 'public/js/tv_phone.js', 'public/js/qrcode.js']) {
+  for (const f of ['public/js/tv_nav.js', 'public/css/tw.css', 'public/css/tv-compat.css', 'public/css/tv.css', 'public/js/tv_phone.js', 'public/js/qrcode.js']) {
     if (fs.existsSync(f)) fs.unlinkSync(f);
   }
   for (const f of ['public/js/download_ui.js', 'public/js/local_lib.js']) {
@@ -68,8 +68,25 @@ console.log('✓ 电视变体：已移除离线下载脚本与引用');
 const TAILWIND_LIB = '    <script src="libs/tailwindcss.min.js"></script>';
 const STATIC_CSS = [
   '    <link rel="stylesheet" href="css/tw.css">',
-  '    <link rel="stylesheet" href="css/tv-compat.css">'
+  '    <link rel="stylesheet" href="css/tv-compat.css">',
+  '    <link id="lv-tv-css" rel="stylesheet" href="css/tv.css">'
 ].join('\n');
+
+/* 4.4.2：电视首帧就要是 tv-rail / tv-player，不能等 body 末尾的 tv_nav 再加。
+   否则冷启动会先画出一帧手机版布局（底部导航 + 蓝色渐变），再跳成电视视图。 */
+function addBodyClass(html, cls) {
+  return html.replace(/<body\b([^>]*)>/, function (m, attrs) {
+    if (/\bclass=("([^"]*)"|'([^']*)')/.test(attrs)) {
+      return m.replace(/class=("([^"]*)"|'([^']*)')/, function (mm, _all, dbl, sgl) {
+        var q = dbl !== undefined ? '"' : "'";
+        var list = (dbl !== undefined ? dbl : sgl) || '';
+        if (list.split(/\s+/).indexOf(cls) >= 0) return mm;
+        return 'class=' + q + (list ? list + ' ' : '') + cls + q;
+      });
+    }
+    return '<body class="' + cls + '"' + attrs + '>';
+  });
+}
 
 const TV_SCRIPTS = {
   'public/index.html': [
@@ -97,6 +114,7 @@ for (const [file, scripts] of Object.entries(TV_SCRIPTS)) {
   if (!s.includes('window.__TV_MODE = true')) {
     s = s.replace('</head>', '    <script>window.__TV_MODE = true;</script>\n</head>');
   }
+  s = addBodyClass(s, file.endsWith('index.html') ? 'tv-rail' : 'tv-player');
   if (!s.includes('js/tv_nav.js')) {
     s = s.replace('</body>', scripts + '\n</body>');
   }

@@ -73,17 +73,6 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic, opts) {
     /* 4.3.0-TV：记住这次点开的片名，回到列表时把焦点还给它 */
     try { sessionStorage.setItem('lvReturnTitle', String(videoTitleForHistory || '')); } catch (eR) {}
     try { if (window.LVPerf) LVPerf.click({ id: sourceCode, title: videoTitleForHistory, source: sourceName }); } catch (e) {}
-    /* 4.4.1-TV：记住这一层，全屏里 BACK 回到列表时把选集浮层原样恢复 */
-    if (window.__TV_MODE) {
-        try {
-            sessionStorage.setItem('lvTvReturn', JSON.stringify({
-                id: window.__lvTvDetailId || '',
-                title: videoTitleForHistory,
-                code: sourceCode || '',
-                index: episodeIndex || 0
-            }));
-        } catch (eR) {}
-    }
     showVideoPlayer(playerUrl);
 }
 

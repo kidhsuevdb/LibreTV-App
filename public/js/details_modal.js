@@ -336,28 +336,3 @@ function probeSourceAvailability(vodName) {
         el.textContent = hits + ' 个源可搜到（' + done + '/' + total + '）';
     }, 6000);
 }
-
-/* ============================================================
- * 4.4.1-TV：全屏里 BACK 回列表时，把海报的选集浮层恢复出来
- * 进入播放页前 player_navigation.js 会把 id/片名/源写进 lvTvReturn
- * ============================================================ */
-(function () {
-    function lvTvRestoreSheet() {
-        if (!window.__TV_MODE) return;
-        var raw = null;
-        try { raw = sessionStorage.getItem('lvTvReturn'); } catch (e) { return; }
-        if (!raw) return;
-        try { sessionStorage.removeItem('lvTvReturn'); } catch (e) {}
-        var d = null;
-        try { d = JSON.parse(raw); } catch (e) { return; }
-        if (!d || !d.title) return;
-        setTimeout(function () {
-            try {
-                if (d.id && typeof showDetails === 'function') showDetails(d.id, d.title, d.code);
-            } catch (e2) {}
-        }, 260);
-    }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', lvTvRestoreSheet);
-    else lvTvRestoreSheet();
-    window.addEventListener('pageshow', function (e) { if (e.persisted) lvTvRestoreSheet(); });
-})();

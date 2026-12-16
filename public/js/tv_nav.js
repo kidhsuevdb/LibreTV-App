@@ -183,6 +183,10 @@
   /** 找一张卡的容器：先向上找到最近的含图祖先，再在「同宽、更高、图片数 1~2」的范围里继续上探 */
   function cardRoot(el) {
     if (!el || !el.getBoundingClientRect) return el;
+    /* 4.4.2：按钮是独立控件，不要把它和整个弹层/卡片归并成一个焦点位。
+       首页新片详情里「播放最新集」是 button，曾被上探到内含海报的 #lvSheet，
+       结果按 ↓ 会先跳到弹层根节点（看起来像整个详情框），再去关×/搜其他源。 */
+    if (el.tagName === 'BUTTON') return el;
     // 筛选控件区是窄按钮 + 宽分组头混排，按「卡容器」归并会把分组头全吃掉，
     // 表现就是方向键从筛选项直接跳到结果卡片。这里整块豁免。
     if (el.closest && el.closest('#douban-filter-controls-area')) return el;
@@ -1218,14 +1222,19 @@
     } catch (e) {}
   };
 
-  // 原生层会在 WebView 就绪后反复写入 __TV_MODE，页面内也轮询兜底
-  var bootTries = 0;
-  var bootTimer = setInterval(function () {
-    if (window.__TV_MODE) {
-      clearInterval(bootTimer);
-      activate();
-      return;
-    }
-    if (++bootTries > 60) clearInterval(bootTimer);
-  }, 300);
+  // 4.4.2：TV 构建在 <head> 就写入了 __TV_MODE，这里立即激活，不再等第一轮 300ms 计时。
+  // 原生层稍后才写 __TV_MODE 的情况继续轮询兜底。
+  if (window.__TV_MODE) {
+    activate();
+  } else {
+    var bootTries = 0;
+    var bootTimer = setInterval(function () {
+      if (window.__TV_MODE) {
+        clearInterval(bootTimer);
+        activate();
+        return;
+      }
+      if (++bootTries > 60) clearInterval(bootTimer);
+    }, 300);
+  }
 })();

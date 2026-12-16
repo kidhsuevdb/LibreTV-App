@@ -1,0 +1,30 @@
+/* LibreTV TV 首屏静态样式（构建时注入 index.html / player.html 的 head）。
+   原来这些规则由 tv_nav.js 在 body 末尾执行后才注入，冷启动会先露出一帧手机布局。 */
+html{font-size:18px}
+::-webkit-scrollbar{width:0;height:0}
+.tv-focus{outline:4px solid #f5c518 !important;outline-offset:-4px !important;
+  border-radius:10px;box-shadow:0 0 0 7px rgba(245,197,24,.22);z-index:9;position:relative}
+body.tv-cinema .tv-focus{outline:none !important;box-shadow:none}
+#lv-tv-toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483647;
+  background:rgba(0,0,0,.86);color:#fff;padding:10px 22px;border-radius:999px;font-size:15px;
+  border:1px solid rgba(255,255,255,.18);display:none;pointer-events:none}
+#lv-tv-toast.show{display:block}
+body.tv-rail #bottomNav{top:0;bottom:0;right:auto;left:0;width:112px;height:auto;flex-direction:column;justify-content:center;align-items:stretch;gap:4px;padding:14px 10px;background:#0b0d12;border-top:0;border-right:1px solid #2a2f3a}
+body.tv-rail #bottomNav .nav-item{flex:0 0 auto;width:100%;padding:12px 4px;border-radius:14px;opacity:.62;transition:opacity .15s,background .15s}
+body.tv-rail #bottomNav .nav-item.active{opacity:1;background:rgba(219,39,119,.16)}
+body.tv-rail #bottomNav .nav-item svg{width:32px;height:32px;margin-bottom:6px}
+body.tv-rail #bottomNav .nav-item span{font-size:15px;line-height:1}
+body.tv-rail #bottomNav .nav-item.tv-focus{opacity:1;background:rgba(245,197,24,.18);outline-offset:-4px !important}
+body.tv-rail main{padding-left:112px !important;padding-bottom:96px !important}
+body.tv-rail footer,body.tv-player footer{display:none !important}
+.tv-card-focus.tv-focus{outline:none !important;position:relative !important;box-shadow:none !important}
+.tv-card-focus.tv-focus::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:4px solid #f5c518;border-radius:inherit;pointer-events:none;z-index:20}
+.dplayer.tv-focus{outline-offset:-4px !important}
+.lv-resume-btn{display:block;width:100%;margin:0 0 14px;padding:16px 18px;border-radius:12px;border:1px solid rgba(0,204,255,.5);background:rgba(0,204,255,.12);color:#4fd6ff;font-size:22px;font-weight:700;text-align:center}
+.lv-resume-btn.tv-focus{outline:4px solid #f5c518 !important;outline-offset:-4px !important}
+#modalContent #episodesGrid{grid-template-columns:repeat(6,minmax(0,1fr)) !important;gap:10px !important}
+#modalContent .episode-btn{min-height:58px !important;font-size:19px !important;padding:8px 10px !important}
+#modalContent .episode-btn.lv-current{border-color:#00ccff !important;color:#00ccff !important;background:rgba(0,204,255,.12) !important}
+#modal .max-w-3xl,#modal .max-w-4xl{max-width:92vw !important}
+#modal{max-height:92vh !important}
+body.tv-doc .lv-ep-tools,body.tv-player .lv-ep-tools{display:none !important}
