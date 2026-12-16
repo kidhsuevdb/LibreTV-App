@@ -1233,7 +1233,15 @@ function lvOpenShowAt(index, si) {
     if (!s || !s.seasons || !s.seasons.length) return;
     if (!(si >= 0) || si >= s.seasons.length) si = s.defaultSeason || 0;
     var season = s.seasons[si];
+    var hasWeb = !!(season.web && season.web.length);
+    var prevMode = '';
+    try {
+      /* 同一部作品内切季时保留“源播放/内嵌网页”的选择；
+         新点开一部作品则按这一季实际可用的形态选。 */
+      if (window.__lvDetailCtx && window.__lvDetailCtx.show === s) prevMode = window.__lvDetailCtx.mode || '';
+    } catch (eMode) {}
     var mode = season.hasNative ? 'src' : 'web';
+    if (prevMode === 'web' && hasWeb) mode = 'web';
     var req = (window.__lvDetailReq || 0) + 1;
     window.__lvDetailReq = req;
     window.__lvDetailCtx = { index: index, si: si, show: s, season: season, mode: mode };
@@ -1270,7 +1278,7 @@ function lvOpenShowAt(index, si) {
                    “季”在这里是带 class 的可点击控件，不是一串静态文字。 */
                 Promise.resolve(showDetails(
                     String(c.vod_id || ''), String(c.vod_name || c.name || s.title), String(c.source_code || c.code || ''),
-                    { req: req, show: s, si: si, mode: mode }
+                    { req: req, index: index, show: s, si: si, mode: mode }
                 )).then(function () {
                     if (req === window.__lvDetailReq && !window.__lvDetailCtx) {
                         window.__lvDetailCtx = { index: index, si: si, show: s, season: season, mode: mode };
@@ -1353,7 +1361,15 @@ function lvBindDetail(header, s, si, srcBody, webBody) {
         b.onclick = function () {
             var i = parseInt(b.getAttribute('data-si'), 10);
             var ctx = window.__lvDetailCtx;
-            if (ctx && i !== ctx.si) lvOpenShowAt(ctx.index, i);
+            if (!ctx || i === ctx.si) return;
+            /* 4.4.3 修正：不再依赖详情上下文里的数组下标。
+               搜索入口曾经没把 index 传进来，点季时 lvOpenShowAt(-1, i) 直接返回，
+               看起来就是“季按钮点不动”。这里直接拿作品对象重新登记再切。 */
+            if (window.LVSeries && ctx.show && typeof window.LVSeries.openShow === 'function') {
+                window.LVSeries.openShow(ctx.show, i);
+            } else {
+                lvOpenShowAt(ctx.index, i);
+            }
         };
     });
     header.querySelectorAll('.lv-mode-tabs button').forEach(function (b) {

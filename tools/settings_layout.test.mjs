@@ -15,6 +15,7 @@ const dom = new JSDOM(`<!doctype html><html><body>
     <div id="lvSetUpdCard" style="display:none"></div>
     <div id="lvSetDiagCard"></div>
     <div id="lvSetFlagsCard"></div>
+    <div id="lvSetResetCard"></div>
   </div>
 </body></html>`, { runScripts: 'outside-only', url: 'https://x/' });
 
@@ -48,6 +49,7 @@ w.LVSettingsPage.render();
 const about = w.document.getElementById('lvSetAboutCard').innerHTML;
 const diag = w.document.getElementById('lvSetDiagCard').innerHTML;
 const flags = w.document.getElementById('lvSetFlagsCard').innerHTML;
+const reset = w.document.getElementById('lvSetResetCard').innerHTML;
 const upd = w.document.getElementById('lvSetUpdCard');
 
 ok(/版本 4\.3\.2/.test(about), '关于卡显示版本 4.3.2');
@@ -60,6 +62,8 @@ ok(/高级诊断/.test(diag) && /展开/.test(diag), '诊断卡独立且默认�
 ok(/体检卡/.test(diag), '诊断展开区有体检卡');
 ok(/实验特性/.test(flags), '实验特性独立成卡');
 ok(!/实验特性/.test(about), '关于卡不再包含实验特性');
+ok(!/重置所有数据/.test(about), '关于卡不再包含重置所有数据');
+ok(/重置所有数据/.test(reset) && /id="lvSetReset"/.test(reset), '重置所有数据在单独的底部卡片');
 
 /* 展开后应出现四个数位（无样本时显示暂无） */
 w.document.getElementById('lvDiagToggle').click();

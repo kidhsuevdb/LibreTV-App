@@ -4,7 +4,7 @@
  * 只做三件事：
  *   1. 全量备份（设置 + 源 + 网页源 + 观看记录）走 config_io.js
  *   2. 安全清理缓存（封面/榜单/网页目录/接口缓存），不动观看记录和源
- *   3. 关于：版本、检查更新（读远端 package.json）、重置所有数据
+ *   3. 关于：版本、检查更新（读远端 package.json）；重置所有数据放到页面最底部
  *
  * 兼容 Chromium 74；不碰搜索/播放。
  * ============================================================ */
@@ -554,7 +554,7 @@
   /* ---------------- 关于 / 更新 / 高级诊断（4.3.2 拆卡） ----------------
      3.x 把「版本+更新+性能诊断+实验特性」塞进同一张卡：更新块插在诊断数字
      和实验特性之间，长文说明把整张卡撑成一面墙。4.3.2 拆成四块，各管一件事：
-       关于卡   = 版本 + 检查更新 + 一行健康度 + 重置
+       关于卡   = 版本 + 检查更新 + 一行健康度
        更新卡   = 有新版才出现；说明、按钮、进度都在自己卡里
        诊断卡   = 默认折叠；展开才有四个数 + 复制/导出/清空 + 体检卡 + 源台账
        实验卡   = 逃生开关，单独一张
@@ -812,13 +812,20 @@
       + '<div class="lv-set-sub" id="lvSetVer">版本 ' + esc(ver) + ' · ' + plat + '</div></div>'
       + '<button class="lv-set-btn" id="lvSetCheck" type="button">检查更新</button></div>'
       + statusRow
-      + '<div class="lv-set-row" style="border-bottom:0"><div><div class="lv-set-name" style="color:#f87171">重置所有数据</div>'
-      + '<div class="lv-set-sub">清空源、记录和设置，回到首次安装</div></div>'
-      + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>'
       + '<div style="height:8px"></div>';
     $('lvSetCheck').addEventListener('click', checkUpdate);
-    $('lvSetReset').addEventListener('click', resetAll);
     renderDiag();
+  }
+
+  /* 4.4.3：重置放在设置页最底部，避免和版本/更新/诊断挤在“关于”里。 */
+  function renderResetCard() {
+    var box = $('lvSetResetCard');
+    if (!box) return;
+    box.innerHTML = ''
+      + '<div class="lv-set-row" style="border-bottom:0"><div><div class="lv-set-name" style="color:#f87171">重置所有数据</div>'
+      + '<div class="lv-set-sub">清空源、记录和设置，回到首次安装</div></div>'
+      + '<button class="lv-set-btn danger" id="lvSetReset" type="button">重置</button></div>';
+    $('lvSetReset').addEventListener('click', resetAll);
   }
 
   function renderFlagsCard() {
@@ -909,6 +916,7 @@
     renderData();
     renderAbout();
     renderFlagsCard();
+    renderResetCard();
     bindFsDir();
     paintHealthCost();
   }
