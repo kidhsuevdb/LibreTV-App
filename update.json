@@ -1,29 +1,29 @@
 {
-  "version": "4.4.1",
-  "notes": "4.4.1（电视端重构建）：电视搜索页新增「手机扫码输入」，手机上打字，电视同步搜索。\n\n电视版 · 本次新增\n- 搜索页搜索框下方显示二维码；手机和电视连同一个 WiFi，扫码后用手机浏览器输入片名，点“发送到电视”\n- 电视自动填入搜索框并开始搜索；结果出来后焦点直接落到第一个结果，继续用遥控器上下选择\n- 二维码不带口令，长期有效；电视 IP 变化时自动刷新；电视上的 LibreTV 关闭时页面不可用\n\n以下为 4.4.1 原有改动。\n\n4.4.1：全屏面板修好了，电视端从海报直接进全屏。\n\n手机版\n- 换源 / 选集改成当前页底部抽屉，点开就盖在画面上，不再跳到别的页面\n- 面板占 72vh，集数格子 88px 起、换源行 52px 起，底部留安全区，手指更好点\n- 换源保留当前集和当前进度接着播；选集从所选那集 0 秒开始\n- 点顶栏按钮不再 240ms 后自动收控制条；卡顿提示条也能在全屏里看到了\n\n电视版\n- 点海报 → 选集浮层（有进度默认停在“继续第 N 集”）→ 选完直接全屏，播放页层级不再出现\n- 电影 / 单集直接全屏播放，不弹选集\n- 全屏按 OK 暂停并呼出状态栏：顶部片名/集数/源/时间，底部六个按钮\n- 按 ↓ 进按钮区，←/→ 选按钮，OK 执行；↑ 回画面；BACK 回列表并恢复选集浮层\n- 选集 / 换源改成右侧抽屉，自动定位当前集，171 集也找得到\n- 网页源加虚拟光标：方向键移指针、OK 当鼠标点，碰边自动滚动\n- 搜索结果出来后焦点直接落在第一个结果\n- 片尾 10 秒自动下一集，按 OK 取消",
-  "releasedAt": "2026-12-14T12:09:00.663Z",
+  "version": "4.4.2",
+  "notes": "4.4.2：首页新片恢复更新，片库加入综合推荐，电视详情与遥控播放重做。\n\n双端\n- 新片首页只从远端取最新片单，按数据时间选最新镜像；安装包内的片单只在断网时兜底\n- 顶部显示更新时间，拉取失败或片单过期会标“上次片单”；今日没有新上线时改标“最近上线”，不再用旧日期冒充今天\n- 新剧追更按最近一次可比记录判断集数变化，中间漏抓一天也不会丢更新\n- 片库新增默认“综合”排序：评分、热榜顺序、是否新片、本机观看记录一起算分，连续两张尽量不落在同一评分段\n- 片库加“换一批”：每段向后多取一页再重排，到末尾回到第一页；筛选项不变\n\n电视版\n- 详情页改为电视专属布局，固定宽度，不再被焦点横向滚走；继续看、模式切换、网页打开行都按遥控顺序可达\n- 有源默认进源播放，焦点先落“继续看”；只有源或只有网页时也使用同一套焦点顺序\n- 全屏长按左右键按 10 / 30 / 60 / 120 秒四档加速，按住越久跳得越多，松手即停，屏幕显示本次累计\n- 播放卡顿时“换个源”不再挂在无法聚焦的底部浮条，统一进入 HUD；按 ↓ 可选中，OK 打开换源面板\n- 设置页“关于”按电视构建显示“电视版”",
+  "releasedAt": "2026-12-16T12:29:42.996Z",
   "assets": {
     "phone": {
-      "name": "LibreTV-4.4.1-phone.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.1/LibreTV-4.4.1-phone.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.1-phone.apk",
+      "name": "LibreTV-4.4.2-phone.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-phone.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.2-phone.apk",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.1-phone.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.1/LibreTV-4.4.1-phone.apk"
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.2-phone.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-phone.apk"
       ],
-      "sha256": "7a7d9c5c8e466791dfe074a56d661211266a9cdcb10100147d99cc58a729e9cf",
-      "size": 16506355
+      "sha256": "823623abad5b9aa803710d866fb98aea3eac48d14661f810bbf6a7f1800df041",
+      "size": 16662003
     },
     "tv": {
-      "name": "LibreTV-4.4.1-tv.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.1/LibreTV-4.4.1-tv.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.1-tv.apk",
+      "name": "LibreTV-4.4.2-tv.apk",
+      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-tv.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.2-tv.apk",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.1-tv.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.1/LibreTV-4.4.1-tv.apk"
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.2-tv.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-tv.apk"
       ],
-      "sha256": "5163f2d8ad1a616f2fd9b7e4c84850b3e27e6926135690ca74c78f420b0c9ae7",
-      "size": 13400834
+      "sha256": "70af9a52c658bb384aab9c57b42922814110b2fcaa664a3468fa428a2005776b",
+      "size": 13559938
     }
   }
 }
