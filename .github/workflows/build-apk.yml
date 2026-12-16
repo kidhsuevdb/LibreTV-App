@@ -264,8 +264,12 @@ jobs:
 
       - name: Sync update.json to main
         if: ${{ github.event.inputs.rc != 'true' }}
-        continue-on-error: true
         run: |
+          # 4.4.2：不能把特性分支 rebase 到 main 再 HEAD:main 推回去：
+          # 两边历史上都有同名文件，会 add/add 冲突（4.4.1 实际因此静默漏推清单）。
+          # 改为只切到 main，单独加一个 update.json 提交。
+          git fetch origin main
+          git checkout -f -B sync-update origin/main
           cp out/update.json update.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -275,6 +279,5 @@ jobs:
           fi
           git add update.json
           git commit -m "chore(${{ env.VER }}): sync update.json（检查更新只读这一个文件）"
-          git pull --rebase origin main
           git push origin HEAD:main
           echo "✓ 已把 ${{ env.VER }} 的清单推回 main"
