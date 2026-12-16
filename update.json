@@ -1,33 +1,33 @@
 {
-  "version": "4.4.3",
-  "notes": "4.4.3（双端修订）：修季按钮点击失效；重置所有数据移到设置页最底部。\n\n双端\n- 修正搜索进入详情后季按钮仍点不动：切换季不再依赖当前作品在列表里的下标，直接拿作品对象重新登记再切\n- 同一作品内切季时保留当前“源播放/内嵌网页”模式；API 源和网页源的数据一起换成所选季\n- 季条仍是单行横向：手机左右滑、电视遥控左右；当前季高亮居中；单季片不显示季条\n- 详情页不显示倒序排列和复制链接；标题只保留一处\n- 手机“复制链接”复制当前正在看的这一集，不再永远是打开播放页时的第一集\n\n电视\n- 详情季条纳入遥控焦点：模式条按上到季条，左右切季，OK 确认\n\n设置\n- “重置所有数据”从“关于”卡片移到设置页最底部独立卡片；原有清空范围和确认弹窗不变，其余设置位置不动\n\n手机播放页\n- 功能按钮单排固定为：倒序 / 下载 / 复制链接 / 换源，禁止换行\n- 删除锁按钮；“倒序排列”收成“倒序/正序”\n\n说明：版本号仍是 4.4.3，当前已安装 4.4.3 的用户请手动覆盖安装这次修订包。",
-  "releasedAt": "2026-12-16T16:08:15.968Z",
+  "version": "4.4.4",
+  "notes": "4.4.4：片库换一批真正整页换新；手机播放页操作条重做。\n\n手机播放页\n- 倒序 / 下载 / 复制 / 换源 改成四等分一体工具条：整行一条圆角底、四格等宽、图标＋文字、高 44，格间细分隔线，不再各自带边框被撑开\n- “复制链接”改名“复制”；倒序激活后显示“正序”并高亮\n- 下载按钮在工具条里显示状态（百分比 / 暂停 / 重试 / 丢失），点按行为不变\n\n片库（双端）\n- 不新增排序、榜单、分类；当前筛选、排序、榜单含义完全不变，“综合”仍按原综合规则\n- 换一批：全部分层（全部 / 电影 / 电视剧 / 综艺 / 短剧 / AI 漫剧及多选分段）各自在当前条件下前 5 页里随机换一页；各段取齐后整页一次性替换\n- 本次运行内避开已经展示过的页；5 页都看完才回卷，回卷仍避开上一批\n- 重新打开 App：本机记住上一批所在页，随机抽一批时避开它（只避上一次）；没有记录就随机\n- 本次运行内切到别的栏目再切回片库：保留当前批次与滚动位置，不重新随机\n- 加载更多保留，但最多凑到前 5 页；某个条件不足 5 页时在实际可用的页里轮换；只有一页时保持不变\n\n首页新片不改。",
+  "releasedAt": "2026-12-16T23:21:38.595Z",
   "assets": {
     "phone": {
-      "name": "LibreTV-4.4.3-phone.apk",
-      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.3/LibreTV-4.4.3-phone.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.3-phone.apk",
+      "name": "LibreTV-4.4.4-phone.apk",
+      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-phone.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.4-phone.apk",
       "mirrors": [
-        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.3/LibreTV-4.4.3-phone.apk",
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.3-phone.apk",
-        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.3/LibreTV-4.4.3-phone.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.3/LibreTV-4.4.3-phone.apk"
+        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-phone.apk",
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.4-phone.apk",
+        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-phone.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-phone.apk"
       ],
-      "sha256": "855eef95fdf65353a7702838e5b569eba648935c91c421f916da7dfb0f02b45b",
-      "size": 16666155
+      "sha256": "bb2c8cd06aceb2c3aed3f248a2c1d4910f18f6da55fe73cae8791146adce8bb5",
+      "size": 16670251
     },
     "tv": {
-      "name": "LibreTV-4.4.3-tv.apk",
-      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.3/LibreTV-4.4.3-tv.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.3-tv.apk",
+      "name": "LibreTV-4.4.4-tv.apk",
+      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-tv.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.4-tv.apk",
       "mirrors": [
-        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.3/LibreTV-4.4.3-tv.apk",
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.3-tv.apk",
-        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.3/LibreTV-4.4.3-tv.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.3/LibreTV-4.4.3-tv.apk"
+        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-tv.apk",
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.4-tv.apk",
+        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-tv.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-tv.apk"
       ],
-      "sha256": "06eb82b4bcd8f00da3b056e73f129023afa982eb4d6eb806acd5a085186efecc",
-      "size": 13565362
+      "sha256": "46662d299f3e010da7e3bcebaa2ef8c68955f691ce730876fc770050b2cfdbeb",
+      "size": 13567918
     }
   }
 }
