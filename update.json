@@ -5,10 +5,12 @@
   "assets": {
     "phone": {
       "name": "LibreTV-4.4.2-phone.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-phone.apk",
+      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-phone.apk",
       "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.2-phone.apk",
       "mirrors": [
+        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-phone.apk",
         "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.2-phone.apk",
+        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-phone.apk",
         "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-phone.apk"
       ],
       "sha256": "823623abad5b9aa803710d866fb98aea3eac48d14661f810bbf6a7f1800df041",
@@ -16,10 +18,12 @@
     },
     "tv": {
       "name": "LibreTV-4.4.2-tv.apk",
-      "url": "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-tv.apk",
+      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-tv.apk",
       "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.2-tv.apk",
       "mirrors": [
+        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-tv.apk",
         "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.2-tv.apk",
+        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-tv.apk",
         "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.2/LibreTV-4.4.2-tv.apk"
       ],
       "sha256": "70af9a52c658bb384aab9c57b42922814110b2fcaa664a3468fa428a2005776b",
