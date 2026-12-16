@@ -17,7 +17,7 @@ const fail = (msg) => {
 const index = read('public/index.html');
 const player = read('public/player.html');
 
-/* 4.4.3：多季作品在详情里必须有一个可切换的季条；旧详情工具与手机锁定入口已删除。 */
+/* 4.4.4：多季作品在详情里必须有一个可切换的季条；旧详情工具与手机锁定入口已删除。 */
 {
   if (!index.includes('js/series_context.js')) fail('index.html 缺少作品级季状态脚本 series_context.js');
   const details = read('public/js/details_modal.js');
@@ -27,13 +27,15 @@ const player = read('public/player.html');
   }
   if (!player.includes('id="lvPlayerActionRow"')) fail('手机播放页缺少单排功能按钮容器');
   if (player.includes('id="lockToggle"')) fail('手机播放页的锁定按钮应已删除');
-  if (!player.includes('<span>复制链接</span>')) fail('手机播放页复制按钮必须直接写“复制链接”');
-  if (player.indexOf('id="orderBtn"') < 0 || player.indexOf('<span>复制链接</span>') < player.indexOf('id="orderBtn"')
-      || player.indexOf('lvOpenSources') < player.indexOf('<span>复制链接</span>')) {
-    fail('手机播放页按钮顺序必须是 倒序 → 下载（动态插入）→ 复制链接 → 换源');
+  if (!player.includes('<span>复制</span>') || player.includes('复制链接</span>')) fail('手机播放页复制按钮必须写“复制”');
+  if (player.indexOf('id="orderBtn"') < 0 || player.indexOf('<span>复制</span>') < player.indexOf('id="orderBtn"')
+      || player.indexOf('lvOpenSources') < player.indexOf('<span>复制</span>')) {
+    fail('手机播放页按钮顺序必须是 倒序 → 下载（动态插入）→ 复制 → 换源');
   }
   const css = read('public/css/styles.css');
   if (!/\.lv-player-actions\s*\{[^}]*flex-wrap:\s*nowrap/.test(css)) fail('.lv-player-actions 必须禁止换行');
+  if (!/\.lv-player-actions\s*\{[^}]*border-radius:\s*12px/.test(css)) fail('.lv-player-actions 必须是一体的圆角工具条');
+  if (!/\.lv-player-actions\s*>\s*button\s*\{[^}]*flex:\s*1\s+1\s+0/.test(css)) fail('.lv-player-actions 四个按钮必须等宽等分');
   if (!/\.lv-dt-seasons\s*\{[^}]*flex-wrap:\s*nowrap/.test(css)) fail('.lv-dt-seasons 必须单行横向滚动');
 }
 

@@ -259,33 +259,48 @@
     var btns = document.querySelectorAll('.lv-dl-btn');
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
+      var lab = b.querySelector('.lv-pa-label');
+      var txt = '下载';
+      var tip = '下载这一集';
       b.classList.remove('lv-dl-done', 'lv-dl-busy', 'lv-dl-fail');
       if (it && it.status === 'done') {
-        b.innerHTML = '✓ 已下载';
+        txt = '已下载';
+        tip = '这一集已下载';
         b.classList.add('lv-dl-done');
       } else if (it && it.status === 'paused') {
-        b.innerHTML = '已暂停 ' + Math.round(it.progress || 0) + '%';
+        txt = '暂停';
+        tip = '已暂停 ' + Math.round(it.progress || 0) + '%';
         b.classList.add('lv-dl-busy');
       } else if (it && isActive(it)) {
-        b.innerHTML = '下载中 ' + Math.round(it.progress || 0) + '%';
+        txt = Math.round(it.progress || 0) + '%';
+        tip = '下载中 ' + Math.round(it.progress || 0) + '%';
         b.classList.add('lv-dl-busy');
       } else if (it && it.status === 'failed') {
-        b.innerHTML = '重试下载';
+        txt = '重试';
+        tip = '下载失败，点一下重试';
         b.classList.add('lv-dl-fail');
       } else if (it && it.status === 'missing') {
-        b.innerHTML = '文件丢失';
+        txt = '丢失';
+        tip = '文件丢失，点一下重新下载';
         b.classList.add('lv-dl-fail');
-      } else {
-        b.innerHTML = '下载';
       }
+      b.title = tip;
+      if (lab) lab.textContent = txt; else b.innerHTML = txt;
     }
   }
 
-  function makeDownloadBtn(cls) {
+  function makeDownloadBtn(cls, withIcon) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = cls + ' lv-dl-btn';
-    b.textContent = '下载';
+    if (withIcon) {
+      b.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">'
+        + '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 11l5 5 5-5M12 16V4"/>'
+        + '</svg><span class="lv-pa-label">下载</span>';
+      b.title = '下载这一集';
+    } else {
+      b.textContent = '下载';
+    }
     b.onclick = function (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -300,17 +315,17 @@
       hideSourceUi();
       return;
     }
-    /* 4.4.3：手机播放页固定顺序：倒序 → 下载 → 复制链接 → 换源。
+    /* 4.4.4：手机播放页四等分工具条固定顺序：倒序 → 下载 → 复制 → 换源。
        下载按钮插在倒序后面；没有新排版的旧页面才退回原来“插在换源后面”的兜底。 */
     var row = document.getElementById('lvPlayerActionRow');
     if (row && !row.querySelector('.lv-dl-btn')) {
       var order = document.getElementById('orderBtn');
-      var btn = makeDownloadBtn('px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center justify-center space-x-1');
+      var btn = makeDownloadBtn('lv-pa-btn', true);
       row.insertBefore(btn, (order && order.nextSibling) ? order.nextSibling : row.firstChild);
     }
     var src = row ? null : document.querySelector('button[onclick*="lvOpenSources"]');
     if (src && src.parentNode && !src.parentNode.querySelector('.lv-dl-btn')) {
-      var b = makeDownloadBtn('px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0');
+      var b = makeDownloadBtn('lv-pa-btn', true);
       src.parentNode.insertBefore(b, src.nextSibling);
     }
     var tb = document.querySelector('.lv-tb-actions');
