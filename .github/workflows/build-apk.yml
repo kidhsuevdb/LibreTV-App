@@ -8,6 +8,11 @@ on:
         type: choice
         options: ["false", "true"]
         default: "false"
+      variant:
+        description: "构建哪个变体：both=双端，tv=只重发电视包（手机 4.4.2 的 Release 资产保持不动）"
+        type: choice
+        options: ["both", "tv"]
+        default: "both"
     # 版本号只有一个事实源：package.json 的 version。
     # 手机 / 电视是同一个 run 的矩阵 job，读同一份文件，版本不可能不一致。
     # 4.0.3 起：两个包发到同一个 release（tag = v<版本>），并附带 update.json，
@@ -17,22 +22,29 @@ permissions:
   contents: write
 
 jobs:
+  setup:
+    name: select
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        name: Build matrix
+        run: |
+          if [ "${{ github.event.inputs.variant }}" = "tv" ]; then
+            echo 'matrix={"include":[{"variant":"tv","target":"armv7","pkg":"com.libretv.tv","appname":"LibreTV TV"}]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix={"include":[{"variant":"phone","target":"aarch64","pkg":"com.libretv.app","appname":"LibreTV"},{"variant":"tv","target":"armv7","pkg":"com.libretv.tv","appname":"LibreTV TV"}]}' >> "$GITHUB_OUTPUT"
+          fi
+
   apk:
     name: ${{ matrix.variant }}
+    needs: setup
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - variant: phone
-            target: aarch64
-            pkg: com.libretv.app
-            appname: LibreTV
-          - variant: tv
-            target: armv7
-            pkg: com.libretv.tv
-            appname: LibreTV TV
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -193,59 +205,93 @@ jobs:
             echo "⚠ 有 APK 超过 jsDelivr 20MB 单文件上限，跳过镜像"
           else
             TMP=$(mktemp -d)
-            cp out/*.apk "$TMP"/
             (
               cd "$TMP"
               git init -q
+              git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+              # 只覆盖这次构建的变体：tv-only 时保留 dl 分支里原有的手机包，避免 jsDelivr 镜像丢文件。
+              if git fetch -q --depth 1 origin dl; then
+                git checkout -q -B dl FETCH_HEAD
+              fi
+              cp "$GITHUB_WORKSPACE"/out/*.apk .
               git add *.apk
+              if git diff --cached --quiet; then
+                echo "dl 分支无变化，跳过"
+                exit 0
+              fi
               git -c user.name="github-actions[bot]" \
                   -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
                   commit -q -m "dl v$V"
-              git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:dl
+              git push -f origin HEAD:dl
             )
             DL_OK=1
-            echo "✓ 已把双包推到 dl 分支（jsDelivr 源）"
+            echo "✓ 已把本次构建的包推到 dl 分支（jsDelivr 源）"
           fi
           echo "DL_OK=$DL_OK" >> "$GITHUB_ENV"
 
       - name: Make update.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           V=$(node -p "require('./package.json').version")
           echo "VER=$V" >> "$GITHUB_ENV"
           node -e '
             const fs=require("fs"),crypto=require("crypto"),path=require("path");
-            const v=require("./package.json").version;
-            const files=fs.readdirSync("out").filter(f=>f.endsWith(".apk"));
-            const map={};
-            for(const f of files){
-              const b=fs.readFileSync(path.join("out",f));
-              const sha=crypto.createHash("sha256").update(b).digest("hex");
-              const kind=f.indexOf("-tv.apk")>=0?"tv":"phone";
-              const canonical="https://github.com/kidhsuevdb/LibreTV-App/releases/download/v"+v+"/"+f;
-              const gh="https://ghfast.top/"+canonical;
-              const ghproxy="https://gh-proxy.com/"+canonical;
-              const dl=process.env.DL_OK==="1" ? "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/"+f : "";
-              map[kind]={
-                name:f,
-                /* 4.4.2 热修：ghfast.top 在部分网络已无法解析；实测 gh-proxy 能传完 16MB 包。
-                   首选 gh-proxy，jsDelivr 备，ghfast / GitHub 直连兜底。 */
-                url:ghproxy,
-                mirror:dl||ghproxy,
-                mirrors:[ghproxy,dl,gh,canonical].filter(Boolean),
-                sha256:sha,
-                size:b.length
+            (async()=>{
+              const v=require("./package.json").version;
+              const files=fs.readdirSync("out").filter(f=>f.endsWith(".apk"));
+              const map={};
+              for(const f of files){
+                const b=fs.readFileSync(path.join("out",f));
+                const sha=crypto.createHash("sha256").update(b).digest("hex");
+                const kind=f.indexOf("-tv.apk")>=0?"tv":"phone";
+                const canonical="https://github.com/kidhsuevdb/LibreTV-App/releases/download/v"+v+"/"+f;
+                const gh="https://ghfast.top/"+canonical;
+                const ghproxy="https://gh-proxy.com/"+canonical;
+                const dl=process.env.DL_OK==="1" ? "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/"+f : "";
+                map[kind]={
+                  name:f,
+                  /* 4.4.2 热修：ghfast.top 在部分网络已无法解析；实测 gh-proxy 能传完 16MB 包。
+                     首选 gh-proxy，jsDelivr 备，ghfast / GitHub 直连兜底。 */
+                  url:ghproxy,
+                  mirror:dl||ghproxy,
+                  mirrors:[ghproxy,dl,gh,canonical].filter(Boolean),
+                  sha256:sha,
+                  size:b.length
+                };
+              }
+              /* 单端重发（tv-only）时，没参与构建的那一端沿用当前 Release 清单里的原条目，
+                 手机 4.4.2 的资产名、指纹和大小保持不动。 */
+              let prev=null;
+              if(files.length<2){
+                try{
+                  const repo=process.env.GITHUB_REPOSITORY;
+                  const h={Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/vnd.github+json"};
+                  const rr=await fetch("https://api.github.com/repos/"+repo+"/releases/tags/v"+v,{headers:h});
+                  if(rr.ok){
+                    const rel=await rr.json();
+                    const asset=(rel.assets||[]).find(a=>a.name==="update.json");
+                    if(asset){
+                      const ar=await fetch(asset.url,{headers:{Authorization:"Bearer "+process.env.GITHUB_TOKEN,Accept:"application/octet-stream"}});
+                      if(ar.ok) prev=await ar.json();
+                    }
+                  }
+                }catch(e){ console.error("读取旧 update.json 失败（单端发布将缺少未构建端）:",e.message); }
+              }
+              for(const kind of ["phone","tv"]){
+                if(!map[kind] && prev && prev.assets && prev.assets[kind]) map[kind]=prev.assets[kind];
+              }
+              if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
+              const notes=fs.readFileSync("release_notes.md","utf8").trim();
+              const out={
+                version:v,
+                notes:notes,
+                releasedAt:new Date().toISOString(),
+                assets:map
               };
-            }
-            if(!map.phone||!map.tv){ console.error("✗ 双端包不齐: "+files.join(",")); process.exit(1); }
-            const notes=fs.readFileSync("release_notes.md","utf8").trim();
-            const out={
-              version:v,
-              notes:notes,
-              releasedAt:new Date().toISOString(),
-              assets:map
-            };
-            fs.writeFileSync("out/update.json", JSON.stringify(out,null,2));
-            console.log(JSON.stringify(out,null,1));
+              fs.writeFileSync("out/update.json", JSON.stringify(out,null,2));
+              console.log(JSON.stringify(out,null,1));
+            })().catch(e=>{ console.error(e); process.exit(1); });
           '
 
       - name: Make release body
@@ -253,7 +299,7 @@ jobs:
           cp release_notes.md out/release_body.md
           printf '\n\n源码：kidhsuevdb/LibreTV-App@%s\n' "${{ github.sha }}" >> out/release_body.md
 
-      - name: Publish release (both APKs + update.json)
+      - name: Publish release (built APKs + update.json)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
