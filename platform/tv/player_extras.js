@@ -240,6 +240,10 @@
     '.lv-tvhud-bottom{position:absolute;left:0;right:0;bottom:0;padding:70px 46px 40px;background:linear-gradient(0deg,rgba(0,0,0,.88),rgba(0,0,0,0));pointer-events:auto}',
     '.lv-tvhud-bar-wrap{height:4px;border-radius:2px;background:rgba(255,255,255,.22);overflow:hidden;margin-bottom:24px}',
     '.lv-tvhud-bar{display:block;height:100%;width:0;background:#00ccff}',
+    '.lv-tvhud-stall{display:none;align-items:center;justify-content:center;margin:0 0 18px;padding:9px 16px;border:1px solid rgba(245,197,24,.38);border-radius:12px;background:rgba(0,0,0,.58)}',
+    '.lv-tvhud-stall.show{display:flex}',
+    '.lv-tvhud-stall-txt{font-size:18px;line-height:1.3;color:#fde68a}',
+    '.lv-tvhud-btn.lv-tvhud-stall-go{min-width:120px;height:50px;margin-left:16px;font-size:19px;background:rgba(245,197,24,.18);border-color:rgba(245,197,24,.52)}',
     '.lv-tvhud-btns{display:flex;justify-content:center}',
     '.lv-tvhud-btn{min-width:140px;height:60px;margin:0 7px;padding:0 20px;border-radius:12px;border:1px solid rgba(255,255,255,.24);background:rgba(20,20,20,.76);color:#fff;font-size:20px;line-height:1;box-sizing:border-box}',
     '.lv-tvhud-btn.tv-focus{outline:3px solid #f5c518!important;outline-offset:-3px;background:rgba(245,197,24,.2)}',
@@ -402,6 +406,8 @@
       '</div>' +
       '<div class="lv-tvhud-bottom">' +
         '<div class="lv-tvhud-bar-wrap"><i class="lv-tvhud-bar"></i></div>' +
+        '<div class="lv-tvhud-stall"><span class="lv-tvhud-stall-txt"></span>' +
+          '<button class="lv-tvhud-btn lv-tvhud-stall-go" type="button" data-act="sources">换个源</button></div>' +
         '<div class="lv-tvhud-btns">' +
           '<button class="lv-tvhud-btn" type="button" data-act="toggle">暂停</button>' +
           '<button class="lv-tvhud-btn" type="button" data-act="prev">上一集</button>' +
@@ -448,9 +454,22 @@
       hudTimer = null;
     }
   }
+  function hudBtnVisible(b) {
+    return !!(b && b.offsetParent !== null);
+  }
+  function firstVisibleHudIndex() {
+    for (var i = 0; i < hudBtns.length; i++) if (hudBtnVisible(hudBtns[i])) return i;
+    return -1;
+  }
   function focusHudBtn(i) {
-    var b = hudBtns[i];
+    if (i < 0) i = 0;
+    var b = null, at = -1;
+    for (var k = 0; k < hudBtns.length; k++) {
+      var n = (i + k) % hudBtns.length;
+      if (hudBtnVisible(hudBtns[n])) { b = hudBtns[n]; at = n; break; }
+    }
     if (!b) return;
+    i = at;
     hudFocusIdx = i;
     if (window.__tvFocus) window.__tvFocus(b);
     else {
@@ -466,7 +485,7 @@
     hudShown = true;
     clearHudTimer();
     if (focus) {
-      focusHudBtn(hudFocusIdx >= 0 ? hudFocusIdx : 0);
+      focusHudBtn(hudFocusIdx >= 0 ? hudFocusIdx : firstVisibleHudIndex());
       return;
     }
     hudFocusIdx = -1;
@@ -490,13 +509,17 @@
     }
     if (dir === 'down') return true;
     if (hudFocusIdx < 0) {
-      focusHudBtn(0);
+      focusHudBtn(firstVisibleHudIndex());
       return true;
     }
     var n = hudFocusIdx;
-    if (dir === 'left') n = Math.max(0, n - 1);
-    if (dir === 'right') n = Math.min(hudBtns.length - 1, n + 1);
-    focusHudBtn(n);
+    var found = -1;
+    for (var k = 1; k <= hudBtns.length; k++) {
+      n = hudFocusIdx + (dir === 'left' ? -k : k);
+      if (n < 0 || n >= hudBtns.length) break;
+      if (hudBtnVisible(hudBtns[n])) { found = n; break; }
+    }
+    if (found >= 0) focusHudBtn(found);
     return true;
   }
   function onHudAct(act) {
@@ -548,6 +571,33 @@
     } catch (e) {
       location.href = 'index.html';
     }
+  }
+
+  /* 卡顿提示并入 HUD：不自动切源，也不抢当前焦点；按“下”才进入。 */
+  function onStall(reason, count) {
+    buildHud();
+    if (!hud) return;
+    var row = hud.querySelector('.lv-tvhud-stall');
+    if (!row) return;
+    row.classList.add('show');
+    var txt = hud.querySelector('.lv-tvhud-stall-txt');
+    if (txt) {
+      txt.textContent = '这一集卡了 ' + (count || 1) + ' 次' + (reason ? '（' + reason + '）' : '') + '，建议换个源';
+    }
+    if (!hudShown) {
+      showHud(false, 10000);
+    } else {
+      clearHudTimer();
+      if (isPlaying() && hudFocusIdx < 0) {
+        hudTimer = setTimeout(function () { hideHud(); }, 10000);
+      }
+    }
+    updateHud();
+  }
+  function clearStall() {
+    if (!hud) return;
+    var row = hud.querySelector('.lv-tvhud-stall');
+    if (row) row.classList.remove('show');
   }
 
   /* ---------------- 片尾 10 秒连播 ---------------- */
@@ -682,6 +732,7 @@
   }
 
   document.addEventListener('lv:source-changed', function () {
+    clearStall();
     updateHud();
     setTimeout(function () { showHud(true); }, 500);
   });
@@ -699,6 +750,7 @@
       if (b) b.click();
     },
     update: updateHud,
+    onStall: onStall,
     leave: leavePlayer,
     isNextCounting: function () { return !!(nextEl && nextEl.className.indexOf('show') >= 0); },
     cancelNext: function () {

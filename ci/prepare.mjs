@@ -92,6 +92,11 @@ for (const [file, scripts] of Object.entries(TV_SCRIPTS)) {
     process.exit(1);
   }
   s = s.replace(TAILWIND_LIB, STATIC_CSS);
+  /* 4.4.2：TV 平台标识必须在设置页首次渲染前就有，不能等 tv_nav 在 body 末尾执行。
+     之前电视「关于」显示手机版，就是因为设置卡在标志注入前已画完。 */
+  if (!s.includes('window.__TV_MODE = true')) {
+    s = s.replace('</head>', '    <script>window.__TV_MODE = true;</script>\n</head>');
+  }
   if (!s.includes('js/tv_nav.js')) {
     s = s.replace('</body>', scripts + '\n</body>');
   }

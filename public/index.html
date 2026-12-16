@@ -168,7 +168,9 @@
             <!-- Container for Douban filter results -->
             <div id="douban-filter-results-area" class="w-full">
                 <div class="mx-auto max-w-7xl px-2">
-                    <div class="flex justify-end items-center mb-4">
+                    <div class="flex justify-end items-center mb-4 gap-2">
+                        <button id="lvfShuffle" type="button" onclick="lvfShuffle()"
+                                class="px-3 py-1.5 text-xs rounded-md border bg-gray-700 text-gray-300 border-gray-600 hover:bg-gray-600 hover:text-white transition-colors">换一批</button>
                         <div class="text-sm text-gray-400">
                             已加载 <span id="doubanFilterResultsCount">0</span> 个
                         </div>

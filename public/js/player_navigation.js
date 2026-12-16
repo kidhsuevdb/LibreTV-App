@@ -38,6 +38,7 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0, pic, opts) {
     const modal = document.getElementById('modal');
     if (modal) {
         modal.classList.add('hidden'); 
+        try { if (window.__tvDetailClear) window.__tvDetailClear(); } catch (e) {}
         console.log('[AppPlayVideo] Detail modal hidden.');
     } else {
         console.warn('[AppPlayVideo] Detail modal element not found to hide.');

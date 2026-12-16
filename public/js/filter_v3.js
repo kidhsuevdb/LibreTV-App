@@ -27,6 +27,7 @@
   var applyTimer = null;
   var segState = {};      // key -> { start, loaded, noMore, items, grid, btn }
   var segOrder = [];
+  var batchSeq = 0;
 
   /* ---------------- 小工具 ---------------- */
   function esc(s) {
@@ -335,7 +336,7 @@
       else if (key === 'attr') on = S.attrs.indexOf(val) >= 0;
       else if (key === 'sgenre') on = (S.sgenre || '') === val;
       else if (key === 'sort') {
-        var isLongSort = val === 'T' || val === 'S';
+        var isLongSort = val === 'smart' || val === 'T' || val === 'S';
         var eff = S.sort || defaultSort();
         if (isLongSort) on = eff === val && L.hasLong(S.forms);
         else on = (S.sort === val || (!S.sort && !L.hasLong(S.forms))) && (L.hasShort(S.forms) || L.hasManju(S.forms));
@@ -354,14 +355,15 @@
   }
 
   function defaultSort() {
-    return L.hasLong(S.forms) ? L.todaySort().value : 'time';
+    return L.hasLong(S.forms) ? 'smart' : 'time';
   }
 
   function updateSortHint() {
     var hint = document.getElementById('lvf-sort-hint');
     if (!hint) return;
-    var ts = L.todaySort();
-    hint.textContent = ts.manual ? '' : '每日轮换 · ' + (ts.value === 'T' ? '热度' : '评分');
+    var eff = S.sort || defaultSort();
+    if (eff === 'smart') hint.textContent = '评分 · 热榜 · 新片 · 观看记录';
+    else hint.textContent = '';
   }
 
   function updateActiveBar() {
@@ -423,6 +425,7 @@
   function resetPaging() {
     segState = {};
     segOrder = [];
+    batchSeq = 0;
     window.noMoreSearchPageFilterItems = false;
   }
 
@@ -473,6 +476,12 @@
       S.sort = value;
       S.list = '';
       if (value === 'T' || value === 'S') L.lockSortForToday(value);
+      else {
+        try {
+          localStorage.removeItem('lvfSortManualDay');
+          localStorage.removeItem('lvfSortValue');
+        } catch (e) {}
+      }
     } else if (key === 'list') {
       var def = null;
       for (var i = 0; i < L.lists.length; i++) if (L.lists[i].label === value) def = L.lists[i];
@@ -720,6 +729,11 @@
       .then(function (r) {
         st.busy = false;
         var items = r.items || [];
+        /* 4.4.2：综合推荐只在客户端重排；热度/评分仍是服务端原序。 */
+        if (seg.kind === 'douban' && !seg.listUrl && (S.sort === 'smart' || (!S.sort && L.hasLong(S.forms)))) {
+          var seed = String(L.bjDayIndex ? L.bjDayIndex() : 0) + ':' + batchSeq;
+          if (L.rankSmart) items = L.rankSmart(items, seed);
+        }
         if (!isMore || st.loaded === 0) st.grid.innerHTML = '';
 
         if (!items.length) {
@@ -856,6 +870,45 @@
     });
   }
 
+  /* 4.4.2：换一批不是把当前 20 张洗牌，而是让每段向后取下一页再重排；
+     取到末尾后回到第一页。筛选项和已选形态都不变。 */
+  function shuffleBatch() {
+    if (window.isLoadingSearchPageFilters || !segOrder.length) return;
+    var btn = document.getElementById('lvfShuffle');
+    batchSeq++;
+    window.isLoadingSearchPageFilters = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '换一批中…';
+    }
+    var tasks = [];
+    for (var i = 0; i < segOrder.length; i++) {
+      var st = segState[segOrder[i]];
+      if (!st) continue;
+      if (st.noMore) {
+        st.start = 0;
+        st.noMore = false;
+      }
+      st.loaded = 0;
+      st.busy = false;
+      tasks.push(loadSeg(st.seg, false));
+    }
+    Promise.all(tasks).then(function () {
+      window.isLoadingSearchPageFilters = false;
+      updateTotal();
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '换一批';
+      }
+    }).catch(function () {
+      window.isLoadingSearchPageFilters = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '换一批';
+      }
+    });
+  }
+
   /* ---------------- 状态存取 ---------------- */
   function saveState() {
     var page = document.getElementById('page-filter');
@@ -888,6 +941,7 @@
     renderControls(containerId);
   };
   window.applySearchPageFilters = applyFilter;
+  window.lvfShuffle = shuffleBatch;
   window.saveFilterPageState = saveState;
   window.restoreFilterPageState = restoreState;
 

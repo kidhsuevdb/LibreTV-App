@@ -46,15 +46,18 @@ if (!Object.keys(days).length && daily.date) days = { [daily.date]: daily.items 
    只认事实，不猜文案。 */
 const today = bjDate();
 const dayKeys = Object.keys(days).sort();
-const prevKey = dayKeys.filter((d) => d < today).pop() || '';
 const prevMap = new Map();
-for (const it of (days[prevKey] || [])) {
-  const n = norm(it && it.title);
-  if (!n) continue;
-  prevMap.set(n, {
-    latest: Number(it.latest_index) || 0,
-    count: Array.isArray(it.eps) ? it.eps.length : 0
-  });
+/* 4.4.2：拿“之前所有天里最近一条”做比较，而不是只比昨天。
+   采集源偶尔漏一天，只比昨天会把“涨了集”误判成没更新。 */
+for (const day of dayKeys.filter((d) => d < today)) {
+  for (const it of (days[day] || [])) {
+    const n = norm(it && it.title);
+    if (!n) continue;
+    prevMap.set(n, {
+      latest: Number(it.latest_index) || 0,
+      count: Array.isArray(it.eps) ? it.eps.length : 0
+    });
+  }
 }
 function badgeOf(it, prev) {
   const grown = !!prev && it.latest_index > prev.latest;
@@ -169,6 +172,8 @@ const todayItems = pool.filter((x) => x.first_seen === today);
 const latestDay = Object.keys(days).sort().pop() || today;
 const fallbackToday = pool.filter((x) => x.first_seen === latestDay);
 const sourceToday = todayItems.length ? todayItems : fallbackToday;
+/* 4.4.2：只把“今天真的更新过”的条目当今日事件；不要拿上周的片冒充今天。 */
+const freshToday = pool.filter((x) => String(x.updated_at || '').slice(0, 10) === today);
 
 /* 1. 今晚就看它：评分 + 更新速度 + 连载加权 */
 function heroScore(x) {
@@ -178,16 +183,21 @@ function heroScore(x) {
     + (x.is_ongoing ? 2 : 0)
     + (x.title ? 0 : -99);
 }
-const heroPool = sourceToday.filter((x) => (Number(x.episodes_count) || 1) <= 30);
-const scored = (heroPool.length ? heroPool : sourceToday).slice().sort((a, b) => heroScore(b) - heroScore(a));
+const heroBase = freshToday.length ? freshToday : (todayItems.length ? todayItems : fallbackToday);
+const heroPool = heroBase.filter((x) => (Number(x.episodes_count) || 1) <= 30);
+const scored = (heroPool.length ? heroPool : heroBase).slice().sort((a, b) => heroScore(b) - heroScore(a));
 const hero = take(scored, 1)[0];
 if (hero) {
   const day = String(hero.first_seen || '').slice(5, 10) || '今日';
+  const updDay = String(hero.updated_at || '').slice(0, 10);
+  const label = hero.first_seen === today
+    ? `${day} 上线`
+    : (updDay === today ? '今日更新' : `最近更新 ${updDay.slice(5) || '今日'}`);
   sections.push({
     id: 'today_pick',
     kind: 'pick',
     title: '今晚就看它',
-    why: `${day} 上线 · ${hero.rating ? '豆瓣 ' + hero.rating + ' · ' : ''}已验可播 ${hero.source || ''}`.trim(),
+    why: `${label} · ${hero.rating ? '豆瓣 ' + hero.rating + ' · ' : ''}已验可播 ${hero.source || ''}`.trim(),
     items: [strip(hero)]
   });
 }
@@ -216,8 +226,10 @@ if (todayNew.length) {
   sections.push({
     id: 'today_new',
     kind: 'grid',
-    title: '今日上线',
-    why: `实时 · ${stamp.slice(11) || '刚刚'} 已验可播 ${todayNew.length} 部`,
+    title: todayItems.length ? '今日上线' : '最近上线',
+    why: todayItems.length
+      ? `实时 · ${stamp.slice(11) || '刚刚'} 已验可播 ${todayNew.length} 部`
+      : `${latestDay.slice(5)} 上线 · 今天暂无新片 · 已验可播 ${todayNew.length} 部`,
     items: todayNew.map(strip)
   });
 }

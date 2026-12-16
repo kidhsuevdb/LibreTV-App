@@ -1236,6 +1236,12 @@ function lvOpenShowAt(index, si) {
     window.__lvDetailCtx = { index: index, si: si, show: s, season: season, mode: season.hasNative ? 'src' : 'web' };
     window.__lvLastDetail = null;
     window.__lvPlayPic = season.cover || s.cover || '';
+    try {
+      if (window.__TV_MODE) {
+        if (window.__tvDetailClear) window.__tvDetailClear();
+        window.__tvDetailPending = true;
+      }
+    } catch (eTvP) {}
     if (window.LVCover && (season.cover || s.cover)) window.LVCover.remember(s.title, season.cover || s.cover);
 
     var modal = document.getElementById('modal');
@@ -1279,7 +1285,7 @@ function lvOpenShowAt(index, si) {
 }
 
 /** 详情页外壳：标题 + 季 tabs + 模式 segmented + 简介 + 源/网页两块 */
-function lvDetailHeaderHtml(s, si) {
+function lvDetailHeaderHtml(s, si, tv) {
     var season = s.seasons[si];
     var tabs = '';
     if (s.seasonCount > 1) {
@@ -1306,10 +1312,10 @@ function lvDetailHeaderHtml(s, si) {
         }
     } catch (e) {}
 
-    return '<div class="lv-detail-title-row">'
+    return (tv ? '' : '<div class="lv-detail-title-row">'
         + '<div class="lv-detail-title">' + lvSearchEsc(s.title) + '</div>'
         + '<div class="lv-detail-sub">共 ' + s.seasonCount + ' 季</div>'
-        + '</div>'
+        + '</div>')
         + tabs + mode + synopsis;
 }
 
@@ -1383,6 +1389,11 @@ function lvPaintDetail() {
     var contentEl = document.getElementById('modalContent');
     if (!modal || !titleEl || !contentEl) return;
 
+    if (window.__TV_MODE) {
+        lvPaintTvDetail(ctx);
+        return;
+    }
+
     var srcHtml = contentEl.innerHTML;
     if (!season.hasNative) {
         srcHtml = '<p class="lv-web-empty">这一季没有源，用上面的「内嵌网页」看。</p>';
@@ -1412,6 +1423,51 @@ function lvPaintDetail() {
     lvBindDetail(header, s, si, srcBody, webBody);
     lvSetDetailMode(ctx.mode);
     modal.classList.remove('hidden');
+    try { if (window.LVPerf) LVPerf.detailReady(1); } catch (eP) {}
+    try { if (window.LVFunnel) LVFunnel.detailReady(); } catch (eF) {}
+}
+
+/** 4.4.2 TV 专属详情页：电视上不做横向铺满的网页式头部，改为明确的遥控焦点区。 */
+function lvPaintTvDetail(ctx) {
+    var s = ctx.show, si = ctx.si, season = ctx.season;
+    var modal = document.getElementById('modal');
+    var titleEl = document.getElementById('modalTitle');
+    var contentEl = document.getElementById('modalContent');
+    if (!modal || !titleEl || !contentEl) return;
+
+    var srcHtml = contentEl.innerHTML;
+    if (!season.hasNative) {
+        srcHtml = '<p class="lv-web-empty">这一季没有源，用上面的「内嵌网页」看。</p>';
+    }
+    titleEl.innerHTML = '<span class="break-words">' + lvSearchEsc(s.title) + '</span>'
+        + '<span class="text-sm font-normal text-gray-400 ml-2">共 ' + s.seasonCount + ' 季</span>';
+
+    var wrap = document.createElement('div');
+    wrap.className = 'lv-tvd';
+    var header = document.createElement('div');
+    header.className = 'lv-detail-head lv-tvd-head';
+    header.innerHTML = lvDetailHeaderHtml(s, si, true);
+
+    var srcBody = document.createElement('div');
+    srcBody.id = 'lvDetailSrcBody';
+    srcBody.className = 'lv-detail-body';
+    srcBody.innerHTML = srcHtml;
+
+    var webBody = document.createElement('div');
+    webBody.id = 'lvDetailWebBody';
+    webBody.className = 'lv-detail-body';
+    webBody.innerHTML = lvWebPanelHtml(s, si);
+
+    wrap.appendChild(header);
+    wrap.appendChild(srcBody);
+    wrap.appendChild(webBody);
+    contentEl.innerHTML = '';
+    contentEl.appendChild(wrap);
+
+    lvBindDetail(header, s, si, srcBody, webBody);
+    lvSetDetailMode(ctx.mode);
+    modal.classList.remove('hidden');
+    try { if (window.__tvDetailInit) window.__tvDetailInit(); } catch (eTvI) {}
     try { if (window.LVPerf) LVPerf.detailReady(1); } catch (eP) {}
     try { if (window.LVFunnel) LVFunnel.detailReady(); } catch (eF) {}
 }
@@ -1512,3 +1568,173 @@ function lvRichestCandidate(g) {
         setTimeout(finish, 1800);
     });
 }
+
+/* ============================================================
+ * 4.4.2 TV 专属详情页遥控焦点
+ * 不再让 tv_nav 按几何位置在弹层里“猜”焦点：这里明确列出
+ * 季切换、模式切换、继续看、排序、集数、网页行，按顺序可达。
+ * ============================================================ */
+(function () {
+    function qsa(root, sel) {
+        try { return [].slice.call(root.querySelectorAll(sel)); } catch (e) { return []; }
+    }
+    function vis(el) {
+        if (!el || el.hasAttribute('disabled')) return false;
+        try {
+            var r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+        } catch (e) { return true; }
+    }
+    function visible(arr) { return (arr || []).filter(vis); }
+    function activeDetail() {
+        var m = document.getElementById('modal');
+        return !!(window.__TV_MODE && m && !m.classList.contains('hidden') && m.querySelector('.lv-tvd'));
+    }
+    function build() {
+        var modal = document.getElementById('modal');
+        var wrap = modal && modal.querySelector('.lv-tvd');
+        if (!wrap) return null;
+        var header = wrap.querySelector('.lv-tvd-head') || wrap;
+        var body = document.getElementById('lvDetailSrcBody') || wrap;
+        var web = document.getElementById('lvDetailWebBody') || wrap;
+        return {
+            seasons: visible(qsa(header, '.lv-dt-season')),
+            modes: visible(qsa(header, '.lv-mode-tabs button')),
+            resume: visible(qsa(body, '#lvResumeBtn'))[0] || null,
+            tools: visible(qsa(body, '.lv-ep-tools button')),
+            episodes: visible(qsa(body, '#episodesGrid .episode-btn')),
+            webs: visible(qsa(web, '.lv-web-row'))
+        };
+    }
+    function locate(el, g) {
+        if (!el || !g) return null;
+        var keys = ['seasons', 'modes', 'tools', 'episodes', 'webs'];
+        for (var k = 0; k < keys.length; k++) {
+            var arr = g[keys[k]] || [];
+            for (var i = 0; i < arr.length; i++) {
+                if (arr[i] === el) return { kind: keys[k], index: i, el: el };
+            }
+        }
+        if (g.resume && el === g.resume) return { kind: 'resume', index: 0, el: el };
+        return null;
+    }
+    function modeOf() {
+        try { return (window.__lvDetailCtx && window.__lvDetailCtx.mode) || 'src'; } catch (e) { return 'src'; }
+    }
+    function modeBtn(g) {
+        var want = modeOf();
+        for (var i = 0; i < g.modes.length; i++) {
+            if (g.modes[i].getAttribute('data-mode') === want) return g.modes[i];
+        }
+        return g.modes[0] || null;
+    }
+    function lastSeason(g) { return g.seasons.length ? g.seasons[g.seasons.length - 1] : null; }
+    function firstContent(g) {
+        if (modeOf() === 'web') return g.webs[0] || modeBtn(g) || lastSeason(g);
+        if (g.resume) return g.resume;
+        if (g.episodes.length) return g.episodes[0];
+        if (g.tools.length) return g.tools[0];
+        return modeBtn(g) || lastSeason(g);
+    }
+    function focusEl(el) {
+        if (!el) return;
+        try { if (window.__tvFocus) window.__tvFocus(el, true); else el.focus(); } catch (e) {}
+    }
+    function current(g) {
+        var loc = locate(document.activeElement, g);
+        if (loc) return loc;
+        return state && state.last ? locate(state.last, g) : null;
+    }
+    var state = { last: null, ready: false };
+
+    window.__tvDetailVisible = function () {
+        return activeDetail();
+    };
+    window.__tvDetailClear = function () {
+        state.last = null;
+        state.ready = false;
+        window.__tvDetailPending = false;
+    };
+    window.__tvDetailInit = function () {
+        if (!activeDetail()) return;
+        var g = build();
+        if (!g) return;
+        state.ready = true;
+        window.__tvDetailPending = false;
+        var target = firstContent(g);
+        if (target) {
+            state.last = target;
+            focusEl(target);
+        }
+    };
+
+    /**
+     * 返回 'handled' 表示本层已处理；BACK 返回空串，交给 tv_nav 的 closeTopModal，
+     * 这样返回时的搜索页焦点恢复逻辑不会丢。
+     */
+    window.__tvDetailKey = function (name) {
+        if (!activeDetail()) return '';
+        if (name === 'BACK') return '';
+        if (window.__tvDetailPending) return 'handled';
+        var g = build();
+        if (!g) return '';
+        var loc = current(g);
+        if (!loc) {
+            var first = firstContent(g);
+            if (first) { state.last = first; focusEl(first); }
+            return 'handled';
+        }
+        if (name === 'OK') {
+            var el = loc.el;
+            if (loc.kind === 'season') window.__tvDetailPending = true;
+            try { el.click(); } catch (e) {}
+            if (loc.kind === 'season') return 'handled';
+            /* 模式切换后仍停在 tab 上；要进内容再按“下”，避免抢焦点。 */
+            state.last = el;
+            return 'handled';
+        }
+        var dir = name === 'LEFT' ? 'left' : name === 'RIGHT' ? 'right' : name === 'UP' ? 'up' : name === 'DOWN' ? 'down' : '';
+        if (!dir) return 'handled';
+        var target = null;
+        function step(arr, delta) {
+            if (!arr.length) return null;
+            var n = arr.indexOf(loc.el);
+            if (n < 0) n = 0;
+            return arr[Math.max(0, Math.min(arr.length - 1, n + delta))];
+        }
+        if (loc.kind === 'seasons') {
+            if (dir === 'left' || dir === 'right') target = step(g.seasons, dir === 'left' ? -1 : 1);
+            else if (dir === 'down') target = modeBtn(g);
+        } else if (loc.kind === 'modes') {
+            if (dir === 'left' || dir === 'right') target = step(g.modes, dir === 'left' ? -1 : 1);
+            else if (dir === 'down') target = firstContent(g);
+            else target = lastSeason(g);
+        } else if (loc.kind === 'resume') {
+            if (dir === 'up') target = modeBtn(g) || lastSeason(g);
+            else if (dir === 'down') target = g.tools[0] || g.episodes[0] || modeBtn(g);
+        } else if (loc.kind === 'tools') {
+            if (dir === 'left' || dir === 'right') target = step(g.tools, dir === 'left' ? -1 : 1);
+            else if (dir === 'up') target = g.resume || modeBtn(g) || lastSeason(g);
+            else if (dir === 'down') target = g.episodes[0] || modeBtn(g);
+        } else if (loc.kind === 'episodes') {
+            var n = g.episodes.indexOf(loc.el);
+            if (n < 0) n = 0;
+            if (dir === 'left') target = g.episodes[Math.max(0, n - 1)];
+            else if (dir === 'right') target = g.episodes[Math.min(g.episodes.length - 1, n + 1)];
+            else if (dir === 'down') target = n + 6 < g.episodes.length ? g.episodes[n + 6] : null;
+            else if (dir === 'up') {
+                if (n >= 6) target = g.episodes[n - 6];
+                else target = g.tools.length ? g.tools[g.tools.length - 1] : (g.resume || modeBtn(g) || lastSeason(g));
+            }
+        } else if (loc.kind === 'webs') {
+            if (dir === 'up') target = g.webs[loc.index - 1] || modeBtn(g) || lastSeason(g);
+            else if (dir === 'down') target = g.webs[loc.index + 1] || null;
+            else if (dir === 'left' || dir === 'right') target = null;
+        }
+        if (target) {
+            state.last = target;
+            focusEl(target);
+        }
+        return 'handled';
+    };
+})();

@@ -18,6 +18,10 @@
   var autoCinemaDone = false;
   var userExitedCinema = false;
   var lastSeekAt = 0;
+  var seekHoldDir = 0;
+  var seekHoldStart = 0;
+  var seekHoldLast = 0;
+  var seekHoldTotal = 0;
   var speedApi = function () {
     try { return window.LVPlayerSpeed || null; } catch (e) { return null; }
   };
@@ -708,21 +712,38 @@
       if (dp.video && !dp.video.paused) dp.pause();else dp.play();
     } catch (e) {}
   }
-  function seek(delta) {
+  function fmtJump(sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    if (!m) return sec + ' 秒';
+    return m + ' 分' + (s ? s + ' 秒' : '');
+  }
+  function seekByHold(dir) {
     var dp = playerDp();
     if (!dp || !dp.video) return;
-    /* 遥控器长按会以 ~50ms 间隔连发方向键：不节流的话一秒能跳 200 秒。
-       220ms 一次 ≈ 每秒 4.5 次、约 45 秒，长片手感刚好，短片也不会过冲。 */
+    /* 遥控器长按只发重复方向键，没有抬起事件；用“最后一次连发”判断松手。
+       按住越久，每步从 10 秒逐档升到 30/60/120 秒；200ms 节流防止一秒跳飞。 */
     var now = Date.now();
-    if (now - lastSeekAt < 220) return;
+    if (seekHoldDir !== dir || now - seekHoldLast > 260) {
+      seekHoldDir = dir;
+      seekHoldStart = now;
+      seekHoldTotal = 0;
+    }
+    seekHoldLast = now;
+    if (now - lastSeekAt < 200) return;
     lastSeekAt = now;
+    var held = now - seekHoldStart;
+    var step = held >= 4500 ? 120 : held >= 2500 ? 60 : held >= 1000 ? 30 : 10;
+    var delta = dir * step;
     try {
       var d = dp.video.duration || 0;
       var t = (dp.video.currentTime || 0) + delta;
       if (t < 0) t = 0;
       if (d > 0 && t > d - 1) t = d - 1;
       dp.seek(t);
-      toast((delta > 0 ? '快进 ' : '快退 ') + Math.abs(delta) + ' 秒', 900);
+      seekHoldTotal += step;
+      toast((dir > 0 ? '快进 ' : '快退 ') + fmtJump(step) +
+        (seekHoldTotal > step ? ' · 本次已 ' + fmtJump(seekHoldTotal) : ''), 900);
     } catch (e) {}
   }
   function bindCinema() {
@@ -837,8 +858,8 @@
     try { __immersive = document.documentElement.className.indexOf('lv-tv-immersive') >= 0; } catch (eImm) {}
     if (inCinema() || __immersive || (window.LVTVHUD && window.LVTVHUD.isShown && window.LVTVHUD.isShown())) {
       if (name === 'OK') { togglePlay(); return 'handled'; }
-      if (name === 'LEFT') { seek(-10); if (window.LVTVHUD) window.LVTVHUD.show(false, 2200); return 'handled'; }
-      if (name === 'RIGHT') { seek(10); if (window.LVTVHUD) window.LVTVHUD.show(false, 2200); return 'handled'; }
+      if (name === 'LEFT') { seekByHold(-1); if (window.LVTVHUD) window.LVTVHUD.show(false, 2200); return 'handled'; }
+      if (name === 'RIGHT') { seekByHold(1); if (window.LVTVHUD) window.LVTVHUD.show(false, 2200); return 'handled'; }
       if (name === 'UP') { if (window.LVTVHUD) window.LVTVHUD.show(false, 4000); return 'handled'; }
       if (name === 'DOWN') { if (window.LVTVHUD) window.LVTVHUD.show(true); return 'handled'; }
       if (name === 'BACK') { if (window.LVTVHUD) window.LVTVHUD.leave(); return 'handled'; }
@@ -1008,6 +1029,11 @@
       if (webOverlayOpen() && window.LVWebBrowse && typeof window.LVWebBrowse.key === 'function') {
         return window.LVWebBrowse.key(name);
       }
+      /* 4.4.2：TV 详情弹层有自己的显式焦点顺序，先于几何焦点表处理。 */
+      if (!IS_PLAYER && window.__tvDetailVisible && window.__tvDetailVisible()) {
+        var __td = window.__tvDetailKey ? window.__tvDetailKey(name) : '';
+        if (__td) return __td;
+      }
       if (IS_PLAYER) return playerKey(name);
       return navKey(name);
     } catch (e) {
@@ -1150,6 +1176,8 @@
   };
   /** 详情弹窗是异步填充的：填完再进弹窗，优先落在第一集，少按两次方向键 */
   window.__tvFocusModal = function () {
+    /* 详情页正在异步填料，或电视专属详情已接管，别再让旧逻辑抢焦点。 */
+    if (window.__tvDetailPending || (window.__tvDetailVisible && window.__tvDetailVisible())) return;
     var tries = 0;
     (function step() {
       tries++;

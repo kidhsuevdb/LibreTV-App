@@ -81,6 +81,7 @@ if (variant === 'phone') {
     if (!html.includes('css/tw.css')) fail(`电视 ${name}.html 缺少静态样式`);
     if (!html.includes('js/tv_nav.js')) fail(`电视 ${name}.html 缺少焦点层`);
     if (html.includes('libs/tailwindcss.min.js')) fail(`电视 ${name}.html 仍在用 tailwind 运行时`);
+    if (!html.includes('window.__TV_MODE = true')) fail(`电视 ${name}.html 缺少早期平台标识`);
   }
   if (!player.includes('js/player_failover.js')) fail('电视播放页缺少换源面板');
   for (const f of ['public/js/tv_phone.js', 'public/js/qrcode.js']) {

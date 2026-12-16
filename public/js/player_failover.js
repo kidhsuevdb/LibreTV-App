@@ -213,6 +213,11 @@
 
   /** 底部提示条：这一集卡了几次 + 一个「换个源」按钮 */
   function showStallHint(reason) {
+    /* 4.4.2：电视端不再挂一个点不到的底部浮条，统一进入 HUD 的可达按钮。 */
+    if (window.__TV_MODE && window.LVTVHUD && typeof window.LVTVHUD.onStall === 'function') {
+      window.LVTVHUD.onStall(reason, state.stalls);
+      return;
+    }
     injectStyle();
     var el = document.getElementById('lv-stall-hint');
     if (!el) {

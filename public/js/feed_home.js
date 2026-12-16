@@ -11,7 +11,9 @@
   'use strict';
   var OWNER = 'kidhsuevdb', REPO = 'LibreTV-App', BRANCH = 'main';
   var RAW = 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/remote/';
-  var MIRRORS = ['./remote/', 'https://cdn.jsdelivr.net/gh/' + OWNER + '/' + REPO + '@' + BRANCH + '/remote/', 'https://ghfast.top/' + RAW, 'https://gh-proxy.com/' + RAW, RAW];
+  /* 4.4.2：首页片单只能从远端取，包内 ./remote 只做断网兜底。
+     旧版的 ./remote 永远先到，getJSON 又按先到先得，导致新片一直停在装机那天。 */
+  var MIRRORS = ['https://cdn.jsdelivr.net/gh/' + OWNER + '/' + REPO + '@' + BRANCH + '/remote/', 'https://ghfast.top/' + RAW, 'https://gh-proxy.com/' + RAW, RAW];
   var CACHE_KEY = 'lvFeedV2Cache';
   var CACHE_TTL = 30 * 60 * 1000;
 
@@ -48,6 +50,10 @@
     var d = new Date(s.replace(/-/g, '/') + ' 00:00:00');
     if (isNaN(d.getTime())) return s;
     return s.slice(5, 10) + ' 周' + '日一二三四五六'.charAt(d.getDay());
+  }
+  function bjToday() {
+    var d = new Date(Date.now() + 8 * 3600 * 1000);
+    return d.toISOString().slice(0, 10);
   }
   function fmt(sec) {
     var s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -242,11 +248,14 @@
     if (rec) rec.style.display = 'none';
   }
   function headerHTML(data) {
+    var day = String(data.date || '');
+    var stale = !!day && day !== bjToday();
+    var stamp = String(data.updated || '').slice(11, 16);
     return '<div class="lvf-bar">' +
       '<a class="lvf-bar-logo" tabindex="-1" href="#" onclick="navigateToTab(\'home\');return false;">' +
       '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>' +
       '<span>LibreTV</span></a>' +
-      '<span class="lvf-bar-meta" id="lvHomeMeta">' + esc(shortDate(data.date) + ' · 更新于 ' + String(data.updated || '').slice(11, 16)) + '</span>' +
+      '<span class="lvf-bar-meta" id="lvHomeMeta">' + esc((stale ? '上次片单 · ' : '更新于 ') + (day ? shortDate(day) + ' ' : '') + stamp) + '</span>' +
       '<button type="button" tabindex="0" aria-label="刷新" class="lvf-bar-refresh" id="lvHomeRefresh">刷新</button></div>';
   }
   function mount(data) {
@@ -326,9 +335,16 @@
   function fetchFeed() {
     /* 4.3.2：优先走原生 HTTP + 统一镜像层；feed.json 80KB，1.8s 的抢跑在慢网必挂 */
     if (window.LibreTVRemote && typeof window.LibreTVRemote.getJSON === 'function') {
-      return window.LibreTVRemote.getJSON('feed.json', 9000, { mirrors: MIRRORS, wait: 7000 }).then(function (j) {
-        return (j && Array.isArray(j.sections) && j.sections.length) ? j : null;
-      }).catch(function () { return null; });
+      return window.LibreTVRemote.getJSON('feed.json', 9000, { mirrors: MIRRORS, wait: 7000, newest: true }).then(function (j) {
+        if (j && Array.isArray(j.sections) && j.sections.length) return j;
+        return null;
+      }).catch(function () { return null; }).then(function (j) {
+        if (j) return j;
+        /* 所有远端镜像都失败、或拿到空内容时才用包内快照，不能让它抢在远端前面。 */
+        return fetch('./remote/feed.json', { cache: 'no-store' }).then(function (r) {
+          return r && r.ok ? r.json() : null;
+        }).catch(function () { return null; });
+      });
     }
     var urls = MIRRORS.map(function (m) { return m + 'feed.json?t=' + Date.now(); });
     return new Promise(function (resolve) {
@@ -350,7 +366,7 @@
           if (j && Array.isArray(j.sections) && j.sections.length) got.push(j);
         }).catch(function () {}).then(settle, settle);
       });
-      /* 不等最慢的镜像：1.8s 内拿到哪份就用哪份（多个镜像时取 updated 最新的） */
+      /* 不等最慢的镜像：窗口内拿到的多份里按 updated 取最新 */
       setTimeout(finish, 7000);
     });
   }

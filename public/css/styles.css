@@ -1151,6 +1151,24 @@ html, body { /* Applied to html as well for full coverage */
 .lv-web-tip { margin-top: 10px; font-size: 11px; color: #6b7280; }
 .lv-web-empty { padding: 24px 8px; text-align: center; color: #8892a6; font-size: 13px; }
 
+/* ============ 4.4.2 TV 专属详情页 ============ */
+/* 电视弹层使用固定宽度 + 纵向滚动：绝不让焦点把整页横向滚走，标题被裁掉。 */
+body.tv-rail #modal > div { width: 92vw !important; max-width: 1180px !important; max-height: 92vh !important; padding: 22px 26px !important; overflow: hidden; }
+body.tv-rail #modalContent { overflow-y: auto !important; overflow-x: hidden !important; padding-right: 6px; }
+body.tv-rail #modalContent .lv-tvd { width: 100%; min-width: 0; }
+body.tv-rail .lv-tvd-head { padding: 0 0 14px; margin-bottom: 14px; }
+body.tv-rail .lv-dt-seasons { gap: 10px; margin-top: 0; }
+body.tv-rail .lv-dt-season { font-size: 19px; line-height: 42px; padding: 0 18px; border-radius: 10px; }
+body.tv-rail .lv-mode-tabs { margin-top: 14px; padding: 4px; }
+body.tv-rail .lv-mode-tabs button { font-size: 20px; line-height: 46px; border-radius: 10px; }
+body.tv-rail .lv-synopsis { font-size: 16px; line-height: 1.55; max-height: 76px; overflow: hidden; }
+body.tv-rail #modalContent #episodesGrid { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 10px !important; }
+body.tv-rail #modalContent .lv-ep-tools { gap: 10px; }
+body.tv-rail #modalContent .lv-ep-tools button { min-height: 48px; font-size: 17px; }
+body.tv-rail .lv-web-head { font-size: 15px; margin: 8px 0 12px; }
+body.tv-rail .lv-web-row { min-height: 64px; font-size: 20px; padding: 14px 18px; }
+body.tv-rail .lv-web-go { font-size: 18px; }
+
 /* ---------- 3.9.5 搜索流水线：状态条 / 空态 ---------- */
 .lv-search-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid #232a36; background: #10141c; border-radius: 10px; font-size: 12px; color: #94a3b8; }
 .lv-ss-main { color: #cbd5e1; font-weight: 600; }

@@ -60,8 +60,9 @@
   ];
 
   /* ---------------- 排序 ---------------- */
-  /* 长片按豆瓣热度/评分每日轮换；短剧按更新，豆瓣那套对它们不适用 */
+  /* 4.4.2：长片默认综合推荐；热度和评分仍可手动选。短剧按更新。 */
   LVF.sortsLong = [
+    { label: '综合', value: 'smart' },
     { label: '热度', value: 'T' },
     { label: '评分', value: 'S' }
   ];
@@ -214,7 +215,8 @@
     for (i = 0; i < forms.length; i++) {
       var f = LVF.form(forms[i]);
       if (!f.long) {
-        segs.push({ key: f.key, label: f.label, kind: f.key, sort: state.sort });
+        /* 综合只作用于豆瓣长片；短剧仍按更新时间，选“综合”时不让它传未知排序值。 */
+        segs.push({ key: f.key, label: f.label, kind: f.key, sort: state.sort === 'smart' ? 'time' : state.sort });
         continue;
       }
       var attrs = f.noAttr ? [] : state.attrs || [];
@@ -232,7 +234,8 @@
             tags: tags,
             genres: useAttrs[k] || genre,
             countries: LVF.countryValue(state.country),
-            sort: state.sort === 'T' || state.sort === 'S' ? state.sort : LVF.todaySort().value
+            /* 综合推荐也走热度接口取候选，再在客户端重排；只有明确选“评分”才请求 S。 */
+            sort: state.sort === 'S' ? 'S' : 'T'
           });
         }
       }
@@ -271,6 +274,67 @@
       });
     }
     return out;
+  };
+
+  /* 综合推荐：现有接口没有题材/年份，只用评分、热榜顺序、是否新片和本机观看记录。
+     评分决定质量底座，热榜保留大众热度，is_new 给新鲜度，本地看过的降权、在看的加权；
+     再用一个按天稳定的种子做轻微扰动，换一批时同分段的顺序会变，但不是纯随机。 */
+  LVF.rankSmart = function (items, seed) {
+    var arr = (items || []).slice();
+    if (arr.length < 2) return arr;
+    var hist = {};
+    try {
+      if (window.LVHist && LVHist.groups) {
+        var gs = LVHist.groups();
+        for (var h = 0; h < gs.length; h++) {
+          if (gs[h] && gs[h].key) hist[gs[h].key] = gs[h];
+        }
+      }
+    } catch (e) {}
+    function norm(s) {
+      try { if (window.LVHist && LVHist.normTitle) return LVHist.normTitle(s); } catch (e) {}
+      return String(s == null ? '' : s).toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+    }
+    function hash(s) {
+      var h = 2166136261;
+      s = String(s || '');
+      for (var i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = (h * 16777619) >>> 0;
+      }
+      return h >>> 0;
+    }
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+    var n = arr.length;
+    var out = arr.map(function (it, i) {
+      var rate = parseFloat(it && it.rate) || 0;
+      var quality = rate > 0 ? clamp((rate - 5.5) / 3.5, 0, 1) : 0.2;
+      var hot = 1 - i / Math.max(1, n - 1);
+      var fresh = it && it.is_new ? 1 : 0;
+      var g = hist[norm(it && it.title)] || null;
+      var personal = 0;
+      if (g) personal = g.finished ? -1 : 0.75;
+      var jitter = (hash((it && it.title) + '|' + seed) % 10000) / 10000 - 0.5;
+      var score = quality * 0.46 + hot * 0.25 + fresh * 0.17 + personal * 0.12 + jitter * 0.03;
+      return { it: it, score: score, band: Math.round(rate * 2) / 2, fresh: fresh };
+    });
+    out.sort(function (a, b) {
+      return b.score - a.score;
+    });
+    /* 轻微打散：连续两张不放在同一评分段/同一新片标记上，减少“整排都是 8.x”的重复感。 */
+    var res = [];
+    while (out.length) {
+      var pick = 0;
+      for (var j = 0; j < out.length; j++) {
+        if (!res.length || out[j].band !== res[res.length - 1].band || out[j].fresh !== res[res.length - 1].fresh) {
+          pick = j;
+          break;
+        }
+      }
+      res.push(out[pick]);
+      out.splice(pick, 1);
+    }
+    return res.map(function (x) { return x.it; });
   };
 
   LVF.subjectsOf = function (data) {

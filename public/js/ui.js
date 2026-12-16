@@ -128,6 +128,7 @@ function closeModal() {
     document.getElementById('modal').classList.add('hidden');
     // 清除 iframe 内容
     document.getElementById('modalContent').innerHTML = '';
+    try { if (window.__tvDetailClear) window.__tvDetailClear(); } catch (e) {}
 }
 
 // 获取搜索历史的增强版本 - 支持新旧格式
