@@ -1,5 +1,22 @@
 // 显示详情 - 修改为支持自定义API
-async function showDetails(id, vod_name, sourceCode) {
+// 4.4.3：opts 可带入作品级上下文 {req,show,si,mode}；没有上下文时，
+// 渲染完成后由 lvAttachSeasonsForDetail 在后台补“同一部作品的其它季”。
+async function showDetails(id, vod_name, sourceCode, opts) {
+    opts = opts || {};
+    var req = Number(opts.req || 0) || ((window.__lvDetailReq || 0) + 1);
+    window.__lvDetailReq = req;
+    if (opts.show && opts.show.seasons && opts.show.seasons.length) {
+        var __si = (opts.si >= 0) ? opts.si : (opts.show.defaultSeason || 0);
+        var __season = opts.show.seasons[__si] || opts.show.seasons[0];
+        window.__lvDetailCtx = {
+            index: (typeof opts.index === 'number') ? opts.index : -1,
+            si: __si, show: opts.show, season: __season,
+            mode: opts.mode || (__season.hasNative ? 'src' : 'web')
+        };
+    } else {
+        /* 裸详情不能沿用上一部片留下的季上下文，否则页面上会出现别部片的季条 */
+        window.__lvDetailCtx = null;
+    }
     window.__lvTvDetailId = String(id || '');
     var __isTV = !!window.__TV_MODE;
     try { if (window.LVPerf) LVPerf.detailStart(String(id || ''), String(sourceCode || '')); } catch (eP) {}
@@ -74,6 +91,7 @@ async function showDetails(id, vod_name, sourceCode) {
         }
         
         const data = JSON.parse(rustResponse.body);
+        if (req !== window.__lvDetailReq) return;
         
         const modal = document.getElementById('modal');
         const modalTitleEl = document.getElementById('modalTitle'); // Renamed to avoid conflict
@@ -176,19 +194,6 @@ async function showDetails(id, vod_name, sourceCode) {
                     + (resumePos > 0 ? (' · ' + lvFmtSec(resumePos)) : '') + '</button>';
             }
             modalContent.innerHTML = lvVerdictHtml + resumeHtml + `
-                <div class="lv-ep-tools flex justify-end mb-2">
-                    <button onclick="toggleEpisodeOrder('${sourceCode}')" class="px-4 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clip-rule="evenodd" />
-                        </svg>
-                        <span>倒序排列</span>
-                    </button>
-                    <button title="批量复制播放链接" onclick="copyLinks()" class="ml-2 px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                        </svg>
-                    </button>
-                </div>
                 <div id="episodesGrid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
                     ${renderEpisodes(currentVideoTitle, sourceCode, parsedEpisodes)}
                 </div>
@@ -207,6 +212,14 @@ async function showDetails(id, vod_name, sourceCode) {
                         window.__lvPlayPic || '', { position: resumePos, episodes: currentEpisodes.slice() });
                 } catch (eRB) {}
             };
+        }
+        if (req !== window.__lvDetailReq) return;
+        if (window.__lvDetailCtx) {
+            /* 搜索卡已经带了作品/季上下文：这里只负责把外壳画出来 */
+            if (typeof lvPaintDetail === 'function') lvPaintDetail();
+        } else if (typeof lvAttachSeasonsForDetail === 'function') {
+            /* 首页、历史、原始结果等裸入口：后台补“同一部作品的其它季” */
+            lvAttachSeasonsForDetail(req, currentVideoTitle, sourceCode, id);
         }
     } catch (error) {
         console.error('获取详情错误:', error);
@@ -258,51 +271,6 @@ function renderEpisodes(vodName, sourceCode, parsedEpisodesArray) {
         `;
     }).join('');
 }
-
-// 复制视频链接到剪贴板
-function copyLinks() {
-    // currentEpisodes and episodesReversed from app_globals.js
-    const episodes = episodesReversed ? [...currentEpisodes].reverse() : currentEpisodes;
-    const linkList = episodes.join('\r\n');
-    navigator.clipboard.writeText(linkList).then(() => {
-        if (typeof showToast === 'function') showToast('播放链接已复制', 'success'); else console.log('Links copied.');
-    }).catch(err => {
-        if (typeof showToast === 'function') showToast('复制失败，请检查浏览器权限', 'error'); else console.error('Copy failed:', err);
-    });
-}
-
-// 切换排序状态的函数
-function toggleEpisodeOrder(sourceCode) {
-    episodesReversed = !episodesReversed; // episodesReversed from app_globals.js
-    const episodesGrid = document.getElementById('episodesGrid');
-    if (episodesGrid) {
-        // currentVideoTitle from app_globals.js
-        // We need the parsedEpisodes array again to re-render.
-        // This implies showDetails should probably store parsedEpisodes temporarily if not re-fetching.
-        // For now, assuming currentEpisodes (which are just URLs) can be mapped back to names if needed,
-        // or that renderEpisodes can work with just URLs if names are not critical for re-render.
-        // A better approach would be to pass the full parsedEpisodes array to toggleEpisodeOrder or store it.
-        // Let's assume currentEpisodes (URLs) and currentVideoTitle are sufficient for a simplified re-render for now.
-        // To properly re-render with names, we'd need the original parsedEpisodes.
-        // This is a limitation of the current split.
-        // A quick fix: re-parse from currentEpisodes if names are needed, or simplify renderEpisodes.
-        // For now, it will re-render using currentEpisodes (URLs) and generate "第X集" as names.
-        
-        // Re-creating a simplified parsedEpisodes from currentEpisodes for rendering purposes
-        const tempParsedEpisodes = currentEpisodes.map((url, index) => ({ name: `第 ${index + 1} 集`, url: url }));
-        episodesGrid.innerHTML = renderEpisodes(currentVideoTitle, sourceCode, tempParsedEpisodes);
-    }
-    
-    const toggleBtn = document.querySelector(`button[onclick="toggleEpisodeOrder('${sourceCode}')"]`);
-    if (toggleBtn) {
-        toggleBtn.querySelector('span').textContent = episodesReversed ? '正序排列' : '倒序排列';
-        const arrowIcon = toggleBtn.querySelector('svg');
-        if (arrowIcon) {
-            arrowIcon.style.transform = episodesReversed ? 'rotate(180deg)' : 'rotate(0deg)';
-        }
-    }
-}
-
 
 // 3.2.2：打开详情时后台并发搜索各源，显示「N 个源可搜到」（搜到即算，不逐源验 m3u8）
 function probeSourceAvailability(vodName) {

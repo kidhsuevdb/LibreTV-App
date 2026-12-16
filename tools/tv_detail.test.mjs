@@ -32,7 +32,6 @@ const both = `
     </div></div>
     <div id="lvDetailSrcBody">
       <button id="lvResumeBtn" type="button">继续看 第7集</button>
-      <div class="lv-ep-tools"><button type="button">倒序排列</button></div>
       <div id="episodesGrid">
         <button class="episode-btn" type="button">第1集</button>
         <button class="episode-btn" type="button">第2集</button>
@@ -95,6 +94,27 @@ const both = `
   ok(label(w) === 'A站 打开', '仅网页详情初始焦点落「打开」行');
   w.__tvDetailKey('UP');
   ok(label(w) === '内嵌网页', '仅网页详情按上可回模式条');
+}
+
+/* 4.4.3：季条纳入电视遥控显式焦点，左右可切到别的季 */
+{
+  const w = boot(`
+    <div class="lv-tvd"><div class="lv-tvd-head">
+      <div class="lv-dt-seasonbar"><span class="lv-dt-seasonlab">选季</span>
+        <div class="lv-dt-seasons">
+          <button class="lv-dt-season active" type="button">第1季 10集</button>
+          <button class="lv-dt-season" type="button">第2季 10集</button>
+        </div>
+      </div>
+      <div class="lv-mode-tabs"><button data-mode="src" class="active" type="button">源播放</button></div>
+    </div><div id="lvDetailSrcBody"></div><div id="lvDetailWebBody"></div></div>`, 'src');
+  w.__tvDetailInit();
+  w.__tvDetailKey('UP');
+  ok(label(w).indexOf('第2季') === 0, '模式条按上回到最后一个季');
+  w.__tvDetailKey('LEFT');
+  ok(label(w).indexOf('第1季') === 0, '季条按左切到上一季');
+  w.__tvDetailKey('RIGHT');
+  ok(label(w).indexOf('第2季') === 0, '季条按右切到下一季');
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

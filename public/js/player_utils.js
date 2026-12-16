@@ -159,39 +159,3 @@ function setupLongPressSpeedControl() {
         return true;
     };
 }
-
-let controlsLocked = false; // This might need to be in player_vars.js if other modules need it
-function toggleControlsLock() {
-    const container = document.getElementById('playerContainer');
-    controlsLocked = !controlsLocked;
-    container.classList.toggle('controls-locked', controlsLocked);
-
-    // Desktop lock icon
-    const desktopIcon = document.getElementById('lockIcon');
-    if (desktopIcon) {
-        desktopIcon.innerHTML = controlsLocked
-            ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>' // Locked Icon
-            : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11V7a3 3 0 00-6 0v4m-3 4h12v6H6v-6z"></path>'; // Unlocked Icon
-    }
-
-    // Mobile bottom navigation lock icon and text
-    const mobileIcon = document.getElementById('mobileLockIcon');
-    const mobileText = document.getElementById('mobileLockText');
-    const mobileButton = document.getElementById('mobileLockToggle');
-
-    if (mobileIcon) {
-        mobileIcon.innerHTML = controlsLocked
-            ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>' // Locked Icon
-            : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11V7a3 3 0 00-6 0v4m-3 4h12v6H6v-6z"></path>'; // Unlocked Icon
-    }
-    if (mobileText) {
-        mobileText.textContent = controlsLocked ? '解锁' : '锁定';
-    }
-    if (mobileButton) {
-        if (controlsLocked) {
-            mobileButton.classList.add('active');
-        } else {
-            mobileButton.classList.remove('active');
-        }
-    }
-}

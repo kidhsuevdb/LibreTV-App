@@ -675,9 +675,6 @@
     dp.on('webfullscreen', function () {
       fsOn = true;
       setNativeMode('fullscreen');
-      try {
-        if (typeof controlsLocked !== 'undefined' && controlsLocked && typeof toggleControlsLock === 'function') toggleControlsLock();
-      } catch (e) {}
       setTimeout(function () { showHud(false, 4000); }, 150);
     });
     dp.on('webfullscreen_cancel', function () {

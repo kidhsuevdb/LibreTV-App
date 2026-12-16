@@ -832,20 +832,6 @@ html, body { /* Applied to html as well for full coverage */
 }
 
 /* 锁定控制时屏蔽交互 */
-.player-container.controls-locked .dplayer-controller,
-.player-container.controls-locked .dplayer-mask,
-.player-container.controls-locked .dplayer-bar-wrap,
-.player-container.controls-locked .dplayer-statusbar,
-.player-container.controls-locked .shortcut-hint {
-    opacity: 0 !important;
-    pointer-events: none !important;
-}
-/* 保留锁按钮可见可点 */
-.player-container.controls-locked #lockToggle {
-    opacity: 1 !important;
-    pointer-events: auto !important;
-}
-
 /* 播放器顶部header移动端优化 */
 .player-header {
     gap: 0.5rem;
@@ -1114,8 +1100,8 @@ html, body { /* Applied to html as well for full coverage */
 .lv-badge-ep { color: #a7f3d0; background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.25); }
 .lv-badge-type { color: #bfdbfe; background: rgba(59,130,246,.12); border-color: rgba(59,130,246,.25); }
 .lv-badge-year { color: #ddd6fe; background: rgba(139,92,246,.12); border-color: rgba(139,92,246,.25); }
-.lv-season-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
-.lv-s-chip { font-size: 11px; line-height: 20px; padding: 0 7px; border-radius: 6px; background: #1b2130; border: 1px solid #2d3748; color: #cbd5e1; cursor: pointer; }
+.lv-season-chips { display: flex; flex-wrap: wrap; margin: 2px 0; }
+.lv-s-chip { font-size: 11px; line-height: 20px; padding: 0 7px; margin: 0 4px 3px 0; border-radius: 6px; background: #1b2130; border: 1px solid #2d3748; color: #cbd5e1; cursor: pointer; }
 .lv-s-chip.web { border-style: dashed; color: #93c5fd; background: rgba(59,130,246,.08); }
 .lv-s-chip.more { color: #8892a6; }
 .lv-progress { display: inline-block; margin-top: 3px; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 999px; background: rgba(236,72,153,.14); border: 1px solid rgba(236,72,153,.35); color: #f9a8d4; cursor: pointer; }
@@ -1134,8 +1120,12 @@ html, body { /* Applied to html as well for full coverage */
 .lv-detail-title-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .lv-detail-title { font-size: 18px; font-weight: 700; color: #f8fafc; }
 .lv-detail-sub { font-size: 12px; color: #8892a6; }
-.lv-dt-seasons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.lv-dt-season { font-size: 12px; line-height: 26px; padding: 0 10px; border-radius: 8px; background: #1b2130; border: 1px solid #2d3748; color: #cbd5e1; cursor: pointer; }
+.lv-dt-seasonbar { display: flex; align-items: center; margin-top: 8px; min-width: 0; }
+.lv-dt-seasonlab { flex: 0 0 auto; font-size: 11px; color: #8892a6; line-height: 26px; margin-right: 6px; }
+.lv-dt-seasons { display: flex; flex-wrap: nowrap; min-width: 0; flex: 1 1 auto; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 2px; }
+.lv-dt-seasons::-webkit-scrollbar { display: none; }
+.lv-dt-season { flex: 0 0 auto; white-space: nowrap; font-size: 12px; line-height: 26px; padding: 0 10px; margin-right: 6px; border-radius: 8px; background: #1b2130; border: 1px solid #2d3748; color: #cbd5e1; cursor: pointer; }
+.lv-dt-seasons > .lv-dt-season:last-child { margin-right: 0; }
 .lv-dt-season.active { background: rgba(236,72,153,.16); border-color: #ec4899; color: #fff; }
 .lv-dt-season.web { border-style: dashed; color: #93c5fd; }
 .lv-mode-tabs { display: flex; gap: 0; margin-top: 10px; background: #141924; border: 1px solid #2a3140; border-radius: 10px; padding: 3px; }
@@ -1159,8 +1149,11 @@ body.tv-rail #modal > div { width: 92vw !important; max-width: 1180px !important
 body.tv-rail #modalContent { overflow-y: auto !important; overflow-x: hidden !important; padding-right: 6px; }
 body.tv-rail #modalContent .lv-tvd { width: 100%; min-width: 0; }
 body.tv-rail .lv-tvd-head { padding: 0 0 14px; margin-bottom: 14px; }
-body.tv-rail .lv-dt-seasons { gap: 10px; margin-top: 0; }
-body.tv-rail .lv-dt-season { font-size: 19px; line-height: 42px; padding: 0 18px; border-radius: 10px; }
+body.tv-rail .lv-dt-seasonbar { margin-top: 0; }
+body.tv-rail .lv-dt-seasonlab { font-size: 18px; line-height: 42px; margin-right: 10px; }
+body.tv-rail .lv-dt-seasons { padding: 4px; }
+body.tv-rail .lv-dt-season { font-size: 19px; line-height: 42px; padding: 0 18px; margin-right: 10px; border-radius: 10px; }
+body.tv-rail .lv-dt-seasons > .lv-dt-season:last-child { margin-right: 0; }
 body.tv-rail .lv-mode-tabs { margin-top: 14px; padding: 4px; }
 body.tv-rail .lv-mode-tabs button { font-size: 20px; line-height: 46px; border-radius: 10px; }
 body.tv-rail .lv-synopsis { font-size: 16px; line-height: 1.55; max-height: 76px; overflow: hidden; }
@@ -1187,3 +1180,27 @@ body.tv-rail .lv-web-go { font-size: 18px; }
 .lv-empty-hint { margin-top: 18px; padding: 12px; border: 1px dashed #374151; border-radius: 10px; display: inline-block; }
 .lv-empty-hint-t { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
 .lv-webcat-empty { font-size: 12px; color: #6b7280; padding: 8px 4px; text-align: center; }
+
+/* ============ 4.4.3 详情季条 / 手机播放页单排工具 ============ */
+/* 季再多也只在一条横线上左右走；滚动区自己吞掉横向滚动，不把详情挤出屏。 */
+.lv-dt-seasonbar { max-width: 100%; }
+.lv-dt-seasons { overscroll-behavior-x: contain; }
+.lv-sheet-seasonbar { margin-top: 4px; }
+.lv-sheet-seasonbar .lv-dt-seasonlab { line-height: 24px; }
+.lv-sheet-seasonbar .lv-dt-season { line-height: 24px; }
+/* 手机播放页：倒序 / 下载 / 复制链接 / 换源 四个按钮均分一排，绝不换行。 */
+.lv-player-actions { display: flex; flex-wrap: nowrap; align-items: stretch; justify-content: space-between; width: 100%; }
+.lv-player-actions > button {
+  flex: 0 0 auto;
+  min-width: 0;
+  white-space: nowrap;
+  justify-content: center;
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 7px 4px;
+}
+.lv-player-actions > button > svg { flex: 0 0 auto; }
+.lv-player-actions > button.lv-dl-btn { justify-content: center; }
+@media (max-width: 340px) {
+  .lv-player-actions > button { font-size: 11px; padding-left: 2px; padding-right: 2px; }
+}
