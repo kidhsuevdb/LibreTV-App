@@ -9,7 +9,7 @@
  *   5. 长按右 = 3x 播放；长按左 = 每 250ms 退 10 秒（跳段快退）
  *
  * 手势判定：12px 内锁轴（横/竖），屏幕两端各留 24px 给系统返回手势；
- * 锁定控制（controlsLocked）时整层静默。电视（__TV_MODE）不接触摸，只保留面板。
+ * 电视（__TV_MODE）不接触摸，只保留面板。
  *
  * 单击改由这里接管（不再让 DPlayer 的遮罩把单击当播放/暂停），
  * 否则双击快进会顺带把片子暂停；控制器里的按钮点击不受影响。
@@ -301,9 +301,6 @@
     var d = boundDp;
     try { return (d && d.video) ? (d.video.currentTime || 0) : 0; } catch (e) { return 0; }
   }
-  function isLocked() {
-    try { return typeof controlsLocked !== 'undefined' && !!controlsLocked; } catch (e) { return false; }
-  }
   function isUiTarget(t) {
     if (!t || !t.closest) return false;
     try {
@@ -417,7 +414,7 @@
 
   /* ---------------- 触摸手势 ---------------- */
   function onStart(e) {
-    if (window.__TV_MODE || isLocked()) return;
+    if (window.__TV_MODE) return;
     if (!e.touches || e.touches.length !== 1) return;
     if (isUiTarget(e.target)) return;
     clearTimeout(tapTimer);
@@ -536,7 +533,6 @@
       endGesture(true);
       return;
     }
-    if (isLocked()) { g = null; return; }
     /* 单击/双击：全程自己处理，吞掉 DPlayer 遮罩的播放暂停 */
     swallowClickUntil = Date.now() + 560;
     var rect = d && d.container ? d.container.getBoundingClientRect() : null;

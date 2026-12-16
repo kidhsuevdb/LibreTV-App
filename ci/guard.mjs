@@ -17,6 +17,26 @@ const fail = (msg) => {
 const index = read('public/index.html');
 const player = read('public/player.html');
 
+/* 4.4.3：多季作品在详情里必须有一个可切换的季条；旧详情工具与手机锁定入口已删除。 */
+{
+  if (!index.includes('js/series_context.js')) fail('index.html 缺少作品级季状态脚本 series_context.js');
+  const details = read('public/js/details_modal.js');
+  if (details.includes('lv-ep-tools')) fail('详情页不应再渲染倒序排列/复制链接工具条');
+  if (details.includes('function copyLinks(') || details.includes('function toggleEpisodeOrder(')) {
+    fail('详情页不应再保留已删除的倒序/复制实现');
+  }
+  if (!player.includes('id="lvPlayerActionRow"')) fail('手机播放页缺少单排功能按钮容器');
+  if (player.includes('id="lockToggle"')) fail('手机播放页的锁定按钮应已删除');
+  if (!player.includes('<span>复制链接</span>')) fail('手机播放页复制按钮必须直接写“复制链接”');
+  if (player.indexOf('id="orderBtn"') < 0 || player.indexOf('<span>复制链接</span>') < player.indexOf('id="orderBtn"')
+      || player.indexOf('lvOpenSources') < player.indexOf('<span>复制链接</span>')) {
+    fail('手机播放页按钮顺序必须是 倒序 → 下载（动态插入）→ 复制链接 → 换源');
+  }
+  const css = read('public/css/styles.css');
+  if (!/\.lv-player-actions\s*\{[^}]*flex-wrap:\s*nowrap/.test(css)) fail('.lv-player-actions 必须禁止换行');
+  if (!/\.lv-dt-seasons\s*\{[^}]*flex-wrap:\s*nowrap/.test(css)) fail('.lv-dt-seasons 必须单行横向滚动');
+}
+
 /* 4.4.1：全屏弹层层级。
    DPlayer web 全屏是 z-index:100000，抽屉必须比它高；而且只允许一处定义，
    第二份同名样式后注入会静默把整个面板压到视频下面（点击像没反应）。 */

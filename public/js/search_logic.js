@@ -1233,7 +1233,10 @@ function lvOpenShowAt(index, si) {
     if (!s || !s.seasons || !s.seasons.length) return;
     if (!(si >= 0) || si >= s.seasons.length) si = s.defaultSeason || 0;
     var season = s.seasons[si];
-    window.__lvDetailCtx = { index: index, si: si, show: s, season: season, mode: season.hasNative ? 'src' : 'web' };
+    var mode = season.hasNative ? 'src' : 'web';
+    var req = (window.__lvDetailReq || 0) + 1;
+    window.__lvDetailReq = req;
+    window.__lvDetailCtx = { index: index, si: si, show: s, season: season, mode: mode };
     window.__lvLastDetail = null;
     window.__lvPlayPic = season.cover || s.cover || '';
     try {
@@ -1249,7 +1252,7 @@ function lvOpenShowAt(index, si) {
     /* 4.3.0：先把标题占住。详情是异步拉的，旧逻辑要等 lvPaintDetail 才换标题，
        加载那一两秒里会露出上一部片的标题（点庆余年却显示小城之春）。 */
     try {
-        var tEl = window.__TV_MODE ? document.getElementById('modalTitle') : null;
+        var tEl = document.getElementById('modalTitle');
         if (tEl) {
             tEl.innerHTML = '<span class="break-words">' + lvSearchEsc(s.title) + '</span>'
                 + '<span class="text-sm font-normal text-gray-400 ml-2">共 ' + (s.seasonCount || 1) + ' 季</span>';
@@ -1259,12 +1262,21 @@ function lvOpenShowAt(index, si) {
     if (season.hasNative) {
         var b = season.bestNative || season.best;
         var go = function (pick) {
+            if (req !== window.__lvDetailReq) return;
             var c = pick || b;
             if (!c) { lvPaintDetail(); return; }
             if (typeof showDetails === 'function') {
-                Promise.resolve(showDetails(String(c.vod_id || ''), String(c.vod_name || c.name || s.title), String(c.source_code || c.code || '')))
-                    .then(function () { lvPaintDetail(); })
-                    .catch(function () { lvPaintDetail(); });
+                /* showDetails 收到同一个 req 和作品上下文；返回时自己套详情壳。
+                   “季”在这里是带 class 的可点击控件，不是一串静态文字。 */
+                Promise.resolve(showDetails(
+                    String(c.vod_id || ''), String(c.vod_name || c.name || s.title), String(c.source_code || c.code || ''),
+                    { req: req, show: s, si: si, mode: mode }
+                )).then(function () {
+                    if (req === window.__lvDetailReq && !window.__lvDetailCtx) {
+                        window.__lvDetailCtx = { index: index, si: si, show: s, season: season, mode: mode };
+                        lvPaintDetail();
+                    }
+                }).catch(function () {});
             }
         };
         if (season.cands && season.cands.length >= 2) {
@@ -1284,17 +1296,20 @@ function lvOpenShowAt(index, si) {
     }
 }
 
-/** 详情页外壳：标题 + 季 tabs + 模式 segmented + 简介 + 源/网页两块 */
+/** 详情页外壳：一条横向季条 + 模式 segmented + 简介 + 源/网页两块。
+    标题只在顶部模态标题里出现一次；这里不再重复片名，给季条和正文留空间。 */
 function lvDetailHeaderHtml(s, si, tv) {
     var season = s.seasons[si];
     var tabs = '';
     if (s.seasonCount > 1) {
-        tabs = '<div class="lv-dt-seasons">' + s.seasons.map(function (x, i) {
+        tabs = '<div class="lv-dt-seasonbar">' +
+            '<span class="lv-dt-seasonlab">选季</span>' +
+            '<div class="lv-dt-seasons" role="tablist" aria-label="选择季">' + s.seasons.map(function (x, i) {
             var cls = 'lv-dt-season' + (i === si ? ' active' : '') + (x.hasNative ? '' : ' web');
-            return '<button type="button" data-si="' + i + '">'
+            return '<button type="button" class="' + cls + '" role="tab" aria-selected="' + (i === si ? 'true' : 'false') + '" data-si="' + i + '">'
                 + lvSearchEsc(x.label + (x.episodes > 0 ? ' ' + x.episodes + '集' : ''))
                 + '</button>';
-        }).join('') + '</div>';
+        }).join('') + '</div></div>';
     }
 
     var hasWeb = !!(season.web && season.web.length);
@@ -1312,11 +1327,7 @@ function lvDetailHeaderHtml(s, si, tv) {
         }
     } catch (e) {}
 
-    return (tv ? '' : '<div class="lv-detail-title-row">'
-        + '<div class="lv-detail-title">' + lvSearchEsc(s.title) + '</div>'
-        + '<div class="lv-detail-sub">共 ' + s.seasonCount + ' 季</div>'
-        + '</div>')
-        + tabs + mode + synopsis;
+    return tabs + mode + synopsis;
 }
 
 /** 网页面板：先列这一季有片的站点，点了再开内嵌浏览器 */
@@ -1423,6 +1434,7 @@ function lvPaintDetail() {
     lvBindDetail(header, s, si, srcBody, webBody);
     lvSetDetailMode(ctx.mode);
     modal.classList.remove('hidden');
+    setTimeout(lvCenterActiveSeason, 0);
     try { if (window.LVPerf) LVPerf.detailReady(1); } catch (eP) {}
     try { if (window.LVFunnel) LVFunnel.detailReady(); } catch (eF) {}
 }
@@ -1467,9 +1479,55 @@ function lvPaintTvDetail(ctx) {
     lvBindDetail(header, s, si, srcBody, webBody);
     lvSetDetailMode(ctx.mode);
     modal.classList.remove('hidden');
+    setTimeout(lvCenterActiveSeason, 0);
     try { if (window.__tvDetailInit) window.__tvDetailInit(); } catch (eTvI) {}
     try { if (window.LVPerf) LVPerf.detailReady(1); } catch (eP) {}
     try { if (window.LVFunnel) LVFunnel.detailReady(); } catch (eF) {}
+}
+
+/* 当前季在横向季条里居中，8 季以上时不用自己找当前选中项。 */
+function lvCenterActiveSeason() {
+    try {
+        var bar = document.querySelector('#modalContent .lv-dt-seasons');
+        var cur = bar && bar.querySelector('.lv-dt-season.active');
+        if (!bar || !cur || !bar.getBoundingClientRect) return;
+        var br = bar.getBoundingClientRect(), cr = cur.getBoundingClientRect();
+        if (!br.width || !cr.width) return;
+        if (cr.left < br.left || cr.right > br.right) {
+            bar.scrollLeft += (cr.left - br.left) - (br.width - cr.width) / 2;
+        }
+    } catch (e) {}
+}
+
+/** 4.4.3：裸详情（首页/历史/原始结果/直开）补一次作品级季信息。
+    不阻塞首屏；解析到多季后再套同一套季条。req 不一致说明用户已经离开或
+    切到别的详情，旧请求不能回来把当前季重置回第一季。 */
+function lvAttachSeasonsForDetail(req, title, sourceCode, vodId) {
+    if (!window.LVSeries || typeof window.LVSeries.resolve !== 'function') return;
+    var atTitle = String(title || '');
+    var atSource = String(sourceCode || '');
+    var atId = String(vodId || '');
+    window.LVSeries.resolve(atTitle, { source: atSource, id: atId }).then(function (show) {
+        if (!show || !show.seasons || show.seasons.length < 2) return;
+        if (window.__lvDetailReq !== req) return;
+        var modal = document.getElementById('modal');
+        if (!modal || modal.classList.contains('hidden')) return;
+        var si = window.LVSeries.pickSeasonIndex(show, atTitle, atSource, atId, 0);
+        if (si < 0) si = show.defaultSeason || 0;
+        var season = show.seasons[si] || show.seasons[0];
+        var idx = (typeof window.LVSeries.register === 'function') ? window.LVSeries.register(show) : -1;
+        window.__lvDetailCtx = {
+            index: idx, si: si, show: show, season: season,
+            mode: season.hasNative ? 'src' : 'web'
+        };
+        try {
+            if (window.__TV_MODE) {
+                if (window.__tvDetailClear) window.__tvDetailClear();
+                window.__tvDetailPending = true;
+            }
+        } catch (eTv) {}
+        lvPaintDetail();
+    }).catch(function () {});
 }
 
 

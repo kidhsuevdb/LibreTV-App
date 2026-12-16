@@ -179,7 +179,7 @@
       '<button type="button" id="lvSheetClose" tabindex="0" style="flex:0 0 auto;background:none;border:0;color:#8b8b95;font-size:22px;line-height:1;padding:0 2px">×</button>' +
       '</div>' +
       '<div style="font-size:12px;color:#9a9aa4;margin:6px 0 10px">' + esc(metaOf(item)) + '</div>' +
-      reasonsHtml +
+      reasonsHtml + '<div id="lvSheetSeasons"></div>' +
       '</div></div>' +
       '<div style="display:flex;gap:8px;margin:2px 0 14px">' +
       '<button type="button" id="lvSheetPlay" tabindex="0" style="flex:2;padding:11px 12px;border-radius:10px;border:0;background:#ff4f9a;color:#fff;font-size:14px;font-weight:700">' + esc(primaryLabel) + '</button>' +
@@ -229,6 +229,38 @@
         try { window.__tvFocus(playBtn); } catch (e) {}
       }, 30);
     }
+    if (!isShort && !isSearch) attachSeasons(item);
+  }
+
+  function attachSeasons(item) {
+    if (!window.LVSeries || typeof window.LVSeries.resolve !== 'function') return;
+    if (!item || !item.vod_id) return;
+    var atItem = item;
+    window.LVSeries.resolve(item.title, {
+      source: item.source_code || '', id: item.vod_id, title: item.title
+    }).then(function (show) {
+      if (!show || !show.seasons || show.seasons.length < 2) return;
+      if (current !== atItem) return;
+      var box = document.getElementById('lvSheetSeasons');
+      if (!box) return;
+      var si = window.LVSeries.pickSeasonIndex(show, atItem.title, atItem.source_code || '', atItem.vod_id, 0);
+      if (si < 0) si = show.defaultSeason || 0;
+      var pills = show.seasons.map(function (x, i) {
+        return '<button type="button" role="tab" aria-selected="' + (i === si ? 'true' : 'false') + '" class="lv-dt-season' + (i === si ? ' active' : '') + (x.hasNative ? '' : ' web') + '" data-sheet-si="' + i + '">'
+          + esc(x.label + (x.episodes > 0 ? ' ' + x.episodes + '集' : '')) + '</button>';
+      }).join('');
+      box.innerHTML = '<div class="lv-dt-seasonbar lv-sheet-seasonbar"><span class="lv-dt-seasonlab">选季</span>'
+        + '<div class="lv-dt-seasons" role="tablist" aria-label="选择季">' + pills + '</div></div>';
+      var btns = box.querySelectorAll('[data-sheet-si]');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].onclick = function (ev) {
+          try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {}
+          var k = parseInt(this.getAttribute('data-sheet-si'), 10);
+          close();
+          if (window.LVSeries && typeof window.LVSeries.openShow === 'function') window.LVSeries.openShow(show, k);
+        };
+      }
+    }).catch(function () {});
   }
 
   document.addEventListener('keydown', function (ev) {

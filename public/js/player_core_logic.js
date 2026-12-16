@@ -303,13 +303,27 @@ function playNextEpisode() {
 }
 
 function copyLinks() {
-    // Assumes showToast is global or imported
-    const urlParams = new URLSearchParams(window.location.search);
-    const linkUrl = urlParams.get('url') || '';
+    /* 4.4.3：复制“当前正在看的这一集”，不是播放页首次打开时的那个 URL。
+       之前换集后地址栏参数不变，复制出来仍是第一集，所以改用播放器里已更新的
+       currentVideoUrl；它还没就绪时才退回当前集数组/地址栏参数。 */
+    let linkUrl = '';
+    try { linkUrl = currentVideoUrl || ''; } catch (e0) {}
+    if (!linkUrl) {
+        try {
+            if (typeof currentEpisodes !== 'undefined' && currentEpisodes && currentEpisodes[currentEpisodeIndex]) {
+                linkUrl = currentEpisodes[currentEpisodeIndex];
+            }
+        } catch (e1) {}
+    }
+    if (!linkUrl) {
+        try { linkUrl = new URLSearchParams(window.location.search).get('url') || ''; } catch (e2) {}
+    }
     if (linkUrl !== '') {
         navigator.clipboard.writeText(linkUrl)
-            .then(() => { if(typeof showToast === 'function') showToast('播放链接已复制', 'success'); })
+            .then(() => { if(typeof showToast === 'function') showToast('当前集链接已复制', 'success'); })
             .catch(err => { if(typeof showToast === 'function') showToast('复制失败，请检查浏览器权限', 'error'); });
+    } else if (typeof showToast === 'function') {
+        showToast('当前集链接还没准备好，请稍后再试', 'info');
     }
 }
 

@@ -106,7 +106,7 @@ function updateOrderButton() {
     const orderIcon = document.getElementById('orderIcon');
     
     if (orderText && orderIcon) {
-        orderText.textContent = episodesReversed ? '正序排列' : '倒序排列';
+        orderText.textContent = episodesReversed ? '正序' : '倒序';
         orderIcon.style.transform = episodesReversed ? 'rotate(180deg)' : '';
     }
 }

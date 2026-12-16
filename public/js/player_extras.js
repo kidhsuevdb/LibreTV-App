@@ -530,8 +530,6 @@
       var decision = fsDecide(dp);
       fsApply(dp, decision.dir);
       if (decision.from === 'default') fsArmProbe(dp);
-      // 锁定状态进全屏会没有解锁入口，直接解除
-      try { if (typeof controlsLocked !== 'undefined' && controlsLocked && typeof toggleControlsLock === 'function') toggleControlsLock(); } catch (e) {}
       setTimeout(function () { showControls(dp); }, 200);
     });
     dp.on('webfullscreen_cancel', function () {

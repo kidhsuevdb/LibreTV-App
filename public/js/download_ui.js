@@ -300,7 +300,15 @@
       hideSourceUi();
       return;
     }
-    var src = document.querySelector('button[onclick*="lvOpenSources"]');
+    /* 4.4.3：手机播放页固定顺序：倒序 → 下载 → 复制链接 → 换源。
+       下载按钮插在倒序后面；没有新排版的旧页面才退回原来“插在换源后面”的兜底。 */
+    var row = document.getElementById('lvPlayerActionRow');
+    if (row && !row.querySelector('.lv-dl-btn')) {
+      var order = document.getElementById('orderBtn');
+      var btn = makeDownloadBtn('px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center justify-center space-x-1');
+      row.insertBefore(btn, (order && order.nextSibling) ? order.nextSibling : row.firstChild);
+    }
+    var src = row ? null : document.querySelector('button[onclick*="lvOpenSources"]');
     if (src && src.parentNode && !src.parentNode.querySelector('.lv-dl-btn')) {
       var b = makeDownloadBtn('px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0');
       src.parentNode.insertBefore(b, src.nextSibling);
