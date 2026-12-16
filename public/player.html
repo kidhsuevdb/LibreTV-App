@@ -122,26 +122,26 @@
                     </label>
                 </div>
                 
-                <!-- 4.4.3：四项固定一排（倒序/下载/复制链接/换源），不换行；下载由 download_ui.js 插到倒序后面 -->
+                <!-- 4.4.4：四项固定一排的四等分一体工具条（倒序/下载/复制/换源）；下载由 download_ui.js 插到倒序后面 -->
                 <div id="lvPlayerActionRow" class="lv-player-actions">
                     <!-- 倒序排列按钮 -->
-                    <button id="orderBtn" onclick="toggleEpisodeOrder()" class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center justify-center space-x-1">
+                    <button id="orderBtn" type="button" onclick="toggleEpisodeOrder()" class="lv-pa-btn">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" id="orderIcon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clip-rule="evenodd" />
                         </svg>
                         <span id="orderText">倒序</span>
                     </button>
                     
-                    <!-- 复制链接按钮 -->
-                    <button title="复制当前集播放链接" onclick="copyLinks()" class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition flex items-center justify-center space-x-1">
+                    <!-- 复制当前集链接按钮（4.4.4 起标签为“复制”） -->
+                    <button type="button" title="复制当前集播放链接" onclick="copyLinks()" class="lv-pa-btn">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 012-2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
                         </svg>
-                        <span>复制链接</span>
+                        <span>复制</span>
                     </button>
 
                     <!-- 换源按钮 -->
-                    <button onclick="window.lvOpenSources && window.lvOpenSources()" class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center justify-center space-x-1">
+                    <button type="button" onclick="window.lvOpenSources && window.lvOpenSources()" class="lv-pa-btn">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v6h6M20 20v-6h-6M5 19a9 9 0 0014-7M19 5A9 9 0 005 12" />
                         </svg>

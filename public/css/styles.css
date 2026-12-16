@@ -1188,19 +1188,44 @@ body.tv-rail .lv-web-go { font-size: 18px; }
 .lv-sheet-seasonbar { margin-top: 4px; }
 .lv-sheet-seasonbar .lv-dt-seasonlab { line-height: 24px; }
 .lv-sheet-seasonbar .lv-dt-season { line-height: 24px; }
-/* 手机播放页：倒序 / 下载 / 复制链接 / 换源 四个按钮均分一排，绝不换行。 */
-.lv-player-actions { display: flex; flex-wrap: nowrap; align-items: stretch; justify-content: space-between; width: 100%; }
-.lv-player-actions > button {
-  flex: 0 0 auto;
-  min-width: 0;
-  white-space: nowrap;
-  justify-content: center;
-  font-size: 12px;
-  line-height: 1.2;
-  padding: 7px 4px;
+/* 4.4.4 手机播放页：倒序 / 下载 / 复制 / 换源 四等分一体工具条，固定一行不换行。 */
+.lv-player-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 100%;
+  background: #1c1c1c;
+  border: 1px solid #2e2e2e;
+  border-radius: 12px;
+  overflow: hidden;
 }
-.lv-player-actions > button > svg { flex: 0 0 auto; }
-.lv-player-actions > button.lv-dl-btn { justify-content: center; }
+.lv-player-actions > button {
+  flex: 1 1 0;
+  width: 25%;
+  min-width: 0;
+  margin: 0;
+  padding: 0 4px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: #e5e7eb;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.lv-player-actions > button + button { border-left: 1px solid #2e2e2e; }
+.lv-player-actions > button:hover,
+.lv-player-actions > button:active { background: rgba(255, 255, 255, .06); }
+.lv-player-actions > button:focus-visible { outline: 2px solid #db2777; outline-offset: -2px; }
+.lv-player-actions > button > svg { flex: 0 0 auto; width: 16px; height: 16px; margin-right: 6px; }
+.lv-player-actions > button.lv-pa-on { color: #f472b6; }
 @media (max-width: 340px) {
-  .lv-player-actions > button { font-size: 11px; padding-left: 2px; padding-right: 2px; }
+  .lv-player-actions > button { font-size: 12px; }
+  .lv-player-actions > button > svg { margin-right: 4px; }
 }

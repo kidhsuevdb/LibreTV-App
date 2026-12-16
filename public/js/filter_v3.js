@@ -25,9 +25,11 @@
 
   var STATE_KEY = 'lvFilterV4';
   var applyTimer = null;
-  var segState = {};      // key -> { start, loaded, noMore, items, grid, btn }
+  var segState = {};      // key -> { loaded, noMore, busy, grid, more, count, src }
   var segOrder = [];
   var batchSeq = 0;
+  var MAX_PAGES = 5;      // 4.4.4：随机换页只在前 5 页
+  var pageReady = false;  // 4.4.4：本次打开内片库已渲染，切回栏目不再重抽
 
   /* ---------------- 小工具 ---------------- */
   function esc(s) {
@@ -577,22 +579,144 @@
     });
   }
 
-  function fetchDoubanSeg(seg, start) {
-    if (seg.listUrl) {
-      var url = seg.listUrl.replace('{start}', String(start));
-      return fetchDoubanData(url).then(function (d) {
-        var arr = L.subjectsOf(d);
-        return { list: arr, short: arr.length < L.ITEMS_PER_PAGE };
+  /* 4.4.4：片库随机换页。只换页，不改筛选/排序/榜单；每段里的每个取数源
+     （如“全部”=电影+电视剧）各自在自己前 5 页里随机，取齐后整页一起替换。
+     本会话看过哪些页记在内存里；跨启动只用 localStorage 记“上一批”的页，避开刚看过。 */
+  function currentSig() {
+    return JSON.stringify([S.forms || [], S.attrs || [], S.genre || '', S.sgenre || '', S.country || '', S.year || '', S.sort || '', S.list || '']);
+  }
+  function sourceCount(seg) {
+    if (seg.kind === 'douban') return seg.listUrl ? 1 : ((seg.reqs && seg.reqs.length) || 1);
+    return 1;
+  }
+  function prevKey(sig, key, i) {
+    return 'lvfPrevPages|' + sig + '|' + key + '|' + i;
+  }
+  function readPrevPages(sig, key, i) {
+    try {
+      var raw = localStorage.getItem(prevKey(sig, key, i));
+      var arr = raw ? JSON.parse(raw) : [];
+      var out = {};
+      if (arr && arr.length) {
+        for (var j = 0; j < arr.length; j++) {
+          var p = parseInt(arr[j], 10);
+          if (p >= 0 && p < MAX_PAGES) out[p] = true;
+        }
+      }
+      return out;
+    } catch (e) { return {}; }
+  }
+  function writePrevPages(sig, key, i, prev) {
+    try {
+      var arr = [];
+      for (var p = 0; p < MAX_PAGES; p++) if (prev[p]) arr.push(p);
+      localStorage.setItem(prevKey(sig, key, i), JSON.stringify(arr));
+    } catch (e) {}
+  }
+  function fetchSource(seg, i, page) {
+    var start = page * L.ITEMS_PER_PAGE;
+    if (seg.kind === 'douban') {
+      var job;
+      if (seg.listUrl) {
+        var url = seg.listUrl.replace('{start}', String(start));
+        job = fetchDoubanData(url).then(function (d) { return L.subjectsOf(d); });
+      } else {
+        job = fetchOne(seg.reqs[i], start);
+      }
+      return job.then(function (arr) {
+        arr = arr || [];
+        return { items: arr, short: arr.length < L.ITEMS_PER_PAGE, page: page };
       });
     }
-    var tasks = [];
-    for (var i = 0; i < seg.reqs.length; i++) tasks.push(fetchOne(seg.reqs[i], start));
-    return Promise.all(tasks).then(function (lists) {
-      var short = false;
-      for (var k = 0; k < lists.length; k++) if (lists[k].length < L.ITEMS_PER_PAGE) short = true;
-      var merged = lists.length === 1 ? lists[0] : L.mergeSubjects(lists, seg.sort);
-      return { list: merged, short: short };
+    return new Promise(function (resolve) {
+      function go() {
+        var r = shortPage(seg, start);
+        resolve({
+          items: r.list,
+          short: start + L.ITEMS_PER_PAGE >= r.total,
+          total: r.total,
+          page: page,
+          noLib: !window.LVShort || !window.LVShort.ready()
+        });
+      }
+      if (window.LVShort && LVShort.ready()) go();
+      else if (window.LVShort) LVShort.load().then(go);
+      else go();
     });
+  }
+  function pickSourcePage(src, tried) {
+    var cands = [];
+    var p;
+    for (p = 0; p < MAX_PAGES; p++) {
+      if (src.empty[p] || src.seen[p] || src.prev[p] || (tried && tried[p])) continue;
+      cands.push(p);
+    }
+    if (!cands.length) {
+      /* 本会话前 5 页都看过了：清掉本会话记忆，仍避开上一批再回卷。 */
+      src.seen = {};
+      for (p = 0; p < MAX_PAGES; p++) {
+        if (src.empty[p] || src.prev[p] || (tried && tried[p])) continue;
+        cands.push(p);
+      }
+    }
+    if (!cands.length) {
+      for (p = 0; p < MAX_PAGES; p++) {
+        if (!src.empty[p] && !(tried && tried[p])) cands.push(p);
+      }
+    }
+    if (!cands.length) {
+      /* 5 页都试空了（多半是接口临时风控）：清掉空页记忆，下次换一批重新试。 */
+      src.empty = {};
+      for (p = 0; p < MAX_PAGES; p++) {
+        if (!(tried && tried[p])) cands.push(p);
+      }
+    }
+    if (!cands.length) return -1;
+    return cands[Math.floor(Math.random() * cands.length)];
+  }
+  function fetchNewSource(seg, st, i) {
+    var src = st.src[i];
+    var tried = {};
+    var attempts = 0;
+    function go() {
+      var page = pickSourcePage(src, tried);
+      if (page < 0) return Promise.resolve({ skip: true, items: [], short: true, page: -1 });
+      tried[page] = true;
+      attempts++;
+      return fetchSource(seg, i, page).then(function (r) {
+        if (!r.items || !r.items.length) {
+          if (r.noLib) return { items: [], short: true, page: page, noLib: true };
+          src.empty[page] = true;
+          if (attempts < MAX_PAGES) return go();
+          return { items: [], short: true, page: page };
+        }
+        return r;
+      });
+    }
+    return go();
+  }
+  function fetchMoreSource(seg, st, i) {
+    var src = st.src[i];
+    if (src.done || src.page < 0) return Promise.resolve({ skip: true });
+    var page = src.page + 1;
+    if (page >= MAX_PAGES) { src.done = true; return Promise.resolve({ skip: true }); }
+    return fetchSource(seg, i, page).then(function (r) {
+      if (!r.items || !r.items.length) { src.empty[page] = true; src.done = true; return { skip: true }; }
+      return r;
+    });
+  }
+  function makeSources(st) {
+    var n = sourceCount(st.seg);
+    st.src = [];
+    for (var i = 0; i < n; i++) {
+      st.src.push({
+        page: -1,
+        done: false,
+        seen: {},
+        empty: {},
+        prev: readPrevPages(st.sig, st.key, i)
+      });
+    }
   }
 
   /* ---------------- 结果区 ---------------- */
@@ -697,102 +821,165 @@
     return { list: list.slice(start, start + L.ITEMS_PER_PAGE), total: list.length };
   }
 
+  function prepareSeg(seg, isMore) {
+    var key = segKey(seg);
+    var st = segState[key];
+    if (!st) return Promise.resolve(null);
+    if (st.busy) return Promise.resolve(null);
+    if (isMore && st.noMore) return Promise.resolve(null);
+    st.busy = true;
+
+    var tasks = [];
+    for (var i = 0; i < st.src.length; i++) {
+      tasks.push(isMore ? fetchMoreSource(seg, st, i) : fetchNewSource(seg, st, i));
+    }
+
+    return Promise.all(tasks).then(function (parts) {
+      st.busy = false;
+      var lists = [];
+      var noLib = false;
+      var allDone = true;
+      for (var k = 0; k < parts.length; k++) {
+        var r = parts[k] || { skip: true };
+        var sr = st.src[k];
+        if (!r.skip && r.page >= 0) {
+          lists.push(r.items || []);
+          if (r.noLib) noLib = true;
+          sr.page = r.page;
+          sr.seen[r.page] = true;
+          if (isMore) sr.prev[r.page] = true;
+          sr.done = !!(r.short || r.page >= MAX_PAGES - 1);
+        } else if (isMore) {
+          sr.done = true;
+        } else {
+          sr.page = -1;
+          sr.done = true;
+        }
+        if (!sr.done) allDone = false;
+      }
+      if (!isMore) {
+        /* 本机记住的“上一批”= 这次真正显示的页（换一批和重开都避开它）。 */
+        for (var m = 0; m < st.src.length; m++) {
+          var sp = st.src[m];
+          var np = {};
+          if (sp.page >= 0) np[sp.page] = true;
+          sp.prev = np;
+          writePrevPages(st.sig, st.key, m, sp.prev);
+        }
+      } else {
+        for (var n = 0; n < st.src.length; n++) writePrevPages(st.sig, st.key, n, st.src[n].prev);
+      }
+      st.noMore = allDone;
+
+      var items;
+      if (seg.kind === 'douban') {
+        items = seg.listUrl ? (lists[0] || []) : L.mergeSubjects(lists, seg.sort);
+      } else {
+        items = lists[0] || [];
+      }
+      /* 4.4.2：综合推荐只在客户端重排；热度/评分仍是服务端原序。4.4.4 不改这个规则。 */
+      if (seg.kind === 'douban' && !seg.listUrl && (S.sort === 'smart' || (!S.sort && L.hasLong(S.forms)))) {
+        var seed = String(L.bjDayIndex ? L.bjDayIndex() : 0) + ':' + batchSeq;
+        if (L.rankSmart) items = L.rankSmart(items, seed);
+      }
+      return {
+        seg: seg,
+        st: st,
+        items: items,
+        noLib: noLib,
+        isMore: isMore,
+        total: parts[0] && parts[0].total
+      };
+    }).catch(function (e) {
+      st.busy = false;
+      console.warn('筛选失败', e);
+      return { seg: seg, st: st, error: true, isMore: isMore };
+    });
+  }
+
+  function commitSeg(res) {
+    if (!res || res.error) return;
+    var seg = res.seg, st = res.st;
+    var items = res.items || [];
+    var isMore = res.isMore;
+
+    if (!isMore) {
+      st.grid.innerHTML = '';
+      st.loaded = 0;
+    }
+
+    if (!items.length) {
+      if (!isMore || st.loaded === 0) {
+        if (res.noLib) {
+          st.grid.innerHTML = '<div style="grid-column:1 / -1" class="text-center py-6">'
+            + '<p class="text-gray-400" style="font-size:13px">短剧库还没到手。</p>'
+            + '<p class="text-gray-500" style="font-size:11.5px;line-height:1.7;margin-top:6px">'
+            + '内置片库和镜像都没取到，可能是这台手机当前的网络挡住了 GitHub 与镜像。'
+            + '</p>'
+            + '<button type="button" data-short-retry style="margin-top:10px;background:#db2777;color:#fff;border:0;border-radius:999px;padding:8px 20px;font-size:13px">重试</button>'
+            + '</div>';
+          var rb = st.grid.querySelector('[data-short-retry]');
+          if (rb) rb.onclick = function () {
+            rb.disabled = true;
+            rb.textContent = '重试中…';
+            if (window.LVShort && LVShort.reload) {
+              LVShort.reload().then(function (d) {
+                if (d) {
+                  makeSources(st);
+                  st.loaded = 0;
+                  st.noMore = false;
+                  st.busy = false;
+                  loadSeg(seg, false);
+                } else { rb.disabled = false; rb.textContent = '还是没取到 · 再试'; }
+              });
+            } else { rb.disabled = false; rb.textContent = '重试'; }
+          };
+        } else {
+          st.grid.innerHTML = '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">这一类暂时没有片，换个条件试试。</p>';
+        }
+      }
+      try { if (window.LVWebCatalog) window.LVWebCatalog.appendTo(st.grid, seg); } catch (eW) {}
+      updateSegFoot(st, 0);
+      return;
+    }
+
+    if (seg.kind === 'douban') {
+      if (typeof renderCategoryGridCards === 'function') renderCategoryGridCards({ subjects: items }, st.grid);
+    } else {
+      for (var i = 0; i < items.length; i++) st.grid.appendChild(shortCard(items[i]));
+    }
+
+    st.loaded += items.length;
+    try { if (window.LVWebCatalog) window.LVWebCatalog.appendTo(st.grid, seg); } catch (eW) {}
+    updateSegFoot(st, items.length);
+    updateTotal();
+    if (seg.kind !== 'douban') {
+      st.count.textContent = st.loaded + ' 部' + (res.total ? ' / 共 ' + res.total : '');
+    }
+    if (segOrder.length <= 1) st.count.style.display = 'none';
+  }
+
   function loadSeg(seg, isMore) {
     var key = segKey(seg);
     var st = segState[key];
     if (!st) return Promise.resolve();
-    if (st.busy || st.noMore) return Promise.resolve();
-    st.busy = true;
+    if (st.busy) return Promise.resolve();
+    if (isMore && st.noMore) return Promise.resolve();
 
     if (!isMore && st.loaded === 0) {
       st.grid.innerHTML = '<p style="grid-column:1 / -1" class="text-center text-gray-400 py-6">正在加载…</p>';
     }
 
-    var job;
-    if (seg.kind === 'douban') {
-      job = fetchDoubanSeg(seg, st.start).then(function (r) {
-        return { items: r.list, short: r.short };
-      });
-    } else {
-      job = new Promise(function (resolve) {
-        function go() {
-          var r = shortPage(seg, st.start);
-          resolve({ items: r.list, short: st.start + L.ITEMS_PER_PAGE >= r.total, total: r.total, noLib: !window.LVShort || !window.LVShort.ready() });
-        }
-        if (window.LVShort && window.LVShort.ready()) go();
-        else if (window.LVShort) window.LVShort.load().then(go);
-        else go();
-      });
-    }
-
-    return job
-      .then(function (r) {
-        st.busy = false;
-        var items = r.items || [];
-        /* 4.4.2：综合推荐只在客户端重排；热度/评分仍是服务端原序。 */
-        if (seg.kind === 'douban' && !seg.listUrl && (S.sort === 'smart' || (!S.sort && L.hasLong(S.forms)))) {
-          var seed = String(L.bjDayIndex ? L.bjDayIndex() : 0) + ':' + batchSeq;
-          if (L.rankSmart) items = L.rankSmart(items, seed);
-        }
-        if (!isMore || st.loaded === 0) st.grid.innerHTML = '';
-
-        if (!items.length) {
-          if (!isMore || st.loaded === 0) {
-            if (r.noLib) {
-              var meta = (window.LVShort && LVShort.meta) ? LVShort.meta() : {};
-              st.grid.innerHTML = '<div style="grid-column:1 / -1" class="text-center py-6">'
-                + '<p class="text-gray-400" style="font-size:13px">短剧库还没到手。</p>'
-                + '<p class="text-gray-500" style="font-size:11.5px;line-height:1.7;margin-top:6px">'
-                + '内置片库和镜像都没取到，可能是这台手机当前的网络挡住了 GitHub 与镜像。'
-                + '</p>'
-                + '<button type="button" data-short-retry style="margin-top:10px;background:#db2777;color:#fff;border:0;border-radius:999px;padding:8px 20px;font-size:13px">重试</button>'
-                + '</div>';
-              var rb = st.grid.querySelector('[data-short-retry]');
-              if (rb) rb.onclick = function () {
-                rb.disabled = true;
-                rb.textContent = '重试中…';
-                if (window.LVShort && LVShort.reload) {
-                  LVShort.reload().then(function (d) {
-                    if (d) { st.loaded = 0; st.start = 0; st.noMore = false; st.busy = false; loadSeg(seg, false); }
-                    else { rb.disabled = false; rb.textContent = '还是没取到 · 再试'; }
-                  });
-                } else { rb.disabled = false; rb.textContent = '重试'; }
-              };
-            } else {
-              st.grid.innerHTML = '<p style="grid-column:1 / -1" class="text-center text-gray-500 py-6">这一类暂时没有片，换个条件试试。</p>';
-            }
-          }
-          try { if (window.LVWebCatalog) window.LVWebCatalog.appendTo(st.grid, seg); } catch (eW) {}
-          st.noMore = true;
-          updateSegFoot(st, 0);
-          return;
-        }
-
-        if (seg.kind === 'douban') {
-          if (typeof renderCategoryGridCards === 'function') renderCategoryGridCards({ subjects: items }, st.grid);
-        } else {
-          for (var i = 0; i < items.length; i++) st.grid.appendChild(shortCard(items[i]));
-        }
-
-        st.loaded += items.length;
-        st.start += L.ITEMS_PER_PAGE;
-        try { if (window.LVWebCatalog) window.LVWebCatalog.appendTo(st.grid, seg); } catch (eW) {}
-        if (r.short) st.noMore = true;
-
-        updateSegFoot(st, items.length);
-        updateTotal();
-        if (seg.kind !== 'douban') {
-          st.count.textContent = st.loaded + ' 部' + (r.total ? ' / 共 ' + r.total : '');
-        }
-        if (segOrder.length <= 1) st.count.style.display = 'none';
-      })
-      .catch(function (e) {
-        st.busy = false;
-        console.warn('筛选失败', e);
+    return prepareSeg(seg, isMore).then(function (res) {
+      if (!res) return;
+      if (res.error) {
         if (st.loaded === 0) {
           st.grid.innerHTML = '<p style="grid-column:1 / -1" class="text-center text-red-500 py-6">加载失败，请稍后重试。</p>';
         }
-      });
+        return;
+      }
+      commitSeg(res);
+    });
   }
 
   function updateSegFoot(st, added) {
@@ -849,17 +1036,21 @@
       segState[key] = {
         seg: seg,
         kind: seg.kind,
-        start: 0,
+        key: key,
+        sig: currentSig(),
         loaded: 0,
         noMore: false,
         busy: false,
         grid: block.grid,
         more: block.more,
-        count: block.count
+        count: block.count,
+        src: []
       };
+      makeSources(segState[key]);
       segOrder.push(key);
     }
 
+    pageReady = true;
     var jobs = [];
     for (var q = 0; q < segOrder.length; q++) jobs.push(loadSeg(segState[segOrder[q]].seg, false));
 
@@ -870,11 +1061,19 @@
     });
   }
 
-  /* 4.4.2：换一批不是把当前 20 张洗牌，而是让每段向后取下一页再重排；
-     取到末尾后回到第一页。筛选项和已选形态都不变。 */
+  /* 4.4.4：换一批 = 每段在当前筛选/排序下，各自在前 5 页里随机换一页，且避开本会话
+     已经展示过的页（5 页都看完才回卷，仍避开上一批）。筛选和分层状态一律不动；
+     所有分段都取齐后再整页一次性替换，不出现半新半旧。 */
   function shuffleBatch() {
     if (window.isLoadingSearchPageFilters || !segOrder.length) return;
     var btn = document.getElementById('lvfShuffle');
+    var jobs = [];
+    for (var i = 0; i < segOrder.length; i++) {
+      var st = segState[segOrder[i]];
+      if (!st || st.busy) continue;
+      jobs.push(st);
+    }
+    if (!jobs.length) return;
     batchSeq++;
     window.isLoadingSearchPageFilters = true;
     if (btn) {
@@ -882,19 +1081,23 @@
       btn.textContent = '换一批中…';
     }
     var tasks = [];
-    for (var i = 0; i < segOrder.length; i++) {
-      var st = segState[segOrder[i]];
-      if (!st) continue;
-      if (st.noMore) {
-        st.start = 0;
-        st.noMore = false;
-      }
-      st.loaded = 0;
-      st.busy = false;
-      tasks.push(loadSeg(st.seg, false));
-    }
-    Promise.all(tasks).then(function () {
+    for (var j = 0; j < jobs.length; j++) tasks.push(prepareSeg(jobs[j].seg, false));
+    Promise.all(tasks).then(function (results) {
       window.isLoadingSearchPageFilters = false;
+      var bad = false;
+      for (var k = 0; k < results.length; k++) {
+        if (!results[k] || results[k].error) bad = true;
+      }
+      if (bad) {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '换一批';
+        }
+        if (typeof showToast === 'function') showToast('这次没换成功，再点一次换一批', 'error');
+        return;
+      }
+      /* 整页原子替换：全部取到了再一起上屏，焦点留在“换一批”上。 */
+      for (var m = 0; m < results.length; m++) commitSeg(results[m]);
       updateTotal();
       if (btn) {
         btn.disabled = false;
@@ -914,15 +1117,31 @@
     var page = document.getElementById('page-filter');
     if (!page || page.classList.contains('hidden')) return;
     try {
-      sessionStorage.setItem(STATE_KEY, JSON.stringify(S));
+      var copy = {};
+      for (var k in S) copy[k] = S[k];
+      copy.__scroll = window.pageYOffset || 0;
+      sessionStorage.setItem(STATE_KEY, JSON.stringify(copy));
     } catch (e) {}
   }
 
   function restoreState() {
+    var parsed = null;
     try {
       var raw = sessionStorage.getItem(STATE_KEY);
-      if (!raw) return false;
-      var st = JSON.parse(raw);
+      if (raw) parsed = JSON.parse(raw);
+    } catch (e) { parsed = null; }
+
+    if (pageReady) {
+      /* 4.4.4：本次打开内从别的栏目切回片库，保留当前批次和滚动位置，不重抽。 */
+      if (parsed && typeof parsed.__scroll === 'number') {
+        try { window.scrollTo(0, parsed.__scroll); } catch (e2) {}
+      }
+      return true;
+    }
+
+    try {
+      if (!parsed) return false;
+      var st = parsed;
       var keys = ['forms', 'attrs', 'genre', 'sgenre', 'country', 'year', 'sort', 'list', 'open'];
       for (var i = 0; i < keys.length; i++) {
         if (st[keys[i]] !== undefined) S[keys[i]] = st[keys[i]];

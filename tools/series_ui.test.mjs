@@ -239,11 +239,13 @@ function dom() {
   ok(!details.includes('function copyLinks(') && !details.includes('function toggleEpisodeOrder('), '详情页旧实现已删除');
   ok(player.includes('id="lvPlayerActionRow"') && !player.includes('id="lockToggle"'), '手机播放页保留单排容器、删除锁');
   const iOrder = player.indexOf('id="orderBtn"');
-  const iCopy = player.indexOf('<span>复制链接</span>');
+  const iCopy = player.indexOf('<span>复制</span>');
   const iSrc = player.indexOf('window.lvOpenSources');
-  ok(iOrder > 0 && iOrder < iCopy && iCopy < iSrc, '按钮顺序为倒序 → 复制链接 → 换源（下载插在倒序后）');
+  ok(iOrder > 0 && iOrder < iCopy && iCopy < iSrc, '按钮顺序为倒序 → 复制 → 换源（下载插在倒序后）');
   ok(player.includes('<span id="orderText">倒序</span>'), '倒序按钮用短文案');
   ok(/\.lv-player-actions\s*\{[^}]*flex-wrap:\s*nowrap/.test(css), '手机功能排禁止换行');
+  ok(/\.lv-player-actions\s*>\s*button\s*\{[^}]*flex:\s*1\s+1\s+0/.test(css), '手机功能排四等分等宽');
+  ok(/\.lv-player-actions\s*>\s*button\s*\{[^}]*height:\s*44px/.test(css), '手机功能排统一 44 高度');
   ok(/\.lv-dt-seasons\s*\{[^}]*flex-wrap:\s*nowrap/.test(css), '季条禁止换行');
   ok(guard.includes('lvPlayerActionRow'), '构建守卫会检查单排与按钮顺序');
 

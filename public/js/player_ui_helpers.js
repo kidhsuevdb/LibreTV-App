@@ -104,7 +104,9 @@ function updateOrderButton() {
     // Assumes episodesReversed is globally available
     const orderText = document.getElementById('orderText');
     const orderIcon = document.getElementById('orderIcon');
-    
+    const orderBtn = document.getElementById('orderBtn');
+    if (orderBtn) orderBtn.classList.toggle('lv-pa-on', !!episodesReversed);
+
     if (orderText && orderIcon) {
         orderText.textContent = episodesReversed ? '正序' : '倒序';
         orderIcon.style.transform = episodesReversed ? 'rotate(180deg)' : '';
