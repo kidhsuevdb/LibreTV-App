@@ -1,33 +1,33 @@
 {
-  "version": "4.4.4",
-  "notes": "4.4.4：片库换一批真正整页换新；手机播放页操作条重做。\n\n手机播放页\n- 倒序 / 下载 / 复制 / 换源 改成四等分一体工具条：整行一条圆角底、四格等宽、图标＋文字、高 44，格间细分隔线，不再各自带边框被撑开\n- “复制链接”改名“复制”；倒序激活后显示“正序”并高亮\n- 下载按钮在工具条里显示状态（百分比 / 暂停 / 重试 / 丢失），点按行为不变\n\n片库（双端）\n- 不新增排序、榜单、分类；当前筛选、排序、榜单含义完全不变，“综合”仍按原综合规则\n- 换一批：全部分层（全部 / 电影 / 电视剧 / 综艺 / 短剧 / AI 漫剧及多选分段）各自在当前条件下前 5 页里随机换一页；各段取齐后整页一次性替换\n- 本次运行内避开已经展示过的页；5 页都看完才回卷，回卷仍避开上一批\n- 重新打开 App：本机记住上一批所在页，随机抽一批时避开它（只避上一次）；没有记录就随机\n- 本次运行内切到别的栏目再切回片库：保留当前批次与滚动位置，不重新随机\n- 加载更多保留，但最多凑到前 5 页；某个条件不足 5 页时在实际可用的页里轮换；只有一页时保持不变\n\n首页新片不改。",
-  "releasedAt": "2026-12-16T23:21:38.595Z",
+  "version": "4.4.5",
+  "notes": "4.4.5：搜索补上规范名与包含匹配。\n\n搜索（双端）\n- 修复“破坏王2”“大闹互联网”搜不到《无敌破坏王2：大闹互联网》：主搜没有强命中时，用豆瓣规范名继续补搜；别名和规范名同时参与准入与排序\n- 只命中标题一部分的结果不再直接丢弃：作为独立“可能是”卡展示，最多 3 条，不并进真片\n- 四字以下查询不放开包含匹配，避免泛词；包含匹配仍不冒充“就是这部片”\n- 空结果不再残留上一次的结果数；空态文案说明已试规范名\n- 新增搜索回归 28 条：规范名补搜、别名准入、T4“可能是”卡、短查询、计数归零、流式收尾",
+  "releasedAt": "2026-12-20T15:09:12.163Z",
   "assets": {
     "phone": {
-      "name": "LibreTV-4.4.4-phone.apk",
-      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-phone.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.4-phone.apk",
+      "name": "LibreTV-4.4.5-phone.apk",
+      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.5/LibreTV-4.4.5-phone.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.5-phone.apk",
       "mirrors": [
-        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-phone.apk",
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.4-phone.apk",
-        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-phone.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-phone.apk"
+        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.5/LibreTV-4.4.5-phone.apk",
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.5-phone.apk",
+        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.5/LibreTV-4.4.5-phone.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.5/LibreTV-4.4.5-phone.apk"
       ],
-      "sha256": "bb2c8cd06aceb2c3aed3f248a2c1d4910f18f6da55fe73cae8791146adce8bb5",
+      "sha256": "da910efec4e101f54d22f99c08bccb8def0c9f8226fc7ae5cd070bbd6bf9c7f6",
       "size": 16670251
     },
     "tv": {
-      "name": "LibreTV-4.4.4-tv.apk",
-      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-tv.apk",
-      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.4-tv.apk",
+      "name": "LibreTV-4.4.5-tv.apk",
+      "url": "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.5/LibreTV-4.4.5-tv.apk",
+      "mirror": "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.5-tv.apk",
       "mirrors": [
-        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-tv.apk",
-        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.4-tv.apk",
-        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-tv.apk",
-        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.4/LibreTV-4.4.4-tv.apk"
+        "https://gh-proxy.com/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.5/LibreTV-4.4.5-tv.apk",
+        "https://cdn.jsdelivr.net/gh/kidhsuevdb/LibreTV-App@dl/LibreTV-4.4.5-tv.apk",
+        "https://ghfast.top/https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.5/LibreTV-4.4.5-tv.apk",
+        "https://github.com/kidhsuevdb/LibreTV-App/releases/download/v4.4.5/LibreTV-4.4.5-tv.apk"
       ],
-      "sha256": "46662d299f3e010da7e3bcebaa2ef8c68955f691ce730876fc770050b2cfdbeb",
-      "size": 13567918
+      "sha256": "d3a6b4d9b5649b1b0306324f4b6529916b627b2990564f8010b2aca9bf2aea09",
+      "size": 13569590
     }
   }
 }
