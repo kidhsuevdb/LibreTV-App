@@ -749,6 +749,8 @@
         hasNative: hasNative,
         hasWeb: hasWeb,
         related: related,
+        /* 4.4.5：T4 只是「可能是」，由搜索层独立卡展示；不并进严格命中的真片。 */
+        possible: !!related && c.tier === 4,
         defaultSeason: defaultIdx,
         year: c.year || 0,
         score: c.score,

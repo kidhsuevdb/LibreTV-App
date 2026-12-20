@@ -147,20 +147,52 @@ function lvCanonicals(plan, extraTitle) {
     return out;
 }
 
-function lvTierOf(item, plan) {
+/* 4.4.5：规范名/别名必须和查询变体一样，贯穿「准入」和「排序」。
+   以前准入只看原词和 t2s，结果豆瓣已经说出规范名、别名表也命中了，
+   准入仍把条目当 T4 丢掉，排序阶段根本没机会看到它。 */
+function lvRefCanon(plan, canon) {
+    var out = lvCanonicals(plan), seen = {};
+    function add(c) {
+        var title = String((c && c.title) || '');
+        var n = (window.LVSearchRank && LVSearchRank.norm) ? LVSearchRank.norm(title) : title.trim().toLowerCase();
+        if (!n || seen[n]) return;
+        seen[n] = 1;
+        out.push({ title: title, year: c && c.year ? String(c.year) : '' });
+    }
+    for (var i = 0; i < out.length; i++) {
+        var n0 = (window.LVSearchRank && LVSearchRank.norm) ? LVSearchRank.norm(out[i].title) : out[i].title;
+        if (n0) seen[n0] = 1;
+    }
+    (canon || []).forEach(add);
+    return out;
+}
+
+function lvTierOf(item, plan, canon) {
     if (!window.LVSearchRank || typeof LVSearchRank.tierOf !== 'function') return 0;
     var t = String(item.vod_name || '');
     if (String(item.source_code || '').indexOf('web:') === 0 && LVSearchRank.cleanWebTitle) {
         t = LVSearchRank.cleanWebTitle(t);
     }
-    return LVSearchRank.tierOf(t, plan.raw, lvCanonicals(plan));
+    return LVSearchRank.tierOf(t, plan.raw, lvRefCanon(plan, canon));
 }
 
-function lvAnyRelevant(items, plan) {
+function lvAnyRelevant(items, plan, canon) {
     for (var i = 0; i < items.length; i++) {
-        if (lvTierOf(items[i], plan) <= 3) return items[i];
+        if (lvTierOf(items[i], plan, canon) <= 3) return items[i];
     }
     return null;
+}
+
+/* 4.4.5：T4 只做「可能是」，不参与强命中。
+     短查询放行 T4 会带进太多泛词；四字起才保留，由展示层限 3 条。 */
+function lvWeakItems(items, state) {
+    var out = [];
+    if (!items || !items.length || !state || !state.plan) return out;
+    if (String(state.plan.norm || '').length < 4) return out;
+    for (var i = 0; i < items.length; i++) {
+        if (lvTierOf(items[i], state.plan, state.canon) === 4) out.push(items[i]);
+    }
+    return out;
 }
 
 /* 4.3.0：这一页里有没有「就是这部片」的条目；补页的触发与停止都靠它。 */
@@ -213,8 +245,9 @@ function lvRunBackend(state, b, queries) {
                 lvPage2Maybe(state, b);
             }
             try { if (window.LVPerf) LVPerf.searchBackend(b.id, r.ms, r.status, r.http, r.page || 1); } catch (e0) {}
-            var hit = lvAnyRelevant(r.items || [], state.plan);
+            var hit = lvAnyRelevant(r.items || [], state.plan, state.canon);
             if (hit) {
+                state.hasStrong = true;
                 lvAddItems(state, r.items, b);
                 b.status = 'ok';
                 b.hits++;
@@ -224,6 +257,10 @@ function lvRunBackend(state, b, queries) {
                 }
                 return;
             }
+            /* 4.4.5：T4 先留在 state.items 里，等规范名补搜或排序阶段决定怎么显示；
+               后端仍记为 empty，后面还会继续补变体/规范名，不能在这里判死。 */
+            var weak = lvWeakItems(r.items || [], state);
+            if (weak.length) lvAddItems(state, weak, b);
             if ((r.status === 'timeout' || r.status === 'error') && b.status !== 'empty') b.status = r.status;
             else if (b.status === 'pending') b.status = 'empty';
             try { lvPaintStatus(state); } catch (e1) {}
@@ -274,13 +311,14 @@ function lvRunParallel(state, phase, queries, targets) {
                 } catch (eH2) {}
                 // 纠错阶段按「候选词」判相关：候选命中就说明用户想搜的是它
                 var probe = { raw: r.__q, variants: [] };
-                var hit = lvAnyRelevant(r.items || [], probe);
+                var hit = lvAnyRelevant(r.items || [], probe, state.canon);
                 if (!hit) return;
                 lvAddItems(state, r.items, b);
                 if (!best) best = { hit: hit, q: r.__q };
             });
             b.phases++;
             if (best) {
+                state.hasStrong = true;
                 b.status = 'ok';
                 b.hits++;
                 if (!state.corrected) {
@@ -296,6 +334,79 @@ function lvRunParallel(state, phase, queries, targets) {
         });
     });
     return Promise.all(jobs).then(function () { state.phase = ''; });
+}
+
+/* 4.4.5：把外部规范名（别名表/豆瓣建议）合并进 state.canon，按归一化标题去重。 */
+function lvAppendCanon(state, title, year) {
+    title = String(title || '');
+    if (!title) return;
+    var n = (window.LVSearchRank && LVSearchRank.norm) ? LVSearchRank.norm(title) : title.trim().toLowerCase();
+    if (!n) return;
+    state.canon = state.canon || [];
+    for (var i = 0; i < state.canon.length; i++) {
+        var t = String((state.canon[i] && state.canon[i].title) || '');
+        var tn = (window.LVSearchRank && LVSearchRank.norm) ? LVSearchRank.norm(t) : t.trim().toLowerCase();
+        if (tn === n) return;
+    }
+    state.canon.push({ title: title, year: year ? String(year) : '' });
+}
+
+function lvCanonicalQueries(state) {
+    var out = [], seen = {};
+    var raw = String((state.plan && state.plan.raw) || state.query || '');
+    var rawN = (window.LVSearchRank && LVSearchRank.norm) ? LVSearchRank.norm(raw) : raw;
+    function add(c) {
+        var t = String((c && c.title) || '');
+        var n = (window.LVSearchRank && LVSearchRank.norm) ? LVSearchRank.norm(t) : t;
+        if (!n || n === rawN || seen[n]) return;
+        seen[n] = 1;
+        out.push({ q: t, kind: 'canon', note: '规范名' });
+    }
+    (state.aliasCanon || []).forEach(add);
+    (state.sug || []).forEach(add);
+    return out.slice(0, 3);
+}
+
+/* A 之后先做高置信的规范名补搜，不依赖“同音纠错是否命中”。
+   这是 4.4.5 修复「破坏王2 / 大闹互联网」的主路径：豆瓣已经给出
+   《无敌破坏王2：大闹互联网》，就必须拿它去问源，而不是只拿去排序。 */
+async function lvRunCanonicalPhase(state, myId) {
+    if (!state || state.hasStrong || state.done || myId !== lvSearchSeq) return;
+    var sug = state.sug;
+    if (!sug && state.sugP) {
+        try { sug = await state.sugP; } catch (eSug) { sug = []; }
+    }
+    if (!state || state.id !== lvSearchSeq || myId !== lvSearchSeq || state.done || state.hasStrong) return;
+    state.sug = sug || [];
+    for (var i = 0; i < state.sug.length; i++) {
+        lvAppendCanon(state, state.sug[i] && state.sug[i].title, state.sug[i] && state.sug[i].year);
+    }
+    var queries = lvCanonicalQueries(state);
+    if (!queries.length) return;
+    var targets = state.backends.filter(function (b) { return b.status !== 'ok'; });
+    if (!targets.length) return;
+    await lvRunPhase(state, 'C2', queries, targets);
+}
+
+/* 兜底纠错：只对仍未强命中的后端补发，不重复豆瓣规范名。 */
+async function lvRunCorrectionPhase(state, plan, myId) {
+    if (!state || state.hasStrong || state.done || myId !== lvSearchSeq) return;
+    var targets = state.backends.filter(function (b) { return b.status !== 'ok'; });
+    var webT = targets.filter(function (b) { return b.kind === 'web'; });
+    var srcT = targets.filter(function (b) { return b.kind === 'src'; })
+        .sort(function (a, b) { return (a.ms || 0) - (b.ms || 0); })
+        .slice(0, 4);
+    var corr = (plan.corrections || []).slice(0, 6);
+    if (corr.length && (webT.length || srcT.length)) {
+        await lvRunParallel(state, 'C', corr, webT.concat(srcT));
+        if (!state || state.id !== lvSearchSeq || myId !== lvSearchSeq || state.done) return;
+    }
+    if (state.corrected && state.corrected.title && !state.hasStrong) {
+        /* 纠错出来的片名也要进 canon，否则 C2 用新词问源、准入却拿旧词比对。 */
+        lvAppendCanon(state, state.corrected.title);
+        var rest = state.backends.filter(function (b) { return b.status !== 'ok'; });
+        if (rest.length) await lvRunPhase(state, 'C2', [{ q: state.corrected.title, kind: 'corrected' }], rest);
+    }
 }
 
 /* ---------------- 状态条 ---------------- */
@@ -330,7 +441,7 @@ function lvPaintStatus(state) {
     if (state.phase === 'A') phaseTxt = '正在搜源和网页…';
     else if (state.phase === 'B') phaseTxt = '正在补搜…';
     else if (state.phase === 'C') phaseTxt = '正在按同音纠错…';
-    else if (state.phase === 'C2') phaseTxt = '按纠正后的片名补搜…';
+    else if (state.phase === 'C2') phaseTxt = '正在补搜规范名…';
 
     var html = '<span class="lv-ss-main">源 ' + cnt(src) + ' · 网页 ' + cnt(web) + '</span>';
     if (state.corrected) {
@@ -407,11 +518,11 @@ function lvEmptyHtml(state) {
         actions = '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>';
     } else if (reason === 'legacy') {
         title = '没有找到《' + q + '》';
-        sub = '已试过：原词、去空格、去季号、同音纠错。换个关键词，或去网页站里搜。';
+        sub = '已试过：原词、去空格、去季号、规范名、同音纠错。换个关键词，或去网页站里搜。';
         actions = '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>' + webBtns;
     } else {
         title = '这批源里没有《' + q + '》';
-        sub = '已试过：原词、去空格、去季号、同音纠错。换个关键词，或去网页站里搜。';
+        sub = '已试过：原词、去空格、去季号、规范名、同音纠错。换个关键词，或去网页站里搜。';
         actions = '<button type="button" class="lv-empty-btn" data-act="kw">换个关键词</button>' + webBtns;
     }
 
@@ -662,6 +773,9 @@ function lvStreamPaint(state, final) {
     }
     state.shows = state.rendered;
     window.LVSEARCH_SHOWS = state.rendered;
+    /* 4.4.5：空态/补搜终态必须把计数归零，不能沿用上一次搜索的“2 个结果”。 */
+    var countElFinal = document.getElementById('searchResultsCount');
+    if (countElFinal) countElFinal.textContent = String(state.rendered.length);
     if (!state.rendered.length) {
         resultsDiv.innerHTML = lvEmptyHtml(state);
         lvBindEmpty(state);
@@ -744,9 +858,18 @@ function lvWaitHint(state) {
     if (typeof hideLoading === 'function') hideLoading();
 }
 
-/* B：补变体 → C：同音纠错 → C2：纠错后补搜。任一步被新搜索打断就退出。 */
+/* A 后：规范名补搜 → B 补变体 → C 同音纠错 → C2 纠错后补搜。
+   规范名优先于纠错：豆瓣/别名给的是高置信身份，纠错只是兜底。
+   任一步被新搜索打断就退出。 */
 async function lvBackgroundPhases(state, plan, myId) {
     function alive() { return state.id === lvSearchSeq && myId === lvSearchSeq && !state.done; }
+
+    if (!alive()) return;
+    if (!state.hasStrong) {
+        await lvRunCanonicalPhase(state, myId);
+        if (!alive()) return;
+        await lvPaint(state, false);
+    }
 
     if (plan.variants && plan.variants.length && alive()) {
         var missed = state.backends.filter(function (b) {
@@ -760,41 +883,10 @@ async function lvBackgroundPhases(state, plan, myId) {
     }
     if (!alive()) return;
 
-    if (!state.shows.length) {
-        var sugP = (window.LVSearchRank && LVSearchRank.suggest)
-            ? LVSearchRank.suggest(state.query).catch(function () { return []; })
-            : Promise.resolve([]);
-
-        var targets = state.backends.filter(function (b) { return b.status !== 'ok'; });
-        var webT = targets.filter(function (b) { return b.kind === 'web'; });
-        var srcT = targets.filter(function (b) { return b.kind === 'src'; })
-            .sort(function (a, b) { return (a.ms || 0) - (b.ms || 0); })
-            .slice(0, 4);
-        var corr = (plan.corrections || []).slice(0, 6);
-        if (corr.length && (webT.length || srcT.length) && alive()) {
-            await lvRunParallel(state, 'C', corr, webT.concat(srcT));
-            if (!alive()) return;
-            await lvPaint(state, false);
-        }
-
-        var sug = [];
-        try { sug = await sugP; } catch (eS) { sug = []; }
-        if (!alive()) return;
-        state.sug = sug || [];
-        if (state.sug.length) {
-            state.canon = (state.canon || []).concat(state.sug.map(function (x) {
-                return { title: x.title, year: x.year };
-            }));
-        }
-        if (state.corrected && state.corrected.title && alive()) {
-            var rest = state.backends.filter(function (b) { return b.status !== 'ok'; });
-            if (rest.length) {
-                await lvRunPhase(state, 'C2', [{ q: state.corrected.title }], rest);
-                if (!alive()) return;
-            }
-        }
-        await lvPaint(state, false);
-    }
+    if (!alive() || state.hasStrong) return;
+    await lvRunCorrectionPhase(state, plan, myId);
+    if (!alive()) return;
+    await lvPaint(state, false);
 }
 
 /* ---------------- 4.3.0 条件补页 ----------------
@@ -965,6 +1057,7 @@ async function search() {
         var state = {
             id: myId, plan: plan, query: query, items: [], seen: {},
             backends: lvBuildBackends(), phase: '', corrected: null, canon: [], sug: null,
+            hasStrong: false, aliasCanon: [], sugP: null,
             hint: window.__lvSearchHint || null, started: Date.now(), shows: [],
             stream: lvFlagOn('stream'), rendered: [], renderedKeys: {}, paintTimer: 0,
             page2Queue: [], page2Used: 0, page2Hits: 0, page2Running: false,
@@ -984,17 +1077,30 @@ async function search() {
             return;
         }
 
+        /* 豆瓣建议从 T0 就开始拉，和 A 阶段并行；只有没强命中时才会 await。
+           这样“规范名补搜”不会在慢源之后再多等一个 2 秒接口。 */
+        var sugP = (window.LVSearchRank && LVSearchRank.suggest)
+            ? LVSearchRank.suggest(query).catch(function () { return []; })
+            : Promise.resolve([]);
+        state.sugP = sugP;
+
         // 别名表（命中即按规范名加分）；失败不影响搜索
         try {
             var aliases = (window.LVSearchRank && LVSearchRank.loadAliases) ? await LVSearchRank.loadAliases() : [];
-            state.canon = lvCanonicals(plan).concat((window.LVSearchRank && LVSearchRank.aliasCanonicals)
-                ? LVSearchRank.aliasCanonicals(query, aliases) : []);
-        } catch (eA) { state.canon = lvCanonicals(plan); }
+            state.aliasCanon = (window.LVSearchRank && LVSearchRank.aliasCanonicals)
+                ? LVSearchRank.aliasCanonicals(query, aliases) : [];
+            state.canon = lvCanonicals(plan).concat(state.aliasCanon);
+        } catch (eA) {
+            state.aliasCanon = [];
+            state.canon = lvCanonicals(plan);
+        }
 
         var resultsArea = document.getElementById('resultsArea');
         if (resultsArea) resultsArea.classList.remove('hidden');
         var resultsDiv = document.getElementById('results');
         if (resultsDiv) resultsDiv.innerHTML = '';
+        var countElStart = document.getElementById('searchResultsCount');
+        if (countElStart) countElStart.textContent = '0';
         lvEnsureStatusBar();
         lvPaintStatus(state);
 
@@ -1020,6 +1126,12 @@ async function search() {
             return;
         }
 
+        if (!state.hasStrong) {
+            await lvRunCanonicalPhase(state, myId);
+            if (myId !== lvSearchSeq) return;
+            await lvPaint(state, false);
+        }
+
         // B：只补「没回相关」的源/站
         if (plan.variants && plan.variants.length) {
             var missed = state.backends.filter(function (b) {
@@ -1032,41 +1144,10 @@ async function search() {
             }
         }
 
-        // 全空：豆瓣建议（拿规范片名）+ 同音纠错，两路并行
-        if (!state.shows.length) {
-            var sugP = (window.LVSearchRank && LVSearchRank.suggest)
-                ? LVSearchRank.suggest(query).catch(function () { return []; })
-                : Promise.resolve([]);
-
-            var targets = state.backends.filter(function (b) { return b.status !== 'ok'; });
-            var webT = targets.filter(function (b) { return b.kind === 'web'; });
-            var srcT = targets.filter(function (b) { return b.kind === 'src'; })
-                .sort(function (a, b) { return (a.ms || 0) - (b.ms || 0); })
-                .slice(0, 4);
-            var corr = (plan.corrections || []).slice(0, 6);
-            if (corr.length && (webT.length || srcT.length)) {
-                await lvRunParallel(state, 'C', corr, webT.concat(srcT));
-                if (myId !== lvSearchSeq) return;
-                await lvPaint(state, false);
-            }
-
-            var sug = [];
-            try { sug = await sugP; } catch (eS) { sug = []; }
+        // 还没找到：同音/删尾纠错，纠错命中后再补搜其余后端
+        if (!state.hasStrong) {
+            await lvRunCorrectionPhase(state, plan, myId);
             if (myId !== lvSearchSeq) return;
-            state.sug = sug || [];
-            if (state.sug.length) {
-                state.canon = (state.canon || []).concat(state.sug.map(function (x) {
-                    return { title: x.title, year: x.year };
-                }));
-            }
-
-            if (state.corrected && state.corrected.title) {
-                var rest = state.backends.filter(function (b) { return b.status !== 'ok'; });
-                if (rest.length) {
-                    await lvRunPhase(state, 'C2', [{ q: state.corrected.title }], rest);
-                    if (myId !== lvSearchSeq) return;
-                }
-            }
             await lvPaint(state, false);
         }
 
@@ -1150,7 +1231,7 @@ function lvShowCard(s, index) {
     if (summary) badges += '<span class="lv-badge lv-badge-ep">' + lvSearchEsc(summary) + '</span>';
     if (typeName) badges += '<span class="lv-badge lv-badge-type">' + lvSearchEsc(typeName) + '</span>';
     if (year) badges += '<span class="lv-badge lv-badge-year">' + lvSearchEsc(year) + '</span>';
-    if (s.related) badges += '<span class="lv-badge lv-badge-related">相关</span>';
+    if (s.related) badges += '<span class="lv-badge lv-badge-related">' + (s.possible ? '可能是' : '相关') + '</span>';
     if (s.altCount) badges += '<span class="lv-badge lv-badge-alt" title="' + lvSearchEsc((s.altTitles || []).join(' / ')) + '">另有 ' + s.altCount + ' 版</span>';
 
     var chips = '';
