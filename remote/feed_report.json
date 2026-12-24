@@ -1,17 +1,17 @@
 {
   "schema": 2,
   "date": "2026-12-24",
-  "updated": "2026-12-24 02:52 +08",
-  "pool": 300,
+  "updated": "2026-12-24 10:59 +08",
+  "pool": 312,
   "sections": {
     "today_pick": 1,
-    "today_new": 7,
+    "today_new": 11,
     "ongoing": 18,
-    "anime": 18,
+    "anime": 16,
     "this_week": 18,
-    "quality": 9,
+    "quality": 10,
     "short_new": 12
   },
-  "playable": 71,
+  "playable": 74,
   "short": 12
 }
